@@ -1,7 +1,10 @@
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import validate_password
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
@@ -20,12 +23,33 @@ class RegisterForm(forms.ModelForm):
         model = User
         fields = ["username", "email", "first_name", "last_name", "password"]
 
+    def clean_email(self):
+        # Inbound mail is matched to an account by address, so an account
+        # registered under someone else's address would receive their tickets.
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        if not email:
+            raise forms.ValidationError("An email address is required.")
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("An account with this email already exists.")
+        return email
+
     def clean(self):
         cleaned = super().clean()
         pwd = cleaned.get("password")
         confirm = cleaned.get("password_confirm")
         if pwd and confirm and pwd != confirm:
             self.add_error("password_confirm", "Passwords do not match.")
+        elif pwd:
+            candidate = User(
+                username=cleaned.get("username") or "",
+                email=cleaned.get("email") or "",
+                first_name=cleaned.get("first_name") or "",
+                last_name=cleaned.get("last_name") or "",
+            )
+            try:
+                validate_password(pwd, user=candidate)
+            except forms.ValidationError as exc:
+                self.add_error("password", exc)
         return cleaned
 
 
@@ -35,6 +59,8 @@ class LoginForm(forms.Form):
 
 
 def register(request):
+    if not settings.ALLOW_REGISTRATION:
+        raise Http404
     if request.method == "POST":
         form = RegisterForm(request.POST)
         if form.is_valid():
@@ -79,7 +105,11 @@ def user_login(request):
             messages.error(request, "Invalid username or password.")
     else:
         form = LoginForm()
-    return render(request, "accounts/login.html", {"form": form})
+    return render(
+        request,
+        "accounts/login.html",
+        {"form": form, "allow_registration": settings.ALLOW_REGISTRATION},
+    )
 
 
 @login_required

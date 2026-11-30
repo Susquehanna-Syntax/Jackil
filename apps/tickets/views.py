@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -21,7 +22,11 @@ from .services import AttachmentTooLarge, post_message, record_system_event
 
 def dashboard(request):
     if not request.user.is_authenticated:
-        return render(request, "tickets/dashboard_public.html")
+        return render(
+            request,
+            "tickets/dashboard_public.html",
+            {"allow_registration": settings.ALLOW_REGISTRATION},
+        )
     if request.user.role == "customer":
         return redirect("tickets:customer_tickets")
     return dashboard_auth(request)

@@ -1,0 +1,56 @@
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from apps.accounts.models import User
+
+
+def _form(**over):
+    data = {
+        "username": "newbie",
+        "email": "newbie@ex.com",
+        "first_name": "New",
+        "last_name": "Bie",
+        "password": "a-long-unusual-passphrase-91",
+        "password_confirm": "a-long-unusual-passphrase-91",
+    }
+    data.update(over)
+    return data
+
+
+class RegistrationOffByDefault(TestCase):
+    def test_register_page_is_404(self):
+        self.assertEqual(self.client.get(reverse("accounts:register")).status_code, 404)
+        self.client.post(reverse("accounts:register"), _form())
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_login_page_hides_register_link(self):
+        page = self.client.get(reverse("accounts:login")).content.decode()
+        self.assertNotIn(reverse("accounts:register"), page)
+
+
+@override_settings(ALLOW_REGISTRATION=True)
+class RegistrationWhenEnabled(TestCase):
+    def test_valid_registration_creates_customer(self):
+        self.client.post(reverse("accounts:register"), _form())
+        user = User.objects.get(username="newbie")
+        self.assertEqual(user.role, "customer")
+        self.assertEqual(user.email, "newbie@ex.com")
+
+    def test_login_page_shows_register_link(self):
+        page = self.client.get(reverse("accounts:login")).content.decode()
+        self.assertIn(reverse("accounts:register"), page)
+
+    def test_email_already_in_use_is_refused(self):
+        User.objects.create_user("victim", "Victim@Corp.com", "x")
+        self.client.post(reverse("accounts:register"), _form(email="victim@corp.com"))
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_weak_password_is_refused(self):
+        self.client.post(
+            reverse("accounts:register"), _form(password="123", password_confirm="123")
+        )
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_email_is_required(self):
+        self.client.post(reverse("accounts:register"), _form(email=""))
+        self.assertFalse(User.objects.filter(username="newbie").exists())

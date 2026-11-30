@@ -118,6 +118,13 @@ Visit `http://localhost:8000`. Demo logins: `admin` / `admin12345` (admin),
 docker compose up --build
 ```
 
+### Self-service sign-up
+
+`/accounts/register/` is off unless `ALLOW_REGISTRATION=1`. Staff create
+accounts, and email requesters get one when their first mail arrives. When it
+is on, an address that already has an account can't be registered again, and
+passwords go through Django's password validators.
+
 ### Behind a reverse proxy / external hostname
 
 When Jackil is reached through a proxy or a hostname other than `localhost`,
