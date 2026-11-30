@@ -42,10 +42,10 @@ class Inbox(models.Model):
     def get_default(cls):
         return cls.objects.filter(active=True).order_by("-is_default", "id").first()
 
-    def reply_to_address(self, ticket_id):
-        """Plus-addressed reply token: support+<id>@domain."""
+    def reply_to_address(self, ticket):
+        """Plus-addressed reply token: support+t-<reply_token>@domain."""
         local, _, domain = self.email_address.partition("@")
-        return f"{local}+{ticket_id}@{domain}"
+        return f"{local}+t-{ticket.reply_token}@{domain}"
 
     def get_connection(self):
         """SMTP connection for this inbox, or the default backend (console in

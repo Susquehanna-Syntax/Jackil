@@ -11,7 +11,7 @@ from apps.inbox.ingest import (
     ingest_email,
     parse_email,
 )
-from apps.tickets.models import Ticket
+from apps.tickets.models import Ticket, TicketMessage
 
 
 def _raw(
@@ -112,7 +112,7 @@ class TestFindTicket(TestCase):
             description="desc",
             created_by=User.objects.create_user("u", "u@ex.com", "x"),
         )
-        parsed = parse_email(_raw(to=f"support+{ticket.pk}@jackil.local"))
+        parsed = parse_email(_raw(sender="u@ex.com", to=f"support+{ticket.pk}@jackil.local"))
         self.assertEqual(find_ticket(parsed), ticket)
 
     def test_subject_token_matches(self):
@@ -121,7 +121,7 @@ class TestFindTicket(TestCase):
             description="desc",
             created_by=User.objects.create_user("u", "u@ex.com", "x"),
         )
-        parsed = parse_email(_raw(subject=f"[#{ticket.pk}] Re: hello"))
+        parsed = parse_email(_raw(sender="u@ex.com", subject=f"[#{ticket.pk}] Re: hello"))
         self.assertEqual(find_ticket(parsed), ticket)
 
     def test_no_token_returns_none(self):
@@ -131,6 +131,101 @@ class TestFindTicket(TestCase):
     def test_plus_token_not_found_returns_none(self):
         parsed = parse_email(_raw(to="support+9999@jackil.local"))
         self.assertIsNone(find_ticket(parsed))
+
+
+class TestReplyThreadingTrust(TestCase):
+    """Mail is threaded onto an existing ticket only with proof it belongs."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user("owner", "owner@ex.com", "x")
+        self.ticket = Ticket.objects.create(
+            title="Private",
+            description="desc",
+            created_by=self.owner,
+            requester_email="owner@ex.com",
+        )
+
+    def test_reply_token_threads_from_any_sender(self):
+        to = f"support+t-{self.ticket.reply_token}@jackil.local"
+        parsed = parse_email(_raw(sender="cc-colleague@ex.com", to=to))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
+    def test_reply_token_is_case_insensitive(self):
+        to = f"Support+T-{self.ticket.reply_token.upper()}@jackil.local"
+        self.assertEqual(find_ticket(parse_email(_raw(to=to))), self.ticket)
+
+    def test_unknown_reply_token_matches_nothing(self):
+        parsed = parse_email(_raw(to="support+t-0123456789abcdef@jackil.local"))
+        self.assertIsNone(find_ticket(parsed))
+
+    def test_in_reply_to_a_message_jackil_sent(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            kind="reply",
+            body="answer",
+            message_id="<sent-123@jackil.local>",
+        )
+        parsed = parse_email(_raw(sender="other@ex.com", in_reply_to="<sent-123@jackil.local>"))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
+    def test_references_header_also_counts(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            kind="reply",
+            body="answer",
+            message_id="<sent-456@jackil.local>",
+        )
+        raw = _raw(sender="other@ex.com").replace(
+            b"Message-ID:", b"References: <x@y> <sent-456@jackil.local>\nMessage-ID:"
+        )
+        self.assertEqual(find_ticket(parse_email(raw)), self.ticket)
+
+    def test_in_reply_to_an_inbound_message_is_not_trusted(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            kind="incoming_email",
+            body="hi",
+            message_id="<customer-chose-this@ex.com>",
+            from_email="owner@ex.com",
+        )
+        parsed = parse_email(
+            _raw(sender="stranger@evil.test", in_reply_to="<customer-chose-this@ex.com>")
+        )
+        self.assertIsNone(find_ticket(parsed))
+
+    def test_stranger_using_pk_in_subject_opens_new_ticket(self):
+        result = ingest_email(
+            _raw(sender="stranger@evil.test", subject=f"[#{self.ticket.pk}] gotcha", mid="<s1@x>")
+        )
+        self.assertEqual(result["status"], "created")
+        self.assertNotEqual(result["ticket"].pk, self.ticket.pk)
+        self.assertFalse(self.ticket.messages.exists())
+
+    def test_stranger_using_pk_plus_address_opens_new_ticket(self):
+        result = ingest_email(
+            _raw(
+                sender="stranger@evil.test",
+                to=f"support+{self.ticket.pk}@jackil.local",
+                mid="<s2@x>",
+            )
+        )
+        self.assertEqual(result["status"], "created")
+        self.assertFalse(self.ticket.messages.exists())
+
+    def test_previous_email_sender_may_use_legacy_subject(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            kind="incoming_email",
+            body="hi",
+            from_email="Helper@ex.com",
+        )
+        parsed = parse_email(_raw(sender="helper@ex.com", subject=f"[#{self.ticket.pk}] Re: x"))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
+    def test_tickets_get_distinct_tokens(self):
+        other = Ticket.objects.create(title="b", description="d", created_by=self.owner)
+        self.assertNotEqual(other.reply_token, self.ticket.reply_token)
+        self.assertRegex(self.ticket.reply_token, r"^[0-9a-f]{16}$")
 
 
 class TestGetOrCreateRequester(TestCase):
@@ -185,7 +280,7 @@ class TestIngestEmail(TestCase):
             description="desc",
             created_by=User.objects.create_user("u", "u@ex.com", "x"),
         )
-        result = ingest_email(_raw(sender="a@ex.com", to=f"support+{ticket.pk}@jackil.local"))
+        result = ingest_email(_raw(sender="u@ex.com", to=f"support+{ticket.pk}@jackil.local"))
         self.assertEqual(result["status"], "appended")
         self.assertEqual(result["ticket"].pk, ticket.pk)
         self.assertEqual(Ticket.objects.count(), 1)
@@ -196,7 +291,7 @@ class TestIngestEmail(TestCase):
             description="desc",
             created_by=User.objects.create_user("u", "u@ex.com", "x"),
         )
-        result = ingest_email(_raw(sender="a@ex.com", subject=f"[#{ticket.pk}] Re: hello"))
+        result = ingest_email(_raw(sender="u@ex.com", subject=f"[#{ticket.pk}] Re: hello"))
         self.assertEqual(result["status"], "appended")
         self.assertEqual(result["ticket"].pk, ticket.pk)
 
@@ -221,7 +316,7 @@ class TestIngestEmail(TestCase):
             created_by=User.objects.create_user("u", "u@ex.com", "x"),
             status="closed",
         )
-        result = ingest_email(_raw(sender="a@ex.com", to=f"support+{ticket.pk}@jackil.local"))
+        result = ingest_email(_raw(sender="u@ex.com", to=f"support+{ticket.pk}@jackil.local"))
         self.assertEqual(result["status"], "appended")
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, "open")

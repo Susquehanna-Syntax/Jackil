@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from django.core import mail
 from django.test import TestCase, override_settings
 
@@ -11,7 +13,8 @@ from apps.tickets.models import Ticket, TicketMessage
 class InboxTests(TestCase):
     def test_reply_to_address(self):
         inbox = Inbox(email_address="support@acme.com", name="Support")
-        self.assertEqual(inbox.reply_to_address(42), "support+42@acme.com")
+        ticket = SimpleNamespace(pk=42, reply_token="0123456789abcdef")
+        self.assertEqual(inbox.reply_to_address(ticket), "support+t-0123456789abcdef@acme.com")
 
     def test_get_default_prefers_is_default(self):
         Inbox.objects.create(
@@ -117,3 +120,6 @@ class InboxTests(TestCase):
         sent_email = mail.outbox[0]
         self.assertIn("In-Reply-To", sent_email.extra_headers)
         self.assertEqual(sent_email.extra_headers["In-Reply-To"], inbound.message_id)
+        self.assertEqual(
+            sent_email.extra_headers["Reply-To"], f"support+t-{ticket.reply_token}@acme.com"
+        )

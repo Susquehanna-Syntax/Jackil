@@ -1,5 +1,16 @@
+import secrets
+
 from django.db import models
 from django.utils import timezone
+
+
+def new_reply_token():
+    """An unguessable per-ticket token for email reply addresses.
+
+    Lowercase hex because some mail systems fold the local part's case.
+    64 bits: far too many to guess, short enough for an address.
+    """
+    return secrets.token_hex(8)
 
 
 class Ticket(models.Model):
@@ -56,6 +67,11 @@ class Ticket(models.Model):
     # due dates can be recomputed correctly after a priority change.
     sla_paused_at = models.DateTimeField(null=True, blank=True)
     sla_paused_seconds = models.PositiveIntegerField(default=0)
+    # Goes in the Reply-To address (support+t-<token>@...). Inbound mail is
+    # threaded onto a ticket by this token, never by the guessable pk.
+    reply_token = models.CharField(
+        max_length=32, unique=True, editable=False, default=new_reply_token
+    )
 
     class Meta:
         ordering = ["-created_at"]
