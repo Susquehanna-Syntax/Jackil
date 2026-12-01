@@ -10,6 +10,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.mfa.views import PENDING_KEY
 from apps.saml import service, views
 from apps.saml.models import SamlConfig, SamlIdentity
 
@@ -184,12 +185,34 @@ class AcsTests(SamlTestCase):
         response = self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
         self.assertRedirects(response, "/tickets/7/", fetch_redirect_response=False)
 
+    def test_acs_staff_waits_for_second_factor(self):
+        alice = User.objects.create_user("alice", role="agent")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+
+        response = self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
+
+        self.assertRedirects(response, reverse("mfa:verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.client.session[PENDING_KEY]["uid"], str(alice.pk))
+
+    @override_settings(MFA_TRUSTED_IDPS=("saml",))
+    def test_acs_trusted_saml_skips_second_factor(self):
+        alice = User.objects.create_user("alice", role="agent")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+
+        response = self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), alice.pk)
+
     def test_acs_provisions_a_new_user_with_the_configured_role(self):
         SamlConfig.objects.filter(pk=1).update(new_user_role="agent")
         FakeAuth.attributes = {"email": ["bob@example.com"], "name": ["Bob Anthony Jones"]}
 
         response = self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
-        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        # A freshly provisioned agent must still show Jackil's second factor.
+        self.assertRedirects(response, reverse("mfa:verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
 
         bob = User.objects.get(username="bob")
         self.assertEqual(bob.role, "agent")

@@ -20,11 +20,14 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from apps.civilsso import client
 from apps.civilsso.models import CivilIdentity
+from apps.mfa import conf as mfa_conf
+from apps.mfa.views import begin as mfa_begin
 
 logger = logging.getLogger("civilsso")
 
 _STATE_SESSION_KEY = "civilsso_state"
 _NEXT_SESSION_KEY = "civilsso_next"
+_BACKEND = "django.contrib.auth.backends.ModelBackend"
 
 
 def login_start(request):
@@ -71,8 +74,10 @@ def callback(request):
     if not user.is_active:
         return fail(f"local user {user.pk} is inactive")
 
-    login(request, user)
     nxt = request.session.pop(_NEXT_SESSION_KEY, "") or "/"
+    if mfa_conf.required(user) and not mfa_conf.trusts_idp("civil"):
+        return mfa_begin(request, user, nxt, _BACKEND)
+    login(request, user, backend=_BACKEND)
     return redirect(nxt)
 
 

@@ -21,6 +21,8 @@ from onelogin.saml2.settings import OneLogin_Saml2_Settings
 
 from apps.console.decorators import admin_required
 from apps.licensing.gates import business_page
+from apps.mfa import conf as mfa_conf
+from apps.mfa.views import begin as mfa_begin
 from apps.saml import service
 from apps.saml.forms import SamlConfigForm
 from apps.saml.models import SamlConfig, SamlIdentity
@@ -29,6 +31,7 @@ logger = logging.getLogger("saml")
 
 _NEXT_SESSION_KEY = "saml_next"
 _REQUEST_SESSION_KEY = "saml_request_id"
+_BACKEND = "django.contrib.auth.backends.ModelBackend"
 
 
 def prepare_request(request):
@@ -98,8 +101,11 @@ def acs(request):
     if not user.is_active:
         return fail(f"local user {user.pk} is inactive")
 
-    login(request, user)
-    return redirect(request.session.pop(_NEXT_SESSION_KEY, "") or "/")
+    nxt = request.session.pop(_NEXT_SESSION_KEY, "") or "/"
+    if mfa_conf.required(user) and not mfa_conf.trusts_idp("saml"):
+        return mfa_begin(request, user, nxt, _BACKEND)
+    login(request, user, backend=_BACKEND)
+    return redirect(nxt)
 
 
 def metadata(request):
