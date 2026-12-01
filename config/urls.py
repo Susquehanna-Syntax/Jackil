@@ -34,4 +34,5 @@ if feature_enabled("reports"):
 
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # MEDIA_URL is deliberately not served, even in DEBUG: ticket and wiki
+    # attachments go through their own views, which check who may see them.

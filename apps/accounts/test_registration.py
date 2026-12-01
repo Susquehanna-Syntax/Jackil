@@ -54,3 +54,31 @@ class RegistrationWhenEnabled(TestCase):
     def test_email_is_required(self):
         self.client.post(reverse("accounts:register"), _form(email=""))
         self.assertFalse(User.objects.filter(username="newbie").exists())
+
+
+class ProfileEmailChange(TestCase):
+    def setUp(self):
+        self.victim = User.objects.create_user("victim", "Victim@Corp.com", "x")
+        self.user = User.objects.create_user("cust", "cust@ex.com", "x")
+        self.client.force_login(self.user)
+
+    def _post(self, email):
+        return self.client.post(
+            reverse("accounts:profile"),
+            {"first_name": "C", "last_name": "U", "email": email, "phone": ""},
+        )
+
+    def test_cannot_take_an_address_in_use(self):
+        self._post("victim@corp.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "cust@ex.com")
+
+    def test_can_keep_own_address_with_new_case(self):
+        self._post("CUST@ex.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "CUST@ex.com")
+
+    def test_can_change_to_a_free_address(self):
+        self._post("new@ex.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@ex.com")

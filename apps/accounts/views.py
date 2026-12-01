@@ -158,7 +158,16 @@ def profile(request):
     if request.method == "POST":
         user.first_name = request.POST.get("first_name", user.first_name).strip()
         user.last_name = request.POST.get("last_name", user.last_name).strip()
-        user.email = request.POST.get("email", user.email).strip()
+        email = request.POST.get("email", user.email).strip()
+        # Inbound mail is matched to an account by address, so an address
+        # another account already uses can't be taken over from here.
+        if (
+            email.lower() != (user.email or "").lower()
+            and User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists()
+        ):
+            messages.error(request, "An account with this email already exists.")
+            return redirect("accounts:profile")
+        user.email = email
         user.phone = request.POST.get("phone", user.phone).strip()
         color = request.POST.get("avatar_color", user.avatar_color)
         if color in AVATAR_COLORS:
