@@ -173,6 +173,21 @@ class CallbackTests(TestCase):
         self.assertEqual(resp["Location"], "/login/?civil=failed")
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_respelled_token_is_still_a_replay(self):
+        # PyJWT accepts the signature segment with base64 padding added; that
+        # spelling of a used token must count as the same token.
+        self._start_state()
+        token = forge()
+        self.client.get("/accounts/civil/callback", {"token": token, "state": "st4te"})
+        self.assertIn("_auth_user_id", self.client.session)
+        self.client.logout()
+        self._start_state()
+        resp = self.client.get(
+            "/accounts/civil/callback", {"token": token + "==", "state": "st4te"}
+        )
+        self.assertEqual(resp["Location"], "/login/?civil=failed")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_replay_from_another_browser_is_refused(self):
         self._start_state()
         token = forge()

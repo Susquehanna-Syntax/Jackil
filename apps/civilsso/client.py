@@ -146,7 +146,12 @@ def verify_sso_token(token: str, expected_state: str = "") -> dict | None:
 def _consume(token: str, claims: dict) -> bool:
     """Record this token as used. False when it was used before."""
     jti = claims.get("jti")
-    key = f"jti:{jti}" if isinstance(jti, str) and jti else token
+    # Without a jti, key on the signed part (header.payload), not the raw
+    # string: the signature segment has more than one spelling PyJWT accepts
+    # (e.g. with base64 "==" padding), while the signed part cannot change
+    # without breaking the signature.
+    signed_part = token.strip().rsplit(".", 1)[0]
+    key = f"jti:{jti}" if isinstance(jti, str) and jti else f"signed:{signed_part}"
     digest = hashlib.sha256(key.encode()).hexdigest()
     now = timezone.now()
     UsedCivilToken.objects.filter(expires_at__lt=now).delete()
