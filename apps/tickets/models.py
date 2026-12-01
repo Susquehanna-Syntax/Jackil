@@ -13,6 +13,10 @@ def new_reply_token():
     return secrets.token_hex(8)
 
 
+STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"]
+PRIORITY_VALUES = ["critical", "high", "medium", "low"]
+
+
 class Ticket(models.Model):
     PRIORITY_CHOICES = [
         ("critical", "Critical"),
@@ -75,6 +79,17 @@ class Ticket(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=STATUS_VALUES), name="ticket_status_valid"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(priority__in=PRIORITY_VALUES), name="ticket_priority_valid"
+            ),
+        ]
+        # Meta cannot read Ticket's class attributes, so the allowed values
+        # are the module-level STATUS_VALUES / PRIORITY_VALUES. Keep them in
+        # step with STATUS_CHOICES / PRIORITY_CHOICES (a test checks this).
 
     def __str__(self):
         return f"{self.title} (#{self.pk})"

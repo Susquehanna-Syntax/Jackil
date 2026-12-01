@@ -17,7 +17,12 @@ from config.features import feature_enabled
 from . import permissions
 from .filters import filter_tickets
 from .models import Attachment, SavedView, Ticket
-from .services import AttachmentTooLarge, post_message, record_system_event
+from .services import (
+    AttachmentTooLarge,
+    change_status_and_priority,
+    post_message,
+    record_system_event,
+)
 
 
 def dashboard(request):
@@ -215,6 +220,19 @@ def _handle_message(request, ticket):
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
+    # The manage form always posts both fields; the service treats a blank (or
+    # absent) value as "no change". Reject bad ones before anything is
+    # mutated, so the whole change — assignees and due date included — is a
+    # no-op.
+    new_status = request.POST.get("status", "")
+    new_priority = request.POST.get("priority", "")
+    if new_status and new_status not in dict(Ticket.STATUS_CHOICES):
+        messages.error(request, f"Invalid status: {new_status}")
+        return
+    if new_priority and new_priority not in dict(Ticket.PRIORITY_CHOICES):
+        messages.error(request, f"Invalid priority: {new_priority}")
+        return
+
     assigned_user_ids = request.POST.get("assigned_users", "").strip()
     if assigned_user_ids:
         try:
@@ -236,48 +254,10 @@ def _handle_manage(request, ticket):
         new_due = timezone.make_aware(new_due)
     ticket.due_at = new_due
 
-    new_priority = request.POST.get("priority", ticket.priority)
-    priority_changed = new_priority != ticket.priority
-    old_priority = ticket.priority
-    if priority_changed:
-        record_system_event(
-            ticket,
-            actor,
-            f"Priority changed from {ticket.get_priority_display()} to "
-            f"{dict(Ticket.PRIORITY_CHOICES).get(new_priority, new_priority)}.",
-        )
-        ticket.priority = new_priority
-
-    new_status = request.POST.get("status", ticket.status)
-    status_changed = ticket.status != new_status
-    if status_changed:
-        record_system_event(
-            ticket,
-            actor,
-            f"Status changed from {ticket.get_status_display()} to "
-            f"{dict(Ticket.STATUS_CHOICES).get(new_status, new_status)}.",
-        )
-        ticket.status = new_status
-        if new_status in ("resolved", "closed"):
-            ticket.closed_at = timezone.now()
-        elif ticket.closed_at:
-            ticket.closed_at = None
-
-    ticket.save()
-    if priority_changed:
-        from .events import ticket_priority_changed
-
-        ticket_priority_changed.send(
-            sender=Ticket,
-            ticket=ticket,
-            actor=actor,
-            old_priority=old_priority,
-            new_priority=new_priority,
-        )
-    if status_changed:
-        from .events import ticket_status_changed
-
-        ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=actor, new_status=new_status)
+    # The service saves the instance once, so the due-date change above goes
+    # in with the status/priority change; it raises ValueError only for values
+    # already rejected at the top of this function.
+    change_status_and_priority(ticket, actor, status=new_status, priority=new_priority)
     messages.success(request, f"Ticket #{ticket.pk} updated.")
 
 
@@ -363,29 +343,46 @@ def ticket_edit(request, pk):
     departments = Department.objects.all()
 
     if request.method == "POST":
-        ticket.title = request.POST.get("title", ticket.title)
-        ticket.description = request.POST.get("description", ticket.description)
+        title = request.POST.get("title", ticket.title)
+        desc = request.POST.get("description", ticket.description)
 
         if request.user.role in ("agent", "admin"):
-            ticket.priority = request.POST.get("priority", ticket.priority)
-            ticket.status = request.POST.get("status", ticket.status)
+            status = request.POST.get("status", ticket.status)
+            priority = request.POST.get("priority", ticket.priority)
+            if status not in dict(Ticket.STATUS_CHOICES):
+                messages.error(request, f"Invalid status: {status}")
+                return _render_edit_page(ticket, departments, request, status=400)
+            if priority not in dict(Ticket.PRIORITY_CHOICES):
+                messages.error(request, f"Invalid priority: {priority}")
+                return _render_edit_page(ticket, departments, request, status=400)
+
+            ticket.title = title
+            ticket.description = desc
             ticket.tags = request.POST.get("tags", "").strip()
             department_id = request.POST.get("department")
             ticket.department_id = department_id if department_id else None
 
-            if ticket.status in ("resolved", "closed"):
-                ticket.closed_at = timezone.now()
-            else:
-                ticket.closed_at = None
+            # Saves the instance (so the assignments above go in too), records
+            # the change events and sends the status/priority signals.
+            change_status_and_priority(ticket, request.user, status=status, priority=priority)
         else:
-            pass
+            ticket.title = title
+            ticket.description = desc
+            ticket.save()
 
-        ticket.save()
         messages.success(request, f"Ticket #{ticket.pk} updated successfully.")
         return redirect("tickets:ticket_detail", pk=pk)
 
-    ctx = {"ticket": ticket, "departments": departments}
-    return render(request, "tickets/edit.html", ctx)
+    return _render_edit_page(ticket, departments, request)
+
+
+def _render_edit_page(ticket, departments, request, status=200):
+    return render(
+        request,
+        "tickets/edit.html",
+        {"ticket": ticket, "departments": departments},
+        status=status,
+    )
 
 
 @login_required
