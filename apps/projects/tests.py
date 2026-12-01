@@ -374,7 +374,7 @@ class SprintTests(TestCase):
         self.assertIsNone(open_issue.sprint)
         self.assertEqual(finished.sprint, self.sprint)
 
-        reopened = Sprint.objects.create(project=self.project, name="Sprint 1b")
+        reopened = Sprint.objects.create(project=self.project, name="Sprint 1b", state="active")
         service.set_sprint(self.agent, open_issue, reopened)
         service.complete_sprint(self.agent, reopened, move_open_to=planned)
         open_issue.refresh_from_db()
