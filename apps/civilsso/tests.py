@@ -9,8 +9,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
+from apps.civilsso import views
 from apps.civilsso.models import CachedCivilKey, CivilIdentity
+from apps.mfa.views import PENDING_KEY
 
 KEY = Ed25519PrivateKey.generate()
 PRIVATE_PEM = KEY.private_bytes(
@@ -121,6 +124,64 @@ class CallbackTests(TestCase):
             "/accounts/civil/callback", {"token": forge(sub=sub), "state": "st4te"}
         )
         self.assertIn("/login/", resp["Location"])
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_staff_sign_in_waits_for_second_factor(self):
+        sub = str(uuid.uuid4())
+        boss = get_user_model().objects.create_user("boss", role="admin")
+        CivilIdentity.objects.create(user=boss, civil_id=sub)
+        self._start_state()
+
+        resp = self.client.get(
+            "/accounts/civil/callback", {"token": forge(sub=sub), "state": "st4te"}
+        )
+
+        self.assertRedirects(resp, reverse("mfa:verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.client.session[PENDING_KEY]["uid"], str(boss.pk))
+
+    def test_staff_pending_keeps_next(self):
+        sub = str(uuid.uuid4())
+        boss = get_user_model().objects.create_user("boss", role="admin")
+        CivilIdentity.objects.create(user=boss, civil_id=sub)
+        session = self.client.session
+        session[views._STATE_SESSION_KEY] = "st4te"
+        session[views._NEXT_SESSION_KEY] = "/tickets/7/"
+        session.save()
+
+        resp = self.client.get(
+            "/accounts/civil/callback", {"token": forge(sub=sub), "state": "st4te"}
+        )
+
+        self.assertRedirects(resp, reverse("mfa:verify"), fetch_redirect_response=False)
+        self.assertEqual(self.client.session[PENDING_KEY]["next"], "/tickets/7/")
+
+    @override_settings(MFA_TRUSTED_IDPS=("civil",))
+    def test_trusted_civil_skips_second_factor(self):
+        sub = str(uuid.uuid4())
+        boss = get_user_model().objects.create_user("boss", role="admin")
+        CivilIdentity.objects.create(user=boss, civil_id=sub)
+        self._start_state()
+
+        resp = self.client.get(
+            "/accounts/civil/callback", {"token": forge(sub=sub), "state": "st4te"}
+        )
+
+        self.assertRedirects(resp, "/", fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), boss.pk)
+
+    @override_settings(MFA_TRUSTED_IDPS=("saml",))
+    def test_trusting_saml_does_not_trust_civil(self):
+        sub = str(uuid.uuid4())
+        boss = get_user_model().objects.create_user("boss", role="admin")
+        CivilIdentity.objects.create(user=boss, civil_id=sub)
+        self._start_state()
+
+        resp = self.client.get(
+            "/accounts/civil/callback", {"token": forge(sub=sub), "state": "st4te"}
+        )
+
+        self.assertRedirects(resp, reverse("mfa:verify"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
 
 
