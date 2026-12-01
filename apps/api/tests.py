@@ -69,6 +69,55 @@ class ApiKeyAuthTests(TestCase):
         self.assertIn("…", self.key.masked)
 
 
+class TicketDeleteTests(TestCase):
+    """The API has no ticket delete; tickets keep their history."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user("dagent", "da@x.com", "p", role="agent")
+        self.admin = User.objects.create_user("dadmin", "dm@x.com", "p", role="admin")
+        self.customer = User.objects.create_user("dcust", "dc@x.com", "p", role="customer")
+        self.agent_key = ApiKey.objects.create(name="da", user=self.agent)
+        self.admin_key = ApiKey.objects.create(name="dm", user=self.admin)
+        self.ticket = Ticket.objects.create(
+            title="Keep me", description="d", created_by=self.customer, priority="low"
+        )
+
+    def _delete(self, key=None, user=None):
+        headers = {"HTTP_AUTHORIZATION": f"Api-Key {key.key}"} if key else {}
+        if user:
+            self.client.force_login(user)
+        return self.client.delete(f"/api/v1/tickets/{self.ticket.pk}/", **headers)
+
+    def test_agent_key_delete_is_method_not_allowed(self):
+        self.assertEqual(self._delete(key=self.agent_key).status_code, 405)
+        self.assertTrue(Ticket.objects.filter(pk=self.ticket.pk).exists())
+
+    def test_admin_key_delete_is_method_not_allowed(self):
+        self.assertEqual(self._delete(key=self.admin_key).status_code, 405)
+        self.assertTrue(Ticket.objects.filter(pk=self.ticket.pk).exists())
+
+    def test_admin_session_delete_is_method_not_allowed(self):
+        r = self._delete(user=self.admin)
+        self.assertEqual(r.status_code, 405)
+        self.assertTrue(Ticket.objects.filter(pk=self.ticket.pk).exists())
+        self.assertEqual(self.client.get(f"/tickets/{self.ticket.pk}/").status_code, 200)
+
+    def test_delete_denial_reports_allowed_methods(self):
+        r = self._delete(key=self.agent_key)
+        self.assertNotIn("DELETE", r["Allow"].upper().split(", "))
+        self.assertIn("GET", r["Allow"].upper().split(", "))
+
+    def test_other_ticket_endpoints_still_work(self):
+        r = self.client.patch(
+            f"/api/v1/tickets/{self.ticket.pk}/",
+            data=json.dumps({"status": "closed"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Api-Key {self.agent_key.key}",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "closed")
+
+
 class ApiHardeningTests(TestCase):
     def setUp(self):
         self.agent = User.objects.create_user("hagent", "h@x.com", "p", role="agent")
