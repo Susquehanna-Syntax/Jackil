@@ -6,19 +6,23 @@ from apps.dashboards.contract import TONES
 from apps.links.service import can_see_links
 from apps.vigil.client import VigilUnavailable, get_client
 from apps.vigil.links import DOWN_KEY, DOWN_SECONDS
+from apps.vigil.urls_safe import safe_href
 
 
 def _item(host: dict | None) -> dict | None:
     if not isinstance(host, dict):
         return None
     tone = str(host.get("tone") or "")
+    url = safe_href(str(host.get("url") or ""))
+    # An unusable url is dropped rather than keyed as "": the Item page shows
+    # its Open in Vigil button for any record that carries one.
     return {
         "id": str(host.get("id") or ""),
         "label": str(host.get("label") or "") or str(host.get("id") or ""),
         "sub": str(host.get("sub") or ""),
         "status": str(host.get("status") or ""),
         "tone": tone if tone in TONES else "",
-        "url": str(host.get("url") or ""),
+        **({"url": url} if url else {}),
     }
 
 

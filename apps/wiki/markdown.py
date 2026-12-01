@@ -380,4 +380,7 @@ def _chip_html(target) -> str:
     label = escape(target.label)
     if target.status:
         label += f"<small>{escape(target.status)}</small>"
+    # A target with no usable url is still worth showing, just not as a link.
+    if not target.url:
+        return f'<span class="{" ".join(classes)}">{label}</span>'
     return f'<a class="{" ".join(classes)}" href="{escape(target.url)}">{label}</a>'
