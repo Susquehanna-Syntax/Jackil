@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load customfields_tags static %}
 
 {% block title %}New Ticket — Jackil{% endblock %}
 
@@ -39,11 +39,11 @@
 
     <div class="form-group">
       <label class="form-label" for="id_description">Description</label>
-      <textarea name="description" id="id_description" class="form-textarea" placeholder="Describe the issue in detail..." required></textarea>
+      <textarea name="description" id="id_description" class="form-textarea" placeholder="Describe the issue in detail..." required>{{ prefill_description }}</textarea>
     </div>
 
     {% for field in form_fields %}
-    {% include "customfields/_field_input.html" with field=field %}
+    {% include "customfields/_field_input.html" with field=field value=field_values|cf_value:field %}
     {% endfor %}
 
     {% if user.role != "customer" %}

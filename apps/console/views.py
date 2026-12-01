@@ -478,11 +478,18 @@ def _field_form(request, field):
 
 @admin_required
 def field_delete(request, pk):
-    from apps.customfields.models import CustomField
+    from apps.customfields.models import CustomField, TicketFieldValue
 
     if request.method == "POST":
-        CustomField.objects.filter(pk=pk).delete()
-        messages.success(request, "Custom field deleted.")
+        field = get_object_or_404(CustomField, pk=pk)
+        if TicketFieldValue.objects.filter(field=field).exists():
+            # Deleting the field would take every ticket's answer with it.
+            field.is_active = False
+            field.save(update_fields=["is_active"])
+            messages.success(request, "Custom field retired: tickets keep their answers.")
+        else:
+            field.delete()
+            messages.success(request, "Custom field deleted.")
     return redirect("console:field_list")
 
 

@@ -105,7 +105,7 @@ class TicketFieldValue(models.Model):
     ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.CASCADE, related_name="field_values"
     )
-    field = models.ForeignKey(CustomField, on_delete=models.CASCADE)
+    field = models.ForeignKey(CustomField, on_delete=models.PROTECT)
     value = models.TextField(blank=True, default="")
 
     class Meta:

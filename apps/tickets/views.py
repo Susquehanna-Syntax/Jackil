@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -403,41 +404,67 @@ def ticket_create(request):
         form_slug = request.POST.get("form_slug") or request.GET.get("form", "")
         selected_form = get_form(form_slug) if form_slug else None
 
+    status = 200
+    field_values = {}
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         description = request.POST.get("description", "").strip()
         department_id = request.POST.get("department")
         tags = request.POST.get("tags", "").strip()
 
-        if title and description:
-            ticket = Ticket.objects.create(
-                title=title,
-                description=description,
-                priority="medium"
-                if permissions.is_customer(request.user)
-                else request.POST.get("priority", "medium"),
-                created_by=request.user,
-                department_id=department_id if department_id else None,
-                tags="" if permissions.is_customer(request.user) else tags,
-            )
-            if selected_form:
-                from apps.customfields.service import save_field_values
+        cleaned = {}
+        if title and description and selected_form is not None:
+            from apps.customfields.service import clean_field_values
 
-                save_field_values(ticket, selected_form, request.POST)
+            cleaned, errors = clean_field_values(selected_form, request.POST)
+            for label, message in errors.items():
+                messages.error(request, f"{label}: {message}")
+            if errors:
+                # Nothing is created; re-render the page with what was posted.
+                status = 400
+                field_values = cleaned
+
+        if title and description and status == 200:
+            if selected_form is not None and selected_form.department_id:
+                department_id = selected_form.department_id
+            from .signals import deferred_ticket_created
+
+            priority = request.POST.get("priority")
+            if permissions.is_customer(request.user) or priority not in dict(
+                Ticket.PRIORITY_CHOICES
+            ):
+                priority = "medium"
+
+            with transaction.atomic(), deferred_ticket_created():
+                ticket = Ticket.objects.create(
+                    title=title,
+                    description=description,
+                    priority=priority,
+                    created_by=request.user,
+                    department_id=department_id if department_id else None,
+                    tags="" if permissions.is_customer(request.user) else tags,
+                )
+                if selected_form is not None:
+                    from apps.customfields.service import save_cleaned_values
+
+                    save_cleaned_values(ticket, cleaned)
             messages.success(request, f"Ticket {ticket.display_key} created successfully.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
         else:
-            messages.error(request, "Title and description are required.")
+            if status == 200:
+                messages.error(request, "Title and description are required.")
 
     ctx = {
         "departments": departments,
         "request_forms": forms,
         "selected_form": selected_form,
         "form_fields": selected_form.ordered_fields() if selected_form else [],
+        "field_values": field_values,
         # The Help center's "Open a ticket about ..." carries the search over.
         "prefill_title": (request.POST.get("title") or request.GET.get("title") or "")[:200],
+        "prefill_description": request.POST.get("description", ""),
     }
-    return render(request, "tickets/create.html", ctx)
+    return render(request, "tickets/create.html", ctx, status=status)
 
 
 @login_required
