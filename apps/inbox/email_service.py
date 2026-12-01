@@ -31,7 +31,7 @@ def send_ticket_reply(message):
         .order_by("-created_at")
         .first()
     )
-    headers = {"Reply-To": inbox.reply_to_address(ticket.id)}
+    headers = {"Reply-To": inbox.reply_to_address(ticket)}
     if last_in and last_in.message_id:
         headers["In-Reply-To"] = last_in.message_id
         headers["References"] = last_in.message_id

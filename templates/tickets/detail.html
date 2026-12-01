@@ -396,6 +396,12 @@ document.addEventListener('DOMContentLoaded', function() {
 </div>
 
 <script>
+// Names, departments and macro text are user-controlled: escape before innerHTML.
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c];
+  });
+}
 document.addEventListener('DOMContentLoaded', function() {
   const trigger = document.getElementById('assign_trigger');
   const manageTrigger = document.getElementById('manage_trigger');
@@ -436,13 +442,14 @@ document.addEventListener('DOMContentLoaded', function() {
       if (user) {
         const name = user.first_name || user.last_name || user.username;
         html += '<span class="modal-selected-tag">' +
-          name +
+          esc(name) +
           '<button type="button" class="modal-selected-tag-remove" data-id="' + id + '">&times;</button>' +
           '</span>';
       }
     });
     tagsEl.innerHTML = html;
   }
+
 
   function updateHiddenInput() {
     hiddenInput.value = Array.from(selectedIds).join(',');
@@ -469,12 +476,12 @@ document.addEventListener('DOMContentLoaded', function() {
       const dept = user.department ? ' · ' + user.department : '';
       html += '<div class="modal-user-item' + (isSelected ? ' selected' : '') + '" data-id="' + user.pk + '">' +
         '<div class="modal-user-info">' +
-          '<div class="modal-user-avatar" style="background: var(--' + (user.avatar_color || 'lavender') + ');">' +
-            getInitials(name) +
+          '<div class="modal-user-avatar" style="background: var(--' + esc(user.avatar_color || 'lavender') + ');">' +
+            esc(getInitials(name)) +
           '</div>' +
           '<div>' +
-            '<div class="modal-user-name">' + name + '</div>' +
-            '<div class="modal-user-dept">' + (user.department || 'Support') + dept + '</div>' +
+            '<div class="modal-user-name">' + esc(name) + '</div>' +
+            '<div class="modal-user-dept">' + esc((user.department || 'Support') + dept) + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="modal-check">' +
@@ -569,7 +576,7 @@ document.addEventListener('DOMContentLoaded', function() {
             loaded = true;
             if (!data.macros.length) { macroMenu.innerHTML = '<div class="macro-empty">No macros yet</div>'; return; }
             macroMenu.innerHTML = data.macros.map(m =>
-              '<button type="button" class="macro-item" data-body="' + m.body.replace(/"/g, '&quot;') + '">' + m.name + '</button>'
+              '<button type="button" class="macro-item" data-body="' + esc(m.body) + '">' + esc(m.name) + '</button>'
             ).join('');
           });
         }

@@ -151,6 +151,9 @@ MAX_ATTACHMENT_SIZE = config("MAX_ATTACHMENT_SIZE", default=25 * 1024 * 1024, ca
 AUTH_USER_MODEL = "accounts.User"
 
 LOGIN_URL = "accounts:login"
+# Self-service sign-up at /accounts/register/. Off by default: staff create
+# accounts, and email requesters get theirs when their first mail arrives.
+ALLOW_REGISTRATION = config("ALLOW_REGISTRATION", default=False, cast=bool)
 LOGIN_REDIRECT_URL = "tickets:dashboard"
 LOGOUT_REDIRECT_URL = "accounts:login"
 

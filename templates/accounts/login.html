@@ -41,7 +41,9 @@
     <a class="btn" style="width: 100%; justify-content: center; display: flex; margin-top: 12px;" href="{% url 'saml-login' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}">Sign in with SSO</a>
     {% endif %}
 
+    {% if allow_registration %}
     <div class="auth-link">Don't have an account? <a href="{% url 'accounts:register' %}">Register</a></div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

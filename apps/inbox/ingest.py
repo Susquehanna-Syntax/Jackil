@@ -6,8 +6,13 @@ from email.utils import parseaddr
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
+# support+t-<reply_token>@domain: the address replies are sent to.
+REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
+# Older formats that name the ticket by its pk. Guessable, so mail using them
+# is only threaded when it comes from someone already on the ticket.
 PLUS_TOKEN_RE = re.compile(r"\+(\d+)@")
 SUBJECT_TOKEN_RE = re.compile(r"\[#(\d+)\]")
+MESSAGE_ID_RE = re.compile(r"<[^<>\s]+>")
 
 
 def parse_email(raw_bytes):
@@ -50,21 +55,63 @@ def parse_email(raw_bytes):
         "subject": msg.get("Subject", "") or "",
         "message_id": (msg.get("Message-ID", "") or "").strip(),
         "in_reply_to": (msg.get("In-Reply-To", "") or "").strip(),
+        "references": (msg.get("References", "") or "").strip(),
         "body": (body or "").strip(),
         "attachments": attachments,
     }
 
 
-def find_ticket(parsed):
-    # 1) plus-address token in To/Cc/Delivered-To
-    m = PLUS_TOKEN_RE.search(parsed["to_headers"])
-    # 2) [#id] token in the subject
-    if not m:
-        m = SUBJECT_TOKEN_RE.search(parsed["subject"])
-    if m:
-        from apps.tickets.models import Ticket
+def _is_participant(ticket, addr):
+    """Whether *addr* is already on *ticket*: the requester, the creator, or
+    someone whose mail was threaded onto it before."""
+    addr = (addr or "").lower()
+    if not addr:
+        return False
+    if addr == (ticket.requester_email or "").lower():
+        return True
+    if ticket.created_by and addr == (ticket.created_by.email or "").lower():
+        return True
+    return ticket.messages.filter(kind="incoming_email", from_email__iexact=addr).exists()
 
-        return Ticket.objects.filter(pk=int(m.group(1))).first()
+
+def find_ticket(parsed):
+    """The ticket this email replies to, or None to open a new one.
+
+    In order of trust:
+    1. The reply token in the address (support+t-<token>@). Unguessable, so
+       whoever holds it was sent the thread: anyone on CC can reply.
+    2. In-Reply-To / References naming a message Jackil sent. Message-IDs are
+       random and only reach people who got the email.
+    3. The old pk formats (support+<id>@, "[#<id>]" in the subject), honoured
+       only when the sender is already on that ticket. Anyone else's mail
+       opens a new ticket instead of posting a public reply on someone
+       else's.
+    """
+    from apps.tickets.models import Ticket, TicketMessage
+
+    m = REPLY_TOKEN_RE.search(parsed["to_headers"])
+    if m:
+        ticket = Ticket.objects.filter(reply_token=m.group(1).lower()).first()
+        if ticket:
+            return ticket
+
+    ids = MESSAGE_ID_RE.findall(f"{parsed['in_reply_to']} {parsed.get('references', '')}")
+    if ids:
+        sent = (
+            TicketMessage.objects.filter(message_id__in=ids)
+            .exclude(kind="incoming_email")
+            .select_related("ticket")
+            .order_by("-created_at")
+            .first()
+        )
+        if sent:
+            return sent.ticket
+
+    m = PLUS_TOKEN_RE.search(parsed["to_headers"]) or SUBJECT_TOKEN_RE.search(parsed["subject"])
+    if m:
+        ticket = Ticket.objects.select_related("created_by").filter(pk=int(m.group(1))).first()
+        if ticket and _is_participant(ticket, parsed["from_addr"]):
+            return ticket
     return None
 
 

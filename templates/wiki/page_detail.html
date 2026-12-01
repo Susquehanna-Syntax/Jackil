@@ -56,7 +56,7 @@
     {% if attachments %}
     <section class="wk-attachments">
       <h2>Attachments</h2>
-      {% for attachment in attachments %}<a href="{{ attachment.file.url }}">{{ attachment.original_name }}</a>{% endfor %}
+      {% for attachment in attachments %}<a href="{% url 'wiki:attachment_download' attachment.pk %}">{{ attachment.original_name }}</a>{% endfor %}
     </section>
     {% endif %}
 
