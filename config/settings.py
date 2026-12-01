@@ -86,6 +86,17 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # used from phase 16.5 on; this is only the instance-wide default.
 TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TCK")
 
+# The Vigil outage flag (apps.vigil.client.DOWN_KEY) and the link picker's
+# search results have to be shared by every worker: with the default local-
+# memory cache each process pings a dead Vigil on its own, and one worker's
+# "don't ask again" tells the others nothing.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "jackil_cache",
+    }
+}
+
 JACKIL_LICENSE_PUBLIC_KEY = trusted_public_key(BASE_DIR, debug=DEBUG, environ=os.environ)
 
 INSTALLED_APPS = [

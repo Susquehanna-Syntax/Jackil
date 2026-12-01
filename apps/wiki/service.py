@@ -156,13 +156,18 @@ def _visible_targets(targets: set[tuple[str, str]], user) -> set[tuple[str, str]
     return visible
 
 
-def link_pages_of(type: str, id: str, user) -> list[Page]:
+def link_pages_of(type: str, id: str, user, views=None) -> list[Page]:
     """The pages on the far side of a Dynamic Link to this object.
 
     A link made from a wikilink is addressed by page *title* — that is what the
     text says — so the id half is matched on pk first and on title after.
+
+    ``views`` is the object's already-resolved link list. Passing it saves a
+    second trip through the resolvers, which for a Vigil-backed end means a
+    second ping of a Vigil that may not be answering.
     """
-    wanted = {view.other.id for view in links_for(type, id, user) if view.other.type == "page"}
+    ends = links_for(type, id, user) if views is None else views
+    wanted = {view.other.id for view in ends if view.other.type == "page"}
     if not wanted:
         return []
 
@@ -188,7 +193,7 @@ def suggest_pages(ticket, user, limit: int = SUGGEST_LIMIT) -> list[Page]:
         return []
 
     linked = links_for("ticket", str(ticket.pk), user)
-    ordered = link_pages_of("ticket", str(ticket.pk), user)
+    ordered = link_pages_of("ticket", str(ticket.pk), user, views=linked)
     for other in linked:
         if other.other.type == "item" and other.other.id.isdigit():
             ordered.extend(link_pages_of("item", other.other.id, user))

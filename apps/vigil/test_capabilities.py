@@ -9,7 +9,12 @@ from apps.accounts.models import User
 from apps.links.registry import get_resolver
 from apps.vigil import client as vigil_client
 from apps.vigil import links as vigil_links
-from apps.vigil.client import CAPABILITIES_KEY, VigilUnavailable, vigil_capabilities
+from apps.vigil.client import (
+    CAPABILITIES_KEY,
+    DOWN_KEY,
+    VigilUnavailable,
+    vigil_capabilities,
+)
 
 
 class FakePingClient:
@@ -95,14 +100,15 @@ class CapabilitiesTests(TestCase):
         with patch.object(vigil_client, "get_client", return_value=fake):
             self.assertEqual(vigil_capabilities(), set())
 
-    def test_unavailable_vigil_gives_no_capabilities_and_is_not_cached(self):
+    def test_unavailable_vigil_sets_the_down_flag_and_pings_once(self):
         fake = FakePingClient(error=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
         with patch.object(vigil_client, "get_client", return_value=fake):
             self.assertEqual(vigil_capabilities(), set())
             self.assertEqual(vigil_capabilities(), set())
 
-        self.assertEqual(fake.ping_calls, 2, "a down Vigil is not cached")
+        self.assertEqual(fake.ping_calls, 1, "the second call sees the down flag")
         self.assertIsNone(cache.get(CAPABILITIES_KEY))
+        self.assertEqual(cache.get(DOWN_KEY), "Can't reach Vigil at vigil.example.gov.")
 
     def test_no_connection_gives_no_capabilities(self):
         with patch.object(vigil_client, "get_client", return_value=None):
@@ -127,6 +133,10 @@ class OlderVigilDeviceTests(TestCase):
         fake = FakeRecordingClient(answer=OLDER_VIGIL, items={"42": HOST_ITEM}, host=HOST_ITEM)
         client_patch, links_patch = self._connected(fake)
         with client_patch, links_patch:
+            # The Vigil answered — it just has no devices, so the type stays
+            # hidden. An outage is the other story: DOWN_KEY gets set and the
+            # chip is shown (test_links.VigilDownTests).
+            self.assertFalse(cache.get(DOWN_KEY), "a plain older Vigil is not an outage")
             self.assertFalse(get_resolver("vigil:device").listed(self.agent))
             self.assertEqual(get_resolver("vigil:device").search("web", self.agent, 5), [])
             self.assertEqual(get_resolver("vigil:device").resolve(["42"], self.agent), {})

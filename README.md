@@ -106,6 +106,7 @@ SECRET_KEY=dev-only-change-me
 ENV
 
 python manage.py migrate
+python manage.py createcachetable
 python manage.py seed_demo --fresh   # demo departments, users, tickets, KB, forms
 python manage.py runserver
 ```

@@ -18,6 +18,13 @@ MAX_BYTES = 2 * 1024 * 1024
 
 BASE_PATH = "api/v1/jackil/integration"
 
+DOWN_KEY = "vigil:down"
+#: How long one missed ping keeps every page away from Vigil. Deliberately
+#: shorter than CAPABILITIES_SECONDS so a dead Vigil is probed again soon; the
+#: capability cache must never outlive the flag it was read with, or an outage
+#: looks like a Vigil that answered and simply lacks a type.
+DOWN_SECONDS = 30
+
 
 class VigilUnavailable(Exception):
     """Vigil could not be read; str(exc) is a sentence for the page."""
@@ -310,21 +317,28 @@ CAPABILITIES_SECONDS = 300
 
 
 def vigil_capabilities() -> set[str]:
-    """What the connected Vigil says it can do, cached for a few minutes.
+    """What the connected Vigil says it can do, cached for CAPABILITIES_SECONDS.
 
-    An older Vigil's ping has no ``capabilities`` key, and a Vigil that will
-    not answer gives nothing either — the latter is not cached, so the next
-    request asks again.
+    An older Vigil's ping has no ``capabilities`` key, so its answer is an
+    empty set — and that is cached too. A Vigil that will not answer gives an
+    empty set as well, but records the outage under ``DOWN_KEY`` first: the
+    same flag every other page reads, so one missed ping stops every renderer
+    from knocking on a dead Vigil for ``DOWN_SECONDS``. The failure itself is
+    never cached as a capability list — the next request after recovery asks
+    again.
     """
     client = get_client()
     if client is None:
+        return set()
+    if cache.get(DOWN_KEY):
         return set()
     cached = cache.get(CAPABILITIES_KEY)
     if cached is not None:
         return set(cached)
     try:
         found = client.capabilities()
-    except VigilUnavailable:
+    except VigilUnavailable as exc:
+        cache.set(DOWN_KEY, str(exc), DOWN_SECONDS)
         return set()
     cache.set(CAPABILITIES_KEY, sorted(found), CAPABILITIES_SECONDS)
     return found
