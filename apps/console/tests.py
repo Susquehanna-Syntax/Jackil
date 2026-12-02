@@ -79,3 +79,41 @@ class InboxFormTests(TestCase):
         )
         inbox.refresh_from_db()
         self.assertEqual(inbox.smtp_password, "secret")
+
+
+class SlaScheduleTimezoneTests(TestCase):
+    """The business-hours window belongs to a zone the admin picks (issue #35)."""
+
+    def setUp(self):
+        from apps.sla.models import BusinessSchedule
+
+        self.admin = User.objects.create_user("tzadm", "tz@x.com", "pass", role="admin")
+        self.client.force_login(self.admin)
+        self.schedule = BusinessSchedule.active() or BusinessSchedule.objects.create()
+
+    def _post(self, zone):
+        return self.client.post(
+            reverse("console:sla_settings"),
+            {
+                "mode": "business",
+                "workday_start": "09:00",
+                "workday_end": "17:00",
+                "timezone": zone,
+            },
+        )
+
+    def test_page_offers_the_zone_picker(self):
+        resp = self.client.get(reverse("console:sla_settings"))
+        self.assertContains(resp, 'name="timezone"')
+        self.assertContains(resp, '<option value="America/New_York"')
+
+    def test_a_known_zone_is_saved(self):
+        self._post("America/New_York")
+        self.schedule.refresh_from_db()
+        self.assertEqual(self.schedule.timezone, "America/New_York")
+
+    def test_an_unknown_zone_is_refused(self):
+        before = self.schedule.timezone
+        self._post("Mars/Olympus_Mons")
+        self.schedule.refresh_from_db()
+        self.assertEqual(self.schedule.timezone, before)

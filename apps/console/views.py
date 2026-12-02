@@ -1,3 +1,5 @@
+from zoneinfo import available_timezones
+
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -93,6 +95,11 @@ def sla_settings(request):
         selected_days = request.POST.getlist("workdays")
         if selected_days:
             schedule.workdays = ",".join(d for d in selected_days if d.isdigit())
+        zone = request.POST.get("timezone", "").strip()
+        if zone in available_timezones():
+            schedule.timezone = zone
+        elif zone:
+            messages.error(request, f"Unknown time zone {zone!r}; kept {schedule.timezone}.")
         schedule.save()
 
         messages.success(request, "SLA policies updated.")
@@ -103,6 +110,7 @@ def sla_settings(request):
         "schedule": schedule,
         "weekdays": WEEKDAYS,
         "schedule_days": schedule.workday_set(),
+        "timezones": sorted(available_timezones()),
         "section": "sla",
     }
     return render(request, "console/sla_settings.html", ctx)

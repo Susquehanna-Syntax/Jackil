@@ -129,7 +129,12 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Deployment time zone. SLA business schedules default to this zone; each
+# schedule can then name the IANA zone its workday window belongs to. Overridable
+# so an existing deployment's seeded schedule picks up its real region, but the
+# stored field is authoritative from then on — change TIME_ZONE and existing
+# schedules keep their own zone.
+TIME_ZONE = config("JACKIL_TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 

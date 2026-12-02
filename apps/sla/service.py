@@ -10,48 +10,50 @@ def add_working_minutes(start, minutes, schedule):
 
     With no schedule or a 24/7 schedule, this is plain elapsed time. With a
     business-hours schedule, only minutes inside workday windows on workdays
-    count."""
+    count — and those windows belong to the schedule's own zone, so "09:00–17:00"
+    is 09:00–17:00 where the help desk works rather than in UTC. The day
+    arithmetic runs on local wall-clock time (a DST day loses or gains clock
+    time but never a window) and the result is converted back."""
     if schedule is None or schedule.mode == "24_7":
         return start + timedelta(minutes=minutes)
+    zone = schedule.zone()
     workdays = schedule.workday_set()
     remaining = float(minutes)
-    cursor = start
+    cursor = start.astimezone(zone)
     guard = 0
     while remaining > 0 and guard < 100000:
         guard += 1
-        day_start = cursor.replace(
-            hour=schedule.workday_start.hour,
-            minute=schedule.workday_start.minute,
-            second=0,
-            microsecond=0,
-        )
-        day_end = cursor.replace(
-            hour=schedule.workday_end.hour,
-            minute=schedule.workday_end.minute,
-            second=0,
-            microsecond=0,
-        )
+        day_start = _at_wall_time(cursor, schedule.workday_start, zone)
+        day_end = _at_wall_time(cursor, schedule.workday_end, zone)
         if cursor.weekday() not in workdays or cursor >= day_end:
-            cursor = (cursor + timedelta(days=1)).replace(
-                hour=schedule.workday_start.hour,
-                minute=schedule.workday_start.minute,
-                second=0,
-                microsecond=0,
-            )
+            cursor = _at_wall_time(_next_day(cursor), schedule.workday_start, zone)
             continue
         if cursor < day_start:
             cursor = day_start
         avail = (day_end - cursor).total_seconds() / 60.0
         if remaining <= avail:
-            return cursor + timedelta(minutes=remaining)
+            return _utc(cursor + timedelta(minutes=remaining))
         remaining -= avail
-        cursor = (cursor + timedelta(days=1)).replace(
-            hour=schedule.workday_start.hour,
-            minute=schedule.workday_start.minute,
-            second=0,
-            microsecond=0,
-        )
-    return cursor
+        cursor = _at_wall_time(_next_day(cursor), schedule.workday_start, zone)
+    return _utc(cursor)
+
+
+def _next_day(moment):
+    """The next calendar day in `moment`'s zone, at its own midnight."""
+    return (moment + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _at_wall_time(moment, wall_time, zone):
+    """`moment`'s date in `zone`, at `wall_time`, in that same zone. Stepping
+    forward from midnight rather than reattaching a tzinfo keeps the result in
+    the zone's current offset across a DST boundary."""
+    midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight + timedelta(hours=wall_time.hour, minutes=wall_time.minute)
+
+
+def _utc(moment):
+    """Back to the storage timezone the rest of the app compares against."""
+    return moment.astimezone(timezone.get_current_timezone())
 
 
 # Ticket statuses during which the SLA clock is frozen.
