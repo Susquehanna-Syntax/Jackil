@@ -292,14 +292,14 @@ def webhook_create(request):
 def webhook_edit(request, pk):
     from apps.api.models import Webhook
 
+    webhook = get_object_or_404(Webhook, pk=pk)
+    return _webhook_form(request, webhook)
+
+
+def _webhook_form(request, webhook):
     from .forms import webhook_form_class
 
     WebhookForm = webhook_form_class()
-    webhook = get_object_or_404(Webhook, pk=pk)
-    return _webhook_form(request, webhook, WebhookForm)
-
-
-def _webhook_form(request, webhook, WebhookForm):
     if request.method == "POST":
         form = WebhookForm(request.POST, instance=webhook)
         if form.is_valid():
