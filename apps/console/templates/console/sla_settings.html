@@ -52,6 +52,12 @@
         <label class="form-label" for="workday_end">Workday end</label>
         <input type="time" name="workday_end" id="workday_end" value="{{ schedule.workday_end|time:'H:i' }}" class="form-input">
       </div>
+      <div class="form-group">
+        <label class="form-label" for="timezone">Time zone</label>
+        <select name="timezone" id="timezone" class="form-select">
+          {% for tz in timezones %}<option value="{{ tz }}"{% if tz == schedule.timezone %} selected{% endif %}>{{ tz }}</option>{% endfor %}
+        </select>
+      </div>
     </div>
     <div class="form-group" style="margin-top: 14px;">
       <label class="form-label">Working days</label>

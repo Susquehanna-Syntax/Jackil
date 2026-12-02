@@ -1,6 +1,14 @@
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.conf import settings
 from django.db import models
 
 WEEKDAYS = [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")]
+
+
+def default_timezone():
+    """The schedule's IANA zone when none is set: the deployment-wide default."""
+    return settings.TIME_ZONE
 
 
 class BusinessSchedule(models.Model):
@@ -11,6 +19,11 @@ class BusinessSchedule(models.Model):
     workday_end = models.TimeField(default="17:00")
     workdays = models.CharField(
         max_length=20, default="0,1,2,3,4", help_text="Comma weekday ints, Mon=0"
+    )
+    timezone = models.CharField(
+        max_length=64,
+        default=default_timezone,
+        help_text="IANA zone the workday window belongs to, e.g. America/New_York",
     )
     is_active = models.BooleanField(default=True)
 
@@ -24,6 +37,15 @@ class BusinessSchedule(models.Model):
 
     def workday_set(self):
         return {int(x) for x in self.workdays.split(",") if x.strip().isdigit()}
+
+    def zone(self):
+        """The schedule's zone, falling back to the deployment default. The DB
+        column carries no check constraint, so a row seeded by an old migration
+        or edited by hand can hold an empty or unknown name."""
+        try:
+            return ZoneInfo(self.timezone) if self.timezone else ZoneInfo(default_timezone())
+        except (ValueError, ZoneInfoNotFoundError):
+            return ZoneInfo(default_timezone())
 
 
 class SLATarget(models.Model):
