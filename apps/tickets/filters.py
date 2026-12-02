@@ -23,9 +23,9 @@ def filter_tickets(qs, params, user):
     if priority:
         qs = qs.filter(priority=priority)
     if assigned == "mine":
-        qs = qs.filter(assigned_to=user)
+        qs = qs.filter(Q(assigned_to=user) | Q(assigned_users=user)).distinct()
     elif assigned == "unassigned":
-        qs = qs.filter(assigned_to__isnull=True)
+        qs = qs.filter(assigned_to__isnull=True, assigned_users__isnull=True).distinct()
     if search:
         qs = qs.filter(
             Q(title__icontains=search)
