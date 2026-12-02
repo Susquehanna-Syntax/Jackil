@@ -11,8 +11,8 @@
         var t = localStorage.getItem('sqsy-theme') || 'dark';
         if (t === 'system') {
           t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)
-            ? 'light' : 'dark';
-        } else if (t !== 'light' && t !== 'river' && t !== 'ink') {
+            ? 'classic' : 'dark';
+        } else if (t !== 'classic' && t !== 'light' && t !== 'river' && t !== 'ink') {
           t = 'dark';
         }
         document.documentElement.setAttribute('data-theme', t);

@@ -1,5 +1,5 @@
-const THEMES = ['dark', 'light', 'river', 'ink'];
-const THEME_LABELS = { dark: 'Dark', light: 'Paper', river: 'River', ink: 'Ink' };
+const THEMES = ['dark', 'classic', 'light', 'river', 'ink'];
+const THEME_LABELS = { dark: 'Dark', classic: 'Light', light: 'Paper', river: 'River', ink: 'Ink' };
 
 function getCsrf() {
   const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
@@ -52,7 +52,7 @@ function showToast(message, type) {
 
 function _resolvedTheme(mode) {
   if (mode === 'system') {
-    return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return matchMedia('(prefers-color-scheme: light)').matches ? 'classic' : 'dark';
   }
   return THEMES.includes(mode) ? mode : 'dark';
 }
