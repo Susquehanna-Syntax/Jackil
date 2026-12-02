@@ -212,23 +212,62 @@ def _handle_message(request, ticket):
         send_ticket_reply(msg)
 
 
+def _manage_assignees(request, ticket):
+    """Apply the manage panel's assignee selection; notify who was added.
+
+    An empty field clears every assignee, so unassignment still works.
+    """
+    if "assigned_users" not in request.POST:
+        return
+    actor = request.user
+    try:
+        ids = [int(uid) for uid in request.POST.get("assigned_users", "").split(",") if uid.strip()]
+    except ValueError:
+        return
+    before = set(ticket.assigned_users.values_list("pk", flat=True))
+    after = set(ids)
+    if after == before:
+        return
+    ticket.assigned_users.set(after)
+    names = (
+        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
+    )
+    record_system_event(ticket, actor, f"Assignees set to {names}.")
+
+    from apps.notifications.service import notify
+
+    added = after - before
+    if added:
+        notify(
+            User.objects.filter(pk__in=added),
+            f"You were assigned to “{ticket.title}”",
+            actor=actor,
+            ticket=ticket,
+        )
+
+
+def _notify_requester_resolution(ticket, actor):
+    """Tell the requester their ticket is done. The acting agent gets nothing;
+    they are the one who closed it."""
+    from apps.notifications.service import notify
+
+    verb = "Your ticket was closed" if ticket.status == "closed" else "Your ticket was resolved"
+    notify(ticket.created_by, f'{verb}: "{ticket.title}"', actor=actor, ticket=ticket)
+
+
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
-    assigned_user_ids = request.POST.get("assigned_users", "").strip()
-    if assigned_user_ids:
-        try:
-            ids = [int(uid.strip()) for uid in assigned_user_ids.split(",") if uid.strip()]
-            before = set(ticket.assigned_users.values_list("pk", flat=True))
-            ticket.assigned_users.set(ids)
-            if set(ids) != before:
-                names = (
-                    ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all())
-                    or "no one"
-                )
-                record_system_event(ticket, actor, f"Assignees set to {names}.")
-        except (ValueError, TypeError):
-            pass
+    _manage_assignees(request, ticket)
+
+    # Resolve/Close are one-click actions in the manage panel; they win over
+    # the status select, which always posts the ticket's current status.
+    if request.POST.get("close"):
+        new_status = "closed"
+    elif request.POST.get("resolve"):
+        new_status = "resolved"
+    else:
+        new_status = request.POST.get("status", ticket.status)
 
     due_raw = request.POST.get("due_at", "").strip()
     new_due = parse_datetime(due_raw) if due_raw else None
@@ -248,7 +287,7 @@ def _handle_manage(request, ticket):
         )
         ticket.priority = new_priority
 
-    new_status = request.POST.get("status", ticket.status)
+    was_resolved = ticket.status in ("resolved", "closed")
     status_changed = ticket.status != new_status
     if status_changed:
         record_system_event(
@@ -262,8 +301,9 @@ def _handle_manage(request, ticket):
             ticket.closed_at = timezone.now()
         elif ticket.closed_at:
             ticket.closed_at = None
-
     ticket.save()
+    if status_changed and not was_resolved and new_status in ("resolved", "closed"):
+        _notify_requester_resolution(ticket, actor)
     if priority_changed:
         from .events import ticket_priority_changed
 
