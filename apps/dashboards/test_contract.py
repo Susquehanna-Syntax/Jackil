@@ -1,5 +1,8 @@
 """The data contract refuses payloads a renderer could not draw."""
 
+from pathlib import Path
+
+from django.conf import settings
 from django.test import SimpleTestCase
 
 from apps.dashboards.contract import (
@@ -42,6 +45,65 @@ class ContractTests(SimpleTestCase):
     def test_a_valid_payload_of_each_shape_passes(self):
         for shape, data in self.GOOD.items():
             validate_payload(shape, data)  # must not raise
+
+    def test_safe_href_keeps_only_an_http_url_or_a_path(self):
+        from apps.vigil.urls_safe import safe_href
+
+        for url, kept in (
+            ("https://x/y", "https://x/y"),
+            ("http://x/y", "http://x/y"),
+            ("/a/b", "/a/b"),
+            ("  /a/b ", "/a/b"),
+            ("javascript:alert(1)", ""),
+            ("JaVaScRiPt:alert(1)", ""),
+            ("//evil.test/x", ""),
+            ("mailto:someone@example.com", ""),
+            ("/a\n/b", ""),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(safe_href(url), kept)
+
+    def test_stat_href_that_is_not_a_link_shape_is_dropped(self):
+        data = {"value": 3, "label": "Alerts", "href": "javascript:alert(1)"}
+        validate_payload("stat", data)  # must not raise; a bad href is not a shape error
+        self.assertEqual(data["href"], "")
+
+    def test_stat_href_keeps_a_path_and_an_http_url(self):
+        for href in ("/tickets/", "https://vigil.example.gov/#open/host/42"):
+            with self.subTest(href=href):
+                data = {"value": 3, "label": "Alerts", "href": href}
+                validate_payload("stat", data)
+                self.assertEqual(data["href"], href)
+
+    def test_stat_href_must_still_be_a_string(self):
+        self.assert_refuses("stat", {"value": 1, "label": "Open", "href": 7}, "href")
+
+    def test_list_item_href_that_is_not_a_link_shape_is_dropped(self):
+        data = {
+            "items": [
+                {"title": "#1", "href": "javascript:x"},
+                {"title": "#2", "href": "/tickets/2/"},
+            ],
+            "empty": "Nothing here.",
+        }
+        validate_payload("list", data)
+        self.assertEqual([item["href"] for item in data["items"]], ["", "/tickets/2/"])
+
+    def test_the_widget_scripts_apply_the_href_rule_wherever_vigil_links_are_drawn(self):
+        # The two scripts that draw Vigil data keep the same rule the server does,
+        # at every point where a Vigil href becomes an <a>. Otherwise they build a
+        # link out of any string Vigil sends.
+        # Both are classic scripts and can share a page (jackil-links.js is in
+        # base.html), so each names its pattern differently.
+        pattern = "= /^(https?:\\/\\/|\\/(?!\\/))/;"
+        links = (Path(settings.BASE_DIR) / "static/js/jackil-links.js").read_text()
+        self.assertIn("const SAFE_HREF " + pattern, links)
+        self.assertEqual(links.count("SAFE_HREF.test("), 2)
+
+        widgets = (Path(settings.BASE_DIR) / "static/js/jackil-widgets.js").read_text()
+        self.assertIn("const WIDGET_SAFE_HREF " + pattern, widgets)
+        self.assertEqual(widgets.count("WIDGET_SAFE_HREF.test("), 2)
+        self.assertNotIn("const SAFE_HREF", widgets)
 
     def test_stat_refuses_a_string_value(self):
         self.assert_refuses("stat", {"value": "7", "label": "Open"}, "number")
