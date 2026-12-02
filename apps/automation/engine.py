@@ -2,8 +2,14 @@
 
 Kept dependency-light and defensive: malformed rules never raise into the ticket
 lifecycle, they just don't match / don't apply.
+
+Each action goes through the same code the human-facing paths use, so a rule
+cannot leave a ticket in a state an agent could not have produced: status
+changes carry their ``closed_at`` and signals, tags stay readable, an assignment
+lands where the UI reads assignees.
 """
 
+from django.db.models import F
 from django.utils import timezone
 
 # Fields a condition may read off a ticket.
@@ -43,6 +49,38 @@ def rule_matches(rule, ticket):
     return all(_check_condition(ticket, c) for c in conds)
 
 
+def _split_tags(raw):
+    """One tag per comma-separated part of *raw*. ``Ticket.tags`` is a
+    comma-joined string, so a value containing a comma can only ever be read
+    back as the parts it already splits into (#15)."""
+    return [tag.strip() for tag in str(raw).split(",") if tag.strip()]
+
+
+def _add_tags(ticket, value):
+    """Merge *value* into the ticket's tags, one tag per comma-separated part."""
+    tags = _split_tags(ticket.tags or "")
+    additions = [tag for tag in _split_tags(value) if tag not in tags]
+    if not additions:
+        return False
+    ticket.tags = ", ".join([*tags, *additions])
+    return True
+
+
+def _set_status(ticket, actor, value):
+    """Change the status through ``apps.tickets.services``, which is where every
+    other path changes it: closed_at follows the transition and
+    ``ticket_status_changed`` fires after the save, so the SLA clock pauses or
+    resumes and the change lands in the audit trail. An unknown status is not
+    applied."""
+    from apps.tickets.services import change_status_and_priority
+
+    try:
+        status_changed, _ = change_status_and_priority(ticket, actor, status=value)
+    except ValueError:
+        return False
+    return status_changed
+
+
 def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
@@ -51,6 +89,7 @@ def apply_actions(rule, ticket, actor=None):
     actions = rule.actions if isinstance(rule.actions, list) else []
     applied = []
     changed_fields = []
+    assign_targets = {}
     for act in actions:
         if not isinstance(act, dict):
             continue
@@ -60,21 +99,11 @@ def apply_actions(rule, ticket, actor=None):
             ticket.priority = value
             changed_fields.append("priority")
             applied.append(atype)
-        elif atype == "set_status" and value in (
-            "open",
-            "in_progress",
-            "pending",
-            "resolved",
-            "closed",
-        ):
-            ticket.status = value
-            changed_fields.append("status")
-            applied.append(atype)
+        elif atype == "set_status":
+            if _set_status(ticket, actor, value):
+                applied.append(atype)
         elif atype == "add_tag" and value:
-            tags = [t.strip() for t in (ticket.tags or "").split(",") if t.strip()]
-            if value not in tags:
-                tags.append(value)
-                ticket.tags = ", ".join(tags)
+            if _add_tags(ticket, value):
                 changed_fields.append("tags")
             applied.append(atype)
         elif atype == "assign" and value:
@@ -82,14 +111,25 @@ def apply_actions(rule, ticket, actor=None):
 
             agent = User.objects.filter(pk=value, role__in=["agent", "admin"]).first()
             if agent:
+                # assigned_users is what the header and the ticket lists render;
+                # assigned_to stays the lead for filters and load reports.
                 ticket.assigned_to = agent
                 changed_fields.append("assigned_to")
                 applied.append(atype)
+                assign_targets[agent.pk] = agent
         elif atype == "add_note" and value:
             record_system_event(ticket, actor, f"Automation note: {value}")
             applied.append(atype)
     if changed_fields:
         ticket.save(update_fields=list(set(changed_fields)))
+    if assign_targets:
+        # M2M writes need the row saved first.
+        from apps.notifications.service import notify
+
+        agents = list(assign_targets.values())
+        ticket.assigned_users.add(*agents)
+        for agent in agents:
+            notify(agent, f'You were assigned to "{ticket.title}"', actor=actor, ticket=ticket)
     return applied
 
 
@@ -100,7 +140,7 @@ def run_rules(ticket, event, actor=None):
 
     matched = 0
     try:
-        rules = AutomationRule.objects.filter(is_active=True, trigger=event)
+        rules = list(AutomationRule.objects.filter(is_active=True, trigger=event))
     except Exception:
         return 0
     for rule in rules:
@@ -109,8 +149,11 @@ def run_rules(ticket, event, actor=None):
                 applied = apply_actions(rule, ticket, actor=actor)
                 if applied:
                     matched += 1
+                    # F(), not rule.run_count + 1: the counter is bumped from the
+                    # row's own value, so a pass that started earlier cannot
+                    # write its stale count over this one's.
                     AutomationRule.objects.filter(pk=rule.pk).update(
-                        last_run_at=timezone.now(), run_count=rule.run_count + 1
+                        last_run_at=timezone.now(), run_count=F("run_count") + 1
                     )
         except Exception:
             continue
