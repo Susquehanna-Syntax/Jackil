@@ -4,14 +4,17 @@ Hermetic — no IdP anywhere; OneLogin_Saml2_Auth is a fake whose methods
 return what each test needs. The metadata test uses the real settings
 builder because it produces our own XML offline."""
 
+from datetime import timedelta
 from unittest import mock
 
+from django.http import HttpResponse
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.saml import service, views
-from apps.saml.models import SamlConfig, SamlIdentity
+from apps.saml.models import SamlConfig, SamlIdentity, SamlUsedRequest
 
 # OneLogin's settings validator rejects a single-label host, so the tests use
 # "localhost" — the same host the accounts tests use.
@@ -97,6 +100,35 @@ def reset_fake_auth():
     FakeAuth.authenticated = True
     FakeAuth.name_id = "alice@example.com"
     FakeAuth.attributes = {}
+    FakeAuth.seen_request_id = None
+
+
+def _signed_pending_id(request_id=None):
+    """The pending-id cookie a sign-in start sets, signed by the real code path.
+    ``request_id`` replaces the id inside it — only Django mints those, so a test
+    that needs one this server never issued borrows the same signer."""
+    response = HttpResponse()
+    views._offer_request_id(response, FakeAuth.request_id if request_id is None else request_id)
+    return response.cookies[views.REQUEST_COOKIE].value
+
+
+def _tampered_pending_id():
+    """That cookie with its signature broken: as close to a browser's invention
+    as a test can get without the server's signing key."""
+    good = _signed_pending_id()
+    _, _, signature = good.rpartition(".")
+    return good[: -len(signature)] + ("A" if signature[-1] != "A" else "B")
+
+
+def _idp_post(pending_id, **post):
+    """The answer the IdP hands the browser to post back to us: a request of the
+    IdP's own making, carrying the pending-id cookie and nothing else. Above all
+    no session cookie — SameSite=Lax keeps that one home on a request from
+    another site, which is the whole of the issue."""
+    client = Client(SERVER_NAME="localhost")
+    if pending_id is not None:
+        client.cookies[views.REQUEST_COOKIE] = pending_id
+    return client.post(reverse("saml-acs"), {"SAMLResponse": "x", **post})
 
 
 class SamlRouteTests(SamlTestCase):
@@ -138,6 +170,17 @@ class LoginStartTests(SamlTestCase):
         # Nor is the unsafe address handed to the IdP as the RelayState.
         self.assertIsNone(FakeAuth.last_return_to)
 
+    def test_login_hands_the_request_id_over_in_a_cross_site_cookie(self):
+        response = self.client.get(reverse("saml-login"))
+
+        cookie = response.cookies[views.REQUEST_COOKIE]
+        # None, not Lax: the IdP posts its answer cross-site, where a Lax cookie
+        # stays home — which is what made every sign-in look unsolicited.
+        self.assertEqual(cookie["samesite"], "None")
+        self.assertTrue(cookie["secure"])
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual(cookie["max-age"], views._REQUEST_TTL)
+
 
 class AcsTests(SamlTestCase):
     def setUp(self):
@@ -145,12 +188,68 @@ class AcsTests(SamlTestCase):
         business_on()
         configure()
         mock.patch("apps.saml.views.OneLogin_Saml2_Auth", FakeAuth).start()
-        # Every ACS test answers a sign-in this browser started.
+        # Most ACS tests answer a sign-in this browser started on the same site.
         session = self.client.session
         session[views._REQUEST_SESSION_KEY] = FakeAuth.request_id
         session.save()
 
-    def test_acs_refuses_an_unsolicited_or_replayed_response(self):
+    def test_acs_signs_in_with_the_pending_id_cookie_and_no_session(self):
+        alice = User.objects.create_user("alice")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+
+        # The issue's repro: the answer comes from another site, so it carries the
+        # SameSite=None pending-id cookie and no session one. There used to be
+        # nothing to check the assertion against, and every sign-in ended at
+        # ?saml=failed.
+        response = _idp_post(_signed_pending_id())
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertEqual(FakeAuth.seen_request_id, FakeAuth.request_id)
+
+    def test_acs_refuses_a_pending_id_this_server_never_signed(self):
+        alice = User.objects.create_user("alice")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+
+        response = _idp_post(_tampered_pending_id())
+
+        self.assertRedirects(response, "/login/?saml=failed", fetch_redirect_response=False)
+        # Nothing to check the assertion against, so it is never looked at.
+        self.assertIsNone(FakeAuth.seen_request_id)
+
+    def test_acs_refuses_an_answer_with_no_pending_id_at_all(self):
+        alice = User.objects.create_user("alice")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+
+        response = _idp_post(None)  # a browser that never asked to sign in
+
+        self.assertRedirects(response, "/login/?saml=failed", fetch_redirect_response=False)
+        self.assertIsNone(FakeAuth.seen_request_id)
+
+    def test_acs_uses_up_the_pending_id_so_an_answer_cannot_be_replayed(self):
+        alice = User.objects.create_user("alice")
+        SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
+        pending_id = _signed_pending_id()
+        # The first answer signs in. Posting the same cookie again (a client
+        # that ignores the deletion) finds the id already used.
+        first = _idp_post(pending_id)
+        self.assertRedirects(first, "/", fetch_redirect_response=False)
+        self.assertEqual(first.cookies[views.REQUEST_COOKIE].value, "")
+        replayed = _idp_post(pending_id)
+
+        self.assertRedirects(replayed, "/login/?saml=failed", fetch_redirect_response=False)
+        # The record is in the database, so every worker process sees it.
+        self.assertTrue(SamlUsedRequest.objects.filter(request_id=FakeAuth.request_id).exists())
+
+    def test_used_ids_older_than_a_pending_request_are_pruned(self):
+        old = SamlUsedRequest.objects.create(request_id="ONELOGIN_old")
+        SamlUsedRequest.objects.filter(pk=old.pk).update(
+            used_at=timezone.now() - timedelta(seconds=views._REQUEST_TTL + 60)
+        )
+        self.assertTrue(views._use_up("ONELOGIN_new"))
+        self.assertFalse(SamlUsedRequest.objects.filter(request_id="ONELOGIN_old").exists())
+        self.assertFalse(views._use_up("ONELOGIN_new"))
+
+    def test_acs_refuses_a_replayed_same_site_answer(self):
         alice = User.objects.create_user("alice")
         SamlIdentity.objects.create(user=alice, name_id="alice@example.com")
         self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})  # uses up the request id
@@ -158,6 +257,10 @@ class AcsTests(SamlTestCase):
         replay = self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
         self.assertRedirects(replay, "/login/?saml=failed", fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_login_also_keeps_the_request_id_in_the_session(self):
+        self.client.get(reverse("saml-login"))
+        self.assertEqual(self.client.session[views._REQUEST_SESSION_KEY], FakeAuth.request_id)
 
     def test_acs_checks_the_response_against_the_request_id(self):
         alice = User.objects.create_user("alice")
