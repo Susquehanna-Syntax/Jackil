@@ -2660,6 +2660,9 @@ a { text-decoration: none; }
   stroke-linecap: round; stroke-linejoin: round; transition: transform 0.25s var(--ease-out-expo); }
 .sb-quick { margin-top: 8px; position: sticky; bottom: -20px; z-index: 2; background: var(--bg); padding-bottom: 6px; }
 
+/* The expanded-sidebar overrides are desktop-only; under the phone rules the
+   sidebar becomes a bottom bar and must not keep its desktop width. */
+@media (min-width: 721px) {
 :root[data-sidebar="expanded"] .layout { grid-template-columns: 236px 1fr; }
 :root[data-sidebar="expanded"] .sidebar { width: 236px; padding: 18px 12px 14px; gap: 2px; }
 :root[data-sidebar="expanded"] .sidebar-logo { margin-bottom: 14px; }
@@ -2686,3 +2689,4 @@ a { text-decoration: none; }
 :root[data-sidebar="expanded"] .sb-quick .sidebar-avatar { margin-left: 0; width: 30px; height: 30px; font-size: 12px; flex: none; }
 
 :root[data-sidebar="expanded"] .sb-solo { margin-top: 6px; }
+}
