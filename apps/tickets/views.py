@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -93,6 +94,8 @@ def ticket_list(request):
 
 @login_required
 def saved_view_create(request):
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     if request.method != "POST":
         return redirect("tickets:ticket_list")
     name = request.POST.get("name", "").strip()
@@ -102,7 +105,8 @@ def saved_view_create(request):
             name=name[:80],
             owner=request.user,
             query=query[:500],
-            is_shared=bool(request.POST.get("is_shared")),
+            # Only admins publish a view to the rest of staff.
+            is_shared=bool(request.POST.get("is_shared")) and request.user.role == "admin",
         )
         messages.success(request, f'Saved view "{name}".')
     return redirect(f"{reverse('tickets:ticket_list')}?{query}" if query else "tickets:ticket_list")
@@ -110,8 +114,14 @@ def saved_view_create(request):
 
 @login_required
 def saved_view_delete(request, pk):
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     view = get_object_or_404(SavedView, pk=pk)
-    if view.owner_id != request.user.id:
+    # A shared view belongs to staff as a whole, so only admins retire it.
+    can_delete = (
+        request.user.role == "admin" if view.is_shared else view.owner_id == request.user.id
+    )
+    if not can_delete:
         raise Http404
     if request.method == "POST":
         view.delete()
