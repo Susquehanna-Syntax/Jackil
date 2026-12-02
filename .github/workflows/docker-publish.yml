@@ -2,12 +2,14 @@ name: Build & Publish
 
 on:
   push:
-    branches: [main]
+    # A release branch collects a version's pull requests before it merges to
+    # main, so it runs the checks too; only a version tag publishes.
+    branches: [main, "release/**"]
     tags:
       - "v*.*.*"
       - "[0-9]*.*.*"
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
 
 env:
   IMAGE: susquehannasyntax/jackil
