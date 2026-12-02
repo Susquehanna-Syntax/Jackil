@@ -1,7 +1,7 @@
 {% load static %}
 {% load sla_tags %}
 {% if tickets %}
-<div class="ticket-list" data-live-results data-count-label="{{ tickets|length }} ticket{{ tickets|length|pluralize }}">
+<div class="ticket-list" data-live-results data-count-label="{{ total }} ticket{{ total|pluralize }}">
   {% for ticket in tickets %}
   <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="ticket-list-item">
     <div class="ticket-list-dot" style="background: var(--{{ ticket.color_class }});"></div>
@@ -29,13 +29,15 @@
     </div>
   </a>
   {% endfor %}
+  {# Inside data-live-results so the live filter swaps the pager in with the rows. #}
+  {% include "partials/pager.html" %}
 </div>
 {% elif search or status or priority or assigned %}
-<div data-live-results="" data-count-label="{{ tickets|length }} ticket{{ tickets|length|pluralize }}">
+<div data-live-results="" data-count-label="{{ total }} ticket{{ total|pluralize }}">
   {% include "partials/live_empty.html" with title="No tickets match" clear_url=request.path %}
 </div>
 {% else %}
-<div class="empty-state" data-live-results="" data-count-label="{{ tickets|length }} ticket{{ tickets|length|pluralize }}">
+<div class="empty-state" data-live-results="" data-count-label="{{ total }} ticket{{ total|pluralize }}">
   <div class="empty-state-icon">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
   </div>
