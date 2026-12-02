@@ -3,7 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.tickets.models import Ticket
-from apps.tickets.services import post_message
+from apps.tickets.services import change_status_and_priority, post_message
 
 from .serializers import TicketMessageSerializer, TicketSerializer
 
@@ -35,6 +35,16 @@ class TicketViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user, source="api")
+
+    def perform_update(self, serializer):
+        # Status and priority go through the service so every path records the
+        # system event, keeps closed_at on transitions, and fires the signals
+        # (SLA pause/resume, automations, webhooks). DRF's ChoiceField has
+        # already rejected invalid values with a 400.
+        status = serializer.validated_data.pop("status", None)
+        priority = serializer.validated_data.pop("priority", None)
+        ticket = serializer.save()
+        change_status_and_priority(ticket, self.request.user, status=status, priority=priority)
 
     @action(detail=True, methods=["get", "post"])
     def messages(self, request, pk=None):

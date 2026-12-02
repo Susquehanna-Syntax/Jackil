@@ -5,8 +5,12 @@ ingestion, and are unit-testable in isolation.
 """
 
 from django.conf import settings
+from django.utils import timezone
 
 from .models import Attachment, Ticket, TicketMessage
+
+# Statuses in which a ticket counts as finished; entering one stamps closed_at.
+CLOSED_STATUSES = ("resolved", "closed")
 
 
 class AttachmentTooLarge(Exception):
@@ -80,3 +84,77 @@ def record_system_event(ticket, actor, text):
         body=text,
         is_public=False,
     )
+
+
+def change_status_and_priority(ticket, actor, *, status=None, priority=None) -> tuple[bool, bool]:
+    """Apply a status and/or priority change the one way every path must.
+
+    Validates against ``Ticket.STATUS_CHOICES`` / ``Ticket.PRIORITY_CHOICES``
+    (raises ``ValueError`` naming the bad value), records a system event per
+    change, sets ``closed_at`` only on the transition into resolved/closed and
+    clears it on the transition out, saves, and sends
+    ``ticket_priority_changed`` / ``ticket_status_changed`` after the save.
+    Returns ``(status_changed, priority_changed)``. Does nothing for a value
+    equal to the current one, or for a blank/absent one — callers pass form
+    fields straight through and a missing field means "no change"; a partial
+    update (PATCH with only one of the two) changes just that one.
+
+    Callers may have changed other fields on the same instance before calling;
+    the service's single ``save()`` persists them too.
+    """
+    old_status = ticket.status
+    old_priority = ticket.priority
+
+    if status and status != old_status:
+        if status not in dict(Ticket.STATUS_CHOICES):
+            raise ValueError(f"Invalid status: {status}")
+    if priority and priority != old_priority:
+        if priority not in dict(Ticket.PRIORITY_CHOICES):
+            raise ValueError(f"Invalid priority: {priority}")
+
+    status_changed = priority_changed = False
+
+    if priority and priority != old_priority:
+        record_system_event(
+            ticket,
+            actor,
+            f"Priority changed from {ticket.get_priority_display()} to "
+            f"{dict(Ticket.PRIORITY_CHOICES)[priority]}.",
+        )
+        ticket.priority = priority
+        priority_changed = True
+
+    if status and status != old_status:
+        record_system_event(
+            ticket,
+            actor,
+            f"Status changed from {ticket.get_status_display()} to "
+            f"{dict(Ticket.STATUS_CHOICES)[status]}.",
+        )
+        was_closed = old_status in CLOSED_STATUSES
+        is_closed = status in CLOSED_STATUSES
+        if is_closed and not was_closed:
+            ticket.closed_at = timezone.now()
+        elif was_closed and not is_closed:
+            ticket.closed_at = None
+        ticket.status = status
+        status_changed = True
+
+    ticket.save()
+
+    if priority_changed:
+        from .events import ticket_priority_changed
+
+        ticket_priority_changed.send(
+            sender=Ticket,
+            ticket=ticket,
+            actor=actor,
+            old_priority=old_priority,
+            new_priority=priority,
+        )
+    if status_changed:
+        from .events import ticket_status_changed
+
+        ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=actor, new_status=status)
+
+    return status_changed, priority_changed
