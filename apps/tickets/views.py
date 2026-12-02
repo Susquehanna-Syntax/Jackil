@@ -16,7 +16,7 @@ from config.features import feature_enabled
 
 from . import permissions
 from .filters import filter_tickets
-from .models import Attachment, SavedView, Ticket
+from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Ticket
 from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
@@ -124,6 +124,19 @@ def saved_view_delete(request, pk):
     return redirect("tickets:ticket_list")
 
 
+def _orphaned_message_ids(messages):
+    """Ids of the visible messages that lost their author to an account delete.
+
+    ``author`` is null for a system event or inbound email too, so only this
+    thread's own rows can say which ones used to have a person behind them.
+    """
+    return set(
+        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS).values_list(
+            "id", flat=True
+        )
+    )
+
+
 @login_required
 def ticket_detail(request, pk):
     ticket = get_object_or_404(Ticket, pk=pk)
@@ -162,6 +175,7 @@ def ticket_detail(request, pk):
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
         "agents": agents,
+        "orphaned_message_ids": _orphaned_message_ids(thread),
         "rating": rating,
         "escalate_projects": escalate_projects,
         "suggestions": _suggestions(ticket, request.user, request),
@@ -523,9 +537,7 @@ def ticket_export(request):
                 safe(t.get_status_display()),
                 safe(t.get_priority_display()),
                 safe(t.source),
-                safe(
-                    t.created_by.get_full_name() or t.created_by.username if t.created_by_id else ""
-                ),
+                safe(t.creator_display()),
                 safe(t.requester_email),
                 safe(
                     (t.assigned_to.get_full_name() or t.assigned_to.username)

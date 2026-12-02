@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load links_tags sla_tags local_time %}
+{% load links_tags sla_tags local_time tickets_tags %}
 
 {% block title %}Ticket #{{ ticket.pk }} — Jackil{% endblock %}
 
@@ -24,7 +24,7 @@
     <div class="ticket-detail-meta">
       <span>
         <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="12" r="4"/></svg>
-        {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
+        {% user_display ticket.created_by %}
       </span>
       <span>
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -112,7 +112,7 @@
       <div class="msg-header">
         <span class="msg-author">
           <span class="avatar-sm" style="background: var(--{% if m.author %}{{ m.author.avatar_color|default:'lavender' }}{% else %}s4{% endif %}); margin-right: 8px; overflow: hidden;">{% if m.author %}{% if m.author.avatar %}<img src="{{ m.author.avatar }}" alt="" style="width:100%;height:100%;object-fit:cover;">{% else %}{{ m.author.avatar_initials }}{% endif %}{% else %}@{% endif %}</span>
-          {{ m.author_display }}
+          {% message_author m orphaned_message_ids %}
           {% if m.kind == "note" %}<span class="msg-badge msg-badge-note">
             <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
             Internal note</span>{% endif %}
