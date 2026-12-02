@@ -7,7 +7,7 @@
 <div class="page-header fade-in d1">
   <div>
     <div class="page-title">All Tickets</div>
-    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;" data-live-count>{{ tickets|length }} ticket{{ tickets|length|pluralize }}</div>
+    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;" data-live-count>{{ total }} ticket{{ total|pluralize }}</div>
   </div>
   <div style="display:flex; gap:8px;">
     {% if 'audit_log' in business_features %}
