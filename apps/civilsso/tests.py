@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from apps.civilsso.models import CachedCivilKey, CivilIdentity
 
@@ -144,6 +145,19 @@ class LoginStartTests(TestCase):
     def test_offsite_next_is_dropped(self):
         self.client.get("/accounts/civil/login/", {"next": "https://evil.example.com/"})
         self.assertNotIn("civilsso_next", self.client.session)
+
+
+class SettingsPageTests(TestCase):
+    def test_admin_page_links_the_icon(self):
+        # The page does not extend base.html; without its own icon link the
+        # browser falls back to /favicon.ico, which nothing serves.
+        admin = get_user_model().objects.create_superuser("cfgadmin_page", password="x")
+        self.client.force_login(admin)
+        r = self.client.get(reverse("civil-settings-page"))
+        self.assertEqual(r.status_code, 200, r.content)
+        html = r.content.decode()
+        self.assertIn('rel="icon"', html)
+        self.assertIn("img/jackil-logo.png", html)
 
 
 class CivilConfigTests(TestCase):

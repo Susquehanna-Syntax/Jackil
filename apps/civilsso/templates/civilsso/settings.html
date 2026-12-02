@@ -1,12 +1,15 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Civil SSO settings</title>
+  <link rel="icon" type="image/png" href="{% static 'img/jackil-logo.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/jackil-logo.png' %}">
   <style>
     :root { --surface:#1E1E2E; --card:#27273A; --text:#E6E6F0; --muted:#9C9CB0;
-            --sky:#89B4FA; --mint:#A6E3A1; --rose:#F38BA8; --line:#3A3A52; }
+            --sky:#89B4FA; --mint:#A6E3A1; --rose:#F38BA8; --line:#3A3A52;
+            --rose-ink:var(--rose); }
     * { box-sizing:border-box; margin:0; }
     body { background:var(--surface); color:var(--text);
            font-family:"DM Sans",system-ui,sans-serif; min-height:100vh;
