@@ -410,10 +410,16 @@ def ticket_assign(request, pk):
     if request.method == "POST":
         user_id = request.POST.get("user_id")
         agents = User.objects.filter(role__in=["admin", "agent"])
+        # assigned_users is what the header and the lists render; assigned_to
+        # stays as the lead for filters, SLA and load reports. Assigning moves
+        # the whole assignment to the new agent; unassigning clears both.
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
             ticket.assigned_to = target
+            # An M2M write on an unsaved row is buffered and then dropped by
+            # save(), so the row has to exist before set().
             ticket.save()
+            ticket.assigned_users.set([target])
             record_system_event(
                 ticket,
                 request.user,
@@ -430,7 +436,8 @@ def ticket_assign(request, pk):
             )
         else:
             ticket.assigned_to = None
-            ticket.save()
+            ticket.save(update_fields=["assigned_to"])
+            ticket.assigned_users.clear()
             messages.success(request, f"Ticket #{ticket.pk} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
