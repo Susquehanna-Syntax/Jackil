@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -430,6 +431,9 @@ def ticket_assign(request, pk):
 
 @login_required
 def user_search(request):
+    # Assignee picker data: staff accounts only, and only for staff.
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     query = request.GET.get("q", "").strip()
     agents = User.objects.filter(role__in=["admin", "agent"])
 
