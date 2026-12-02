@@ -1,5 +1,6 @@
 {% load static %}
 {% load sla_tags %}
+{% load tickets_tags %}
 {% if tickets %}
 <div class="ticket-list" data-live-results data-count-label="{{ tickets|length }} ticket{{ tickets|length|pluralize }}">
   {% for ticket in tickets %}
@@ -8,7 +9,7 @@
     <div class="ticket-list-content">
       <div class="ticket-list-title">{{ ticket.title }}</div>
       <div class="ticket-list-meta">
-        #{{ ticket.pk }} &middot; {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
+        #{{ ticket.pk }} &middot; {% user_display ticket.created_by %}
         &middot; {{ ticket.created_at|date:"M d, Y" }}
       </div>
       <div class="ticket-list-assignees" style="display: flex; gap: 4px; align-items: center; margin-top: 4px;">

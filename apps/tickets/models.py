@@ -16,6 +16,13 @@ def new_reply_token():
 STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"]
 PRIORITY_VALUES = ["critical", "high", "medium", "low"]
 
+#: Shown wherever a ticket names someone whose account has been deleted.
+DELETED_USER_LABEL = "Deleted user"
+
+#: Message kinds that only ever come from a named account, so an empty author
+#: means the account is gone rather than "System" or an email sender.
+ACCOUNT_BOUND_KINDS = ["reply", "note"]
+
 
 class Ticket(models.Model):
     PRIORITY_CHOICES = [
@@ -38,7 +45,11 @@ class Ticket(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     created_by = models.ForeignKey(
-        "accounts.User", on_delete=models.CASCADE, related_name="created_tickets"
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_tickets",
     )
     assigned_to = models.ForeignKey(
         "accounts.User",
@@ -93,6 +104,12 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"{self.title} (#{self.pk})"
+
+    def creator_display(self):
+        """Creator's name, or a placeholder once the account is deleted."""
+        if self.created_by_id is None:
+            return DELETED_USER_LABEL
+        return self.created_by.get_full_name() or self.created_by.username
 
     @property
     def tag_list(self):
@@ -166,7 +183,7 @@ class TicketMessage(models.Model):
 
     @property
     def author_display(self):
-        if self.author:
+        if self.author_id:
             return self.author.get_full_name() or self.author.username
         if self.from_email:
             return self.from_email
