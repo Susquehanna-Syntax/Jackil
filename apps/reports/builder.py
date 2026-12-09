@@ -9,22 +9,13 @@ from django.shortcuts import redirect, render
 
 from apps.accounts.models import Department
 from apps.projects.models import Project
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.reports.access import may_use
 from apps.reports.compute import validate_report, visible_reports
 from apps.reports.models import Report
 from apps.reports.widgets import GROUPS, REPORT_WIDGETS
 from apps.tickets.models import SavedView
 
 STAFF_ROLES = ("agent", "admin")
-
-
-def _may_see(entry, user) -> bool:
-    needs = entry.get("needs")
-    if needs == "cost":
-        return can_see_cost(user)
-    if needs == "rates":
-        return can_see_rates(user)
-    return True
 
 
 @login_required
@@ -234,7 +225,7 @@ def _kind_options(user, selected=None):
         rows = [
             {"kind": kind, "title": entry["title"]}
             for kind, entry in REPORT_WIDGETS.items()
-            if entry["group"] == group and (kind == selected or _may_see(entry, user))
+            if entry["group"] == group and (kind == selected or may_use(entry, user))
         ]
         if rows:
             options.append({"group": group, "kinds": rows})

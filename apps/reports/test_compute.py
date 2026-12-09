@@ -3,6 +3,7 @@
 import csv
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
@@ -109,6 +110,9 @@ class RegistryTests(TestCase):
 
 class ComputeEnvelopeTests(ReportTestCase):
     def setUp(self):
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
         super().setUp()
         self.admin = make_user("coral", "admin")
 
@@ -140,6 +144,12 @@ class ComputeEnvelopeTests(ReportTestCase):
 
 
 class DaysFamilyTests(ReportTestCase):
+    def setUp(self):
+        super().setUp()
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
+
     def test_ticket_volume_counts_created_and_resolved_per_day(self):
         start = TODAY - timedelta(days=6)
         self.dated_ticket(self.now, title="a")

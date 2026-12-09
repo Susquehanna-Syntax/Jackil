@@ -12,7 +12,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from apps.dashboards.permissions import IsStaffRole
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.licensing.gates import business_page
+from apps.reports.access import may_use
 from apps.reports.compute import compute, csv_for, validate_report, visible_reports
 from apps.reports.models import Report
 from apps.reports.widgets import GROUPS, REPORT_WIDGETS
@@ -169,7 +170,7 @@ def widget_catalog(request):
             "y_label": entry["y_label"],
             "how": entry["how"],
             "size": entry["size"],
-            "available": _is_available(entry, user),
+            "available": may_use(entry, user),
         }
     return Response({"groups": GROUPS, "widgets": widgets})
 
@@ -194,6 +195,9 @@ def report_data(request, report_id, index):
 @permission_classes([IsStaffRole])
 def report_data_csv(request, report_id, index):
     """Card *index* of *report*, as a downloadable CSV file."""
+    gated = business_page(request, "csv_export", what="CSV export")
+    if gated is not None:
+        return gated
     report = _visible(report_id, request.user)
     if report is None:
         return HttpResponse("Not found.", status=status.HTTP_404_NOT_FOUND)
@@ -209,12 +213,3 @@ def report_data_csv(request, report_id, index):
     response = HttpResponse(body, content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
-
-
-def _is_available(entry, user):
-    needs = entry.get("needs")
-    if needs == "cost":
-        return can_see_cost(user)
-    if needs == "rates":
-        return can_see_rates(user)
-    return True
