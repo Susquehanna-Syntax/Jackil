@@ -1,10 +1,17 @@
+import datetime
 import json
+import urllib.error
 from unittest.mock import patch
 
+from django.core.management import call_command
+from django.db import transaction
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.api.models import ApiKey, Webhook
+from apps.api.models import ApiKey, Webhook, WebhookDelivery
+from apps.api.webhooks import deliver, deliver_due
+from apps.tickets.events import ticket_status_changed
 from apps.tickets.models import Ticket
 
 
@@ -100,16 +107,188 @@ class ApiHardeningTests(TestCase):
         self.assertIn("user", settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])
 
 
-class WebhookTests(TestCase):
-    def setUp(self):
-        self.customer = User.objects.create_user("cust", "c@x.com", "p", role="customer")
+class WebhookQueueTests(TestCase):
+    """Issue #70: deliveries must not run inside the request that made them."""
 
-    @patch("apps.api.webhooks.urllib.request.urlopen")
-    def test_webhook_fires_on_ticket_created(self, mock_open):
-        mock_open.return_value.__enter__.return_value.status = 200
-        Webhook.objects.create(name="hook", url="https://example.com/hook", event="ticket.created")
-        Ticket.objects.create(title="Hooked", description="d", created_by=self.customer)
+    def setUp(self):
+        self.customer = User.objects.create_user("qcust", "qc@x.com", "p", role="customer")
+        self.hook = Webhook.objects.create(
+            name="hook", url="https://example.com/hook", event="ticket.created"
+        )
+
+    def test_ticket_creation_does_not_post(self):
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+                ticket = Ticket.objects.create(
+                    title="Slow", description="d", created_by=self.customer
+                )
+                # Nothing is written, let alone sent, until the change commits.
+                self.assertFalse(WebhookDelivery.objects.exists())
+        self.assertTrue(callbacks)
+        self.assertFalse(mock_open.called)
+        delivery = WebhookDelivery.objects.get()
+        self.assertEqual(delivery.event, "ticket.created")
+        self.assertEqual(delivery.ticket_id, ticket.pk)
+        self.assertEqual(delivery.status, "queued")
+
+    def test_rolled_back_ticket_never_queues_a_delivery(self):
+        with (
+            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+            self.captureOnCommitCallbacks(execute=True) as callbacks,
+        ):
+            with transaction.atomic():
+                Ticket.objects.create(title="Doomed", description="d", created_by=self.customer)
+                transaction.set_rollback(True)
+        self.assertEqual(callbacks, [])
+        self.assertFalse(mock_open.called)
+        self.assertFalse(WebhookDelivery.objects.exists())
+
+    def test_status_change_does_not_post(self):
+        Webhook.objects.create(name="upd", url="https://example.com/upd", event="ticket.updated")
+        ticket = Ticket.objects.create(title="Move", description="d", created_by=self.customer)
+        with (
+            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=None, new_status="open")
+        self.assertFalse(mock_open.called)
+        self.assertTrue(WebhookDelivery.objects.filter(event="ticket.updated").exists())
+
+    def test_each_status_change_sends_the_status_it_made(self):
+        """The payload is frozen at commit, so a later change cannot rewrite an
+        earlier event that is still waiting to be sent."""
+        Webhook.objects.create(name="upd", url="https://example.com/upd", event="ticket.updated")
+        with self.captureOnCommitCallbacks(execute=True):
+            ticket = Ticket.objects.create(title="Twice", description="d", created_by=self.customer)
+        for status in ("in_progress", "closed"):
+            ticket.status = status
+            ticket.save()
+            with self.captureOnCommitCallbacks(execute=True):
+                ticket_status_changed.send(
+                    sender=Ticket, ticket=ticket, actor=None, new_status=status
+                )
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 200
+            deliver_due()
+        sent = [json.loads(c.args[0].data) for c in mock_open.call_args_list]
+        updates = [p["ticket"]["status"] for p in sent if p["event"] == "ticket.updated"]
+        self.assertEqual(updates, ["in_progress", "closed"])
+
+    def test_a_queued_event_is_still_sent_after_the_ticket_is_deleted(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            ticket = Ticket.objects.create(title="Gone", description="d", created_by=self.customer)
+        pk = ticket.pk
+        ticket.delete()
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 200
+            self.assertEqual(deliver_due(), (1, 0))
+        self.assertEqual(json.loads(mock_open.call_args.args[0].data)["ticket"]["id"], pk)
+
+    def test_payload_carries_the_ticket_fields_subscribers_read(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            ticket = Ticket.objects.create(
+                title="Payload", description="d", created_by=self.customer, source="api"
+            )
+        delivery = WebhookDelivery.objects.get()
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            deliver(delivery)
+        sent = json.loads(mock_open.call_args.args[0].data)["ticket"]
+        self.assertEqual(
+            sorted(sent),
+            ["created_at", "id", "priority", "requester_email", "source", "status", "title"],
+        )
+        self.assertEqual(sent["id"], ticket.pk)
+        self.assertEqual(sent["source"], "api")
+
+    def test_worker_sends_a_queued_delivery(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Queued", description="d", created_by=self.customer)
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 204
+            delivered, failed = deliver_due()
+        self.assertEqual((delivered, failed), (1, 0))
+        delivery = WebhookDelivery.objects.get()
+        self.assertEqual(delivery.status, "sent")
+        self.assertIsNotNone(delivery.sent_at)
+        self.hook.refresh_from_db()
+        self.assertEqual(self.hook.last_status, "204")
+
+    def test_failed_delivery_is_retried_with_a_backoff(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Retry", description="d", created_by=self.customer)
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.side_effect = urllib.error.URLError("timed out")
+            deliver_due()
+        delivery = WebhookDelivery.objects.get()
+        self.assertEqual((delivery.status, delivery.attempts), ("retry", 1))
+        self.assertGreater(delivery.next_attempt_at, timezone.now())
+        self.hook.refresh_from_db()
+        self.assertTrue(self.hook.last_status.startswith("error:"))
+
+    def test_delivery_is_dropped_once_attempts_run_out(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Deaf", description="d", created_by=self.customer)
+        delivery = WebhookDelivery.objects.get()
+        delivery.attempts = delivery.max_attempts - 1
+        delivery.save(update_fields=["attempts"])
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.side_effect = urllib.error.HTTPError(
+                "https://example.com/hook", 500, "boom", None, None
+            )
+            deliver_due()
         self.assertTrue(mock_open.called)
-        hook = Webhook.objects.first()
-        hook.refresh_from_db()
-        self.assertEqual(hook.last_status, "200")
+        delivery.refresh_from_db()
+        self.assertEqual((delivery.status, delivery.attempts), ("failed", 5))
+        self.hook.refresh_from_db()
+        self.assertEqual(self.hook.last_status, "http 500")
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            # A dropped delivery is never retried again.
+            delivery.next_attempt_at = timezone.now() - datetime.timedelta(minutes=5)
+            delivery.save(update_fields=["next_attempt_at"])
+            delivered, failed = deliver_due()
+        self.assertEqual((delivered, failed), (0, 0))
+        self.assertFalse(mock_open.called)
+
+    def test_a_live_claim_by_another_worker_is_left_alone(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Taken", description="d", created_by=self.customer)
+        delivery = WebhookDelivery.objects.get()
+        rival = WebhookDelivery.objects.get(pk=delivery.pk)
+        self.assertTrue(delivery.claim())
+        self.assertFalse(rival.claim())
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            delivered, failed = deliver_due()
+        self.assertEqual((delivered, failed), (0, 0))
+        self.assertFalse(mock_open.called)
+
+    def test_a_delivery_left_by_a_dead_worker_is_picked_up(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Orphan", description="d", created_by=self.customer)
+        delivery = WebhookDelivery.objects.get()
+        delivery.claim()
+        # A worker that died mid-attempt leaves ``sending`` behind: the claim is
+        # counted as an attempt and put back in the queue, so a payload that
+        # kills workers cannot strand the delivery in a loop.
+        WebhookDelivery.reclaim_abandoned(timezone.now() + datetime.timedelta(seconds=700))
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            self.assertEqual(deliver_due(), (0, 0))
+            self.assertFalse(mock_open.called)
+        delivery.refresh_from_db()
+        self.assertEqual((delivery.status, delivery.attempts), ("retry", 1))
+        self.assertIn("worker", delivery.last_error)
+
+    def test_a_fresh_claim_is_not_reclaimed(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Busy", description="d", created_by=self.customer)
+        WebhookDelivery.objects.get().claim()
+        self.assertEqual(WebhookDelivery.reclaim_abandoned(), 0)
+        self.assertEqual(WebhookDelivery.objects.get().status, "sending")
+
+    def test_worker_command_drains_the_queue(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Cmd", description="d", created_by=self.customer)
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 200
+            call_command("deliver_webhooks")
+        self.assertTrue(mock_open.called)
+        self.assertEqual(WebhookDelivery.objects.get().status, "sent")

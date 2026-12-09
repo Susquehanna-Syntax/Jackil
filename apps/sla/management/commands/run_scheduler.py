@@ -11,9 +11,11 @@ logger = logging.getLogger("jackil.scheduler")
 
 POLL_INBOX_SECONDS_ENV = "JACKIL_POLL_INBOX_SECONDS"
 CHECK_SLA_SECONDS_ENV = "JACKIL_CHECK_SLA_SECONDS"
+WEBHOOK_SECONDS_ENV = "JACKIL_WEBHOOK_SECONDS"
 
 DEFAULT_POLL_INBOX_SECONDS = 60
 DEFAULT_CHECK_SLA_SECONDS = 300
+DEFAULT_WEBHOOK_SECONDS = 15
 
 # SIGTERM has to stop the container inside Docker's grace period, so the loop
 # never sleeps in one piece for longer than this.
@@ -26,7 +28,7 @@ def _env_seconds(name, default):
 
 
 class Command(BaseCommand):
-    help = "Run poll_inbox and check_sla on an interval until stopped."
+    help = "Run poll_inbox, check_sla and deliver_webhooks on an interval until stopped."
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -46,6 +48,12 @@ class Command(BaseCommand):
             help="Seconds between SLA checks.",
         )
         parser.add_argument(
+            "--webhook-seconds",
+            type=int,
+            default=_env_seconds(WEBHOOK_SECONDS_ENV, DEFAULT_WEBHOOK_SECONDS),
+            help="Seconds between sends of queued webhooks.",
+        )
+        parser.add_argument(
             "--once",
             action="store_true",
             help="Run each job once and exit.",
@@ -59,6 +67,8 @@ class Command(BaseCommand):
         sla_interval = options["sla_seconds"]
         next_inbox = 0.0
         next_sla = 0.0
+        webhook_interval = options["webhook_seconds"]
+        next_webhook = 0.0
 
         while not self.stopped:
             now = time.monotonic()
@@ -68,9 +78,12 @@ class Command(BaseCommand):
             if now >= next_sla:
                 self._run_job("check_sla")
                 next_sla = time.monotonic() + sla_interval
+            if now >= next_webhook:
+                self._run_job("deliver_webhooks")
+                next_webhook = time.monotonic() + webhook_interval
             if options["once"]:
                 break
-            self._sleep_until(min(next_inbox, next_sla))
+            self._sleep_until(min(next_inbox, next_sla, next_webhook))
 
     def _stop(self, signum, frame):
         self.stopped = True
