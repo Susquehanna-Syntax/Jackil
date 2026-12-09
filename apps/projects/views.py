@@ -2,7 +2,7 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -165,18 +165,40 @@ def _delete_column(request, project) -> None:
     column = get_object_or_404(Column, pk=request.POST["delete_column"], project=project)
     if column.issues.exists():
         messages.error(request, f"“{column.name}” still has issues. Move them first.")
+    elif (
+        column.category in ("todo", "done")
+        and not project.columns.exclude(pk=column.pk).filter(category=column.category).exists()
+    ):
+        messages.error(request, "A project needs at least one to-do column and one done column.")
     else:
         column.delete()
         messages.success(request, f"Column “{column.name}” deleted.")
 
 
 def _save_columns(request, project) -> None:
-    """Rename, reorder and re-categorise the columns that came back."""
+    """Rename, reorder and re-categorise the columns that came back.
+
+    Categories go first and all together through the service, which completes
+    or reopens the issues in a column that enters or leaves done and refuses a
+    set with no to-do or no done column. When it refuses, nothing is saved.
+    """
+    columns = list(project.columns.all())
+    valid = {value for value, _ in Column.CATEGORY_CHOICES}
+    wanted = {}
+    for column in columns:
+        posted = request.POST.get(f"category-{column.pk}", column.category)
+        wanted[column.pk] = posted if posted in valid else column.category
+    try:
+        service.recategorise_columns(request.user, project, wanted)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return
+
     for column in project.columns.all():
         edited = ColumnForm(
             {
                 "name": request.POST.get(f"name-{column.pk}", column.name),
-                "category": request.POST.get(f"category-{column.pk}", column.category),
+                "category": column.category,
                 "order": request.POST.get(f"order-{column.pk}", column.order),
                 "wip_limit": request.POST.get(f"wip-limit-{column.pk}", ""),
             },
