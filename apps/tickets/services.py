@@ -18,10 +18,15 @@ class AttachmentTooLarge(Exception):
         super().__init__(f"{name} is too large ({size} bytes)")
 
 
+def attachment_max_size():
+    """The per-file cap shared by uploads, the API and email import."""
+    return getattr(settings, "MAX_ATTACHMENT_SIZE", 25 * 1024 * 1024)
+
+
 def add_attachments(ticket, message, files, uploaded_by=None):
     """Attach uploaded files to a ticket/message. ``files`` is a list of
     Django UploadedFile objects. Raises AttachmentTooLarge on oversize files."""
-    max_size = getattr(settings, "MAX_ATTACHMENT_SIZE", 25 * 1024 * 1024)
+    max_size = attachment_max_size()
     created = []
     for f in files:
         if not f:

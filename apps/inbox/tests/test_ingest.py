@@ -2,6 +2,7 @@ from email.message import EmailMessage
 from email.mime.base import MIMEBase
 from unittest.mock import patch
 
+from django.core import mail
 from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
@@ -9,9 +10,11 @@ from apps.inbox.ingest import (
     find_ticket,
     get_or_create_requester,
     ingest_email,
+    is_automatic_reply,
     parse_email,
 )
-from apps.tickets.models import Ticket, TicketMessage
+from apps.inbox.models import Inbox
+from apps.tickets.models import Attachment, Ticket, TicketMessage
 
 
 def _raw(
@@ -22,6 +25,7 @@ def _raw(
     mid="<m1@ex>",
     in_reply_to="",
     cc="",
+    headers=(),
 ):
     m = EmailMessage()
     m["From"] = sender
@@ -32,12 +36,17 @@ def _raw(
         m["In-Reply-To"] = in_reply_to
     if cc:
         m["Cc"] = cc
+    for name, value in headers:
+        m[name] = value
     m.set_content(body)
     return m.as_bytes()
 
 
 def _raw_with_attachment(
-    sender="a@ex.com", to="support@jackil.local", filename="file.txt", content=b"hello"
+    sender="a@ex.com",
+    to="support@jackil.local",
+    filename="file.txt",
+    content=b"hello",
 ):
     from email.mime.multipart import MIMEMultipart
     from email.mime.text import MIMEText
@@ -329,6 +338,234 @@ class TestIngestEmail(TestCase):
     def test_subject_token_stripped_from_title(self):
         result = ingest_email(_raw(sender="a@ex.com", subject="[#99] Re: Problem", body="desc"))
         self.assertEqual(result["ticket"].title, "Re: Problem")
+
+
+class AutomaticReplyTests(TestCase):
+    """Autoresponders and bulk senders must not open tickets or accounts."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user(username="agent", password="x", role="agent")
+
+    def _ticket(self, requester_email="customer@example.com"):
+        return Ticket.objects.create(
+            title="Printer down",
+            description="It is down",
+            created_by=self.agent,
+            requester_email=requester_email,
+        )
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_attachment_over_cap_is_skipped(self):
+        # Mail import used to store attachments without the size check that
+        # ticket uploads get from tickets.services.
+        result = ingest_email(_raw_with_attachment(content=b"x" * 11))
+        self.assertEqual(result["status"], "created")
+        self.assertEqual(Attachment.objects.count(), 0)
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_attachment_under_cap_is_stored(self):
+        result = ingest_email(_raw_with_attachment(content=b"x" * 10))
+        self.assertEqual(result["ticket"].attachments.count(), 1)
+
+    def test_daemon_sender_headers_are_parsed(self):
+        parsed = parse_email(
+            _raw(headers=[("Auto-Submitted", "auto-replied"), ("Precedence", "list")])
+        )
+        self.assertEqual(parsed["auto_submitted"], "auto-replied")
+        self.assertEqual(parsed["precedence"], "list")
+
+    def test_plain_mail_is_not_an_automatic_reply(self):
+        self.assertFalse(is_automatic_reply(parse_email(_raw())))
+        self.assertFalse(is_automatic_reply(parse_email(_raw(headers=[("Auto-Submitted", "no")]))))
+
+    def test_auto_submitted_value_marks_automatic_reply(self):
+        for value in ("auto-replied", "auto-generated", "AUTO-REPLIED"):
+            parsed = parse_email(_raw(headers=[("Auto-Submitted", value)]))
+            self.assertTrue(is_automatic_reply(parsed), value)
+
+    def test_autoreply_header_and_bulk_precedence_mark_automatic_reply(self):
+        for headers in (
+            [("X-Autoreply", "yes")],
+            [("Precedence", "bulk")],
+            [("Precedence", "junk")],
+            [("Precedence", "list")],
+        ):
+            parsed = parse_email(_raw(headers=headers))
+            self.assertTrue(is_automatic_reply(parsed), headers)
+
+    def test_daemon_senders_mark_automatic_reply(self):
+        senders = [
+            "mailer-daemon@ex.com",
+            "MAILER-DAEMON <mailer-daemon@ex.com>",
+            "mailer.daemon@mail.example",
+            "postmaster@other.example",
+            "no-reply@service.example",
+            "DoNotReply@service.example",
+            "bounces+12345@mail.example",
+            "owner-biglist@lists.example",
+            "biglist-request@lists.example",
+        ]
+        for sender in senders:
+            parsed = parse_email(_raw(sender=sender))
+            self.assertTrue(is_automatic_reply(parsed), sender)
+
+    def test_local_part_containing_a_daemon_name_is_not_automatic(self):
+        # People whose local part merely contains one of the markers.
+        for sender in (
+            "postmaster-general@acme.com",
+            "mailer-daemons-r-us@ex.com",
+            "abuse@isp.example",
+            "error-reports@acme.com",
+            "bounce-rate@acme.com",
+        ):
+            parsed = parse_email(_raw(sender=sender))
+            self.assertFalse(is_automatic_reply(parsed), sender)
+
+    def test_automatic_reply_without_a_ticket_creates_no_ticket_or_user(self):
+        before = User.objects.count()
+        result = ingest_email(
+            _raw(
+                sender="mailer-daemon@remote.example",
+                subject="Re: out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "auto_reply")
+        self.assertIsNone(result["ticket"])
+        self.assertIsNone(result["message"])
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(User.objects.count(), before)
+
+    def test_automatic_reply_sends_nothing_and_repeats_do_not_accumulate(self):
+        with self.settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            raw = _raw(sender="autoreply@remote.example", headers=[("X-Autoreply", "yes")])
+            first = ingest_email(raw)
+            second = ingest_email(raw)
+        self.assertEqual(first["status"], "auto_reply")
+        self.assertEqual(second["status"], "auto_reply")
+        self.assertEqual(TicketMessage.objects.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_mutual_auto_replies_do_not_accumulate_tickets(self):
+        # The issue's repro: two help desks auto-replying to each other. Each
+        # round of the loop opened a ticket and a customer account before.
+        for i in range(5):
+            result = ingest_email(
+                _raw(
+                    sender="auto-reply@other.example",
+                    subject=f"[#1] Re: Out of Office {i}",
+                    mid=f"<loop-{i}@other.example>",
+                    headers=[("Auto-Submitted", "auto-replied")],
+                )
+            )
+            self.assertEqual(result["status"], "auto_reply")
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(User.objects.filter(role="customer").count(), 0)
+
+    def test_automatic_reply_threaded_onto_a_ticket_is_still_recorded(self):
+        ticket = self._ticket()
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        result = ingest_email(
+            _raw(
+                sender="noreply@remote.example",
+                to=inbox.reply_to_address(ticket),
+                subject=f"[#{ticket.pk}] Re: Printer down",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["ticket"], ticket)
+        self.assertEqual(result["message"].kind, "incoming_email")
+
+    def test_automatic_reply_answering_our_sent_mail_is_recorded(self):
+        # Vacation replies arrive answering the mail we sent, whose subject
+        # carries no reply token; they thread in by Reply-To and stay on the
+        # ticket instead of opening a new one.
+        ticket = self._ticket()
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        TicketMessage.objects.create(
+            ticket=ticket,
+            author=self.agent,
+            kind="outgoing_email",
+            body="We are looking into this.",
+            message_id="<outbound-1@jackil.local>",
+            is_public=True,
+        )
+        result = ingest_email(
+            _raw(
+                sender="vacation@remote.example",
+                to=inbox.reply_to_address(ticket),
+                subject="Out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["ticket"], ticket)
+
+
+class AutomaticReplyFollowupTests(TestCase):
+    """Null senders, reopening, and the trace left for oversize attachments."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user(username="agent", password="x", role="agent")
+
+    def _ticket(self, requester_email="customer@example.com"):
+        return Ticket.objects.create(
+            title="Printer down",
+            description="It is down",
+            created_by=self.agent,
+            requester_email=requester_email,
+        )
+
+    def test_null_return_path_marks_automatic_reply(self):
+        parsed = parse_email(_raw(sender="alerts@ex.com", headers=[("Return-Path", "<>")]))
+        self.assertTrue(is_automatic_reply(parsed))
+
+    def test_automatic_reply_does_not_reopen_a_resolved_ticket(self):
+        # An out-of-office answer to the resolving reply used to reopen it.
+        ticket = self._ticket()
+        ticket.status = "resolved"
+        ticket.save(update_fields=["status"])
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        result = ingest_email(
+            _raw(
+                sender="customer@example.com",
+                to=inbox.reply_to_address(ticket),
+                subject="Out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "resolved")
+
+    def test_human_reply_still_reopens_a_resolved_ticket(self):
+        ticket = self._ticket()
+        ticket.status = "resolved"
+        ticket.save(update_fields=["status"])
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        ingest_email(
+            _raw(
+                sender="customer@example.com",
+                to=inbox.reply_to_address(ticket),
+                subject="Still broken",
+            )
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "open")
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_skipped_attachment_is_noted_on_the_message(self):
+        result = ingest_email(_raw_with_attachment(filename="big.bin", content=b"x" * 11))
+        self.assertIn("Attachment not imported: big.bin (11 bytes)", result["message"].body)
 
 
 class FakeIMAP:
