@@ -284,6 +284,19 @@ class WebhookQueueTests(TestCase):
         self.assertEqual(WebhookDelivery.reclaim_abandoned(), 0)
         self.assertEqual(WebhookDelivery.objects.get().status, "sending")
 
+    def test_a_run_stops_starting_attempts_once_its_budget_is_spent(self):
+        Webhook.objects.create(name="two", url="https://example.com/two", event="ticket.created")
+        with self.captureOnCommitCallbacks(execute=True):
+            Ticket.objects.create(title="Slow", description="d", created_by=self.customer)
+        clock = iter([0.0, 0.0, 31.0])
+        with (
+            patch("apps.api.webhooks.time.monotonic", side_effect=lambda: next(clock)),
+            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+        ):
+            mock_open.return_value.__enter__.return_value.status = 200
+            self.assertEqual(deliver_due(budget=30), (1, 0))
+        self.assertEqual(WebhookDelivery.objects.filter(status="queued").count(), 1)
+
     def test_worker_command_drains_the_queue(self):
         with self.captureOnCommitCallbacks(execute=True):
             Ticket.objects.create(title="Cmd", description="d", created_by=self.customer)

@@ -1,11 +1,12 @@
 import logging
 import os
 import signal
+import threading
 import time
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
-from django.db import close_old_connections
+from django.db import close_old_connections, connection
 
 logger = logging.getLogger("jackil.scheduler")
 
@@ -65,25 +66,37 @@ class Command(BaseCommand):
 
         inbox_interval = options["inbox_seconds"]
         sla_interval = options["sla_seconds"]
-        next_inbox = 0.0
-        next_sla = 0.0
         webhook_interval = options["webhook_seconds"]
-        next_webhook = 0.0
 
-        while not self.stopped:
-            now = time.monotonic()
-            if now >= next_inbox:
-                self._run_job("poll_inbox")
-                next_inbox = time.monotonic() + inbox_interval
-            if now >= next_sla:
-                self._run_job("check_sla")
-                next_sla = time.monotonic() + sla_interval
-            if now >= next_webhook:
-                self._run_job("deliver_webhooks")
-                next_webhook = time.monotonic() + webhook_interval
-            if options["once"]:
-                break
-            self._sleep_until(min(next_inbox, next_sla, next_webhook))
+        if options["once"]:
+            for name in ("poll_inbox", "check_sla", "deliver_webhooks"):
+                self._run_job(name)
+            return
+
+        # Webhook receivers are outside Jackil's control: a slow one must not
+        # hold up mail polling or SLA checks, so webhooks get their own thread.
+        webhooks = threading.Thread(
+            target=self._loop,
+            args=({"deliver_webhooks": webhook_interval},),
+            name="jackil-webhooks",
+            daemon=True,
+        )
+        webhooks.start()
+        self._loop({"poll_inbox": inbox_interval, "check_sla": sla_interval})
+        webhooks.join(timeout=SLEEP_STEP_SECONDS * 2)
+
+    def _loop(self, intervals):
+        """Run each job when it falls due, until the scheduler is stopped."""
+        due = dict.fromkeys(intervals, 0.0)
+        try:
+            while not self.stopped:
+                for name, interval in intervals.items():
+                    if time.monotonic() >= due[name]:
+                        self._run_job(name)
+                        due[name] = time.monotonic() + interval
+                self._sleep_until(min(due.values()))
+        finally:
+            connection.close()
 
     def _stop(self, signum, frame):
         self.stopped = True
