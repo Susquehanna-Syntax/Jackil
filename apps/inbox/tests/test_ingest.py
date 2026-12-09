@@ -2,7 +2,7 @@ from email.message import EmailMessage
 from email.mime.base import MIMEBase
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
 from apps.inbox.ingest import (
@@ -331,32 +331,249 @@ class TestIngestEmail(TestCase):
         self.assertEqual(result["ticket"].title, "Re: Problem")
 
 
-class TestPollInboxCommand(TestCase):
-    @patch("apps.inbox.management.commands.poll_inbox.Command._poll_one")
-    def test_no_inboxes_no_output(self, mock_poll):
-        from django.core.management import call_command
+class FakeIMAP:
+    """An IMAP server holding messages by UID, enough for the poller."""
 
-        mock_poll.return_value = 0
-        call_command("poll_inbox")
-        mock_poll.assert_not_called()
+    def __init__(self, messages, capabilities=("IMAP4REV1",), delimiter="/"):
+        self.messages = dict(messages)  # uid (int) -> raw bytes
+        self.flags = {uid: set() for uid in self.messages}
+        self.folders = {"INBOX": {}}
+        self.capabilities = tuple(capabilities)
+        self.delimiter = delimiter
+        self.expunged = []
+        self.logged_out = False
 
-    @patch("apps.inbox.management.commands.poll_inbox.Command._poll_one")
-    def test_polls_active_inboxes_with_host(self, mock_poll):
-        from django.core.management import call_command
+    def login(self, user, password):
+        return "OK", [b"logged in"]
+
+    def select(self, mailbox):
+        return ("OK", [b"1"]) if mailbox == '"INBOX"' else ("NO", [b"no such folder"])
+
+    def list(self, ref, pattern):
+        return "OK", [f'(\\Noselect) "{self.delimiter}" ""'.encode()]
+
+    def create(self, mailbox):
+        name = mailbox.strip('"')
+        if name in self.folders:
+            return "NO", [b"exists"]
+        self.folders[name] = {}
+        return "OK", [b"created"]
+
+    def uid(self, command, *args):
+        command = command.upper()
+        if command == "SEARCH":
+            unseen = [
+                str(u).encode() for u in sorted(self.messages) if "\\Seen" not in self.flags[u]
+            ]
+            return "OK", [b" ".join(unseen)]
+        uid = int(args[0])
+        if uid not in self.messages:
+            return "NO", [b"no such message"]
+        if command == "FETCH":
+            assert args[1] == "(BODY.PEEK[])", args[1]
+            return "OK", [(f"1 (UID {uid} BODY[] {{1}}".encode(), self.messages[uid]), b")"]
+        if command == "STORE":
+            for flag in args[2].strip("()").split():
+                self.flags[uid].add(flag)
+            return "OK", [b""]
+        if command in ("COPY", "MOVE"):
+            dest = args[1].strip('"')
+            if dest not in self.folders:
+                return "NO", [b"no such folder"]
+            self.folders[dest][uid] = self.messages[uid]
+            if command == "MOVE":
+                del self.messages[uid]
+            return "OK", [b""]
+        if command == "EXPUNGE":
+            if "\\Deleted" in self.flags[uid]:
+                del self.messages[uid]
+                self.expunged.append(uid)
+            return "OK", [b""]
+        raise AssertionError(f"unexpected UID {command}")
+
+    def logout(self):
+        self.logged_out = True
+        return "BYE", [b""]
+
+
+@override_settings(MAIL_FAILURE_LIMIT=3, MAIL_FAILED_FOLDER="Jackil/Failed")
+class TestPoller(TestCase):
+    def setUp(self):
+        from apps.inbox.models import Inbox
+
+        self.inbox = Inbox.objects.create(
+            name="Support",
+            email_address="support@jackil.local",
+            active=True,
+            imap_host="mail.example",
+            imap_port=993,
+            imap_password="x",
+        )
+        self.admin = User.objects.create_user("boss", "boss@ex.com", "x", role="admin")
+
+    def _poll(self, server, **kw):
+        from apps.inbox import poller
+
+        with patch.object(poller, "connect", return_value=server):
+            return poller.poll_one(self.inbox, **kw)
+
+    def test_good_mail_is_imported_and_marked_seen(self):
+        server = FakeIMAP({1: _raw(mid="<a@ex>"), 2: _raw(mid="<b@ex>")})
+        self.assertEqual(self._poll(server), 2)
+        self.assertEqual(Ticket.objects.count(), 2)
+        self.assertEqual(server.flags[1], {"\\Seen"})
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.last_poll_status, "ok: 2 message(s)")
+        self.assertEqual(self.inbox.poll_lock, "")
+        self.assertTrue(server.logged_out)
+
+    def test_one_bad_message_does_not_block_the_rest(self):
+        """The issue's repro: an error on one message aborted the whole inbox."""
+        from apps.inbox import ingest
+
+        real = ingest.ingest_email
+        bad = _raw(mid="<bad@ex>", subject="poison")
+
+        def flaky(raw, inbox=None):
+            if raw == bad:
+                raise RuntimeError("attachment storage failed")
+            return real(raw, inbox=inbox)
+
+        server = FakeIMAP({1: bad, 2: _raw(mid="<good@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=flaky):
+            self.assertEqual(self._poll(server), 1)
+        self.assertEqual(Ticket.objects.count(), 1)
+        self.assertNotIn("\\Seen", server.flags[1])  # retried next poll
+        self.assertIn("\\Seen", server.flags[2])
+        self.inbox.refresh_from_db()
+        self.assertIn("1 could not be imported", self.inbox.last_poll_status)
+
+    def test_message_is_moved_aside_after_the_limit_and_admins_told(self):
+        from apps.inbox.models import InboundFailure
+        from apps.notifications.models import Notification
+
+        server = FakeIMAP({7: _raw(mid="<bad@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(2):
+                self._poll(server)
+            self.assertIn(7, server.messages)
+            self.assertEqual(InboundFailure.objects.get().attempts, 2)
+            self._poll(server)
+        self.assertIn(7, server.folders["Jackil/Failed"])
+        self.assertEqual(server.flags[7], {"\\Seen", "\\Deleted"})
+        self.assertEqual(server.expunged, [])  # no UIDPLUS: never a bare EXPUNGE
+        self.assertFalse(InboundFailure.objects.exists())
+        self.assertEqual(Notification.objects.filter(recipient=self.admin).count(), 1)
+
+    def test_attempts_are_counted_per_message(self):
+        """A new bad message must not inherit an older one's failures."""
+        from apps.inbox.models import InboundFailure
+
+        old = _raw(mid="<old@ex>")
+        server = FakeIMAP({1: old})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            self._poll(server)
+            self._poll(server)
+            server.messages[2] = _raw(mid="<new@ex>")
+            server.flags[2] = set()
+            self._poll(server)
+        self.assertIn(1, server.folders["Jackil/Failed"])
+        self.assertIn(2, server.messages)
+        self.assertNotIn("\\Deleted", server.flags[2])
+        self.assertEqual(InboundFailure.objects.get().attempts, 1)
+
+    def test_move_and_uid_expunge_are_used_when_offered(self):
+        server = FakeIMAP({4: _raw(mid="<bad@ex>")}, capabilities=("IMAP4REV1", "MOVE"))
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertNotIn(4, server.messages)
+        self.assertIn(4, server.folders["Jackil/Failed"])
+
+        server = FakeIMAP({5: _raw(mid="<bad2@ex>")}, capabilities=("IMAP4REV1", "UIDPLUS"))
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertEqual(server.expunged, [5])
+
+    def test_failed_folder_uses_the_server_separator(self):
+        server = FakeIMAP({4: _raw(mid="<bad@ex>")}, delimiter=".")
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertIn(4, server.folders["Jackil.Failed"])
+
+    def test_success_after_a_failure_clears_the_record(self):
+        from apps.inbox.models import InboundFailure
+
+        server = FakeIMAP({1: _raw(mid="<x@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            self._poll(server)
+        self.assertTrue(InboundFailure.objects.exists())
+        self._poll(server)
+        self.assertFalse(InboundFailure.objects.exists())
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_a_held_lock_skips_the_poll(self):
+        self.assertTrue(self.inbox.try_lock("other"))
+        server = FakeIMAP({1: _raw(mid="<a@ex>")})
+        self.assertEqual(self._poll(server), 0)
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.poll_lock, "other")
+
+    @override_settings(MAIL_POLL_LOCK_SECONDS=60)
+    def test_an_expired_lock_is_taken_over(self):
+        """A poller that died mid-run must not block the inbox forever."""
+        from datetime import timedelta
+
+        from django.utils import timezone
 
         from apps.inbox.models import Inbox
 
-        Inbox.objects.create(
-            name="Test",
-            email_address="test@jackil.local",
-            active=True,
-            imap_host="mail.test.com",
-            imap_port=993,
-            imap_use_ssl=True,
-            imap_password="pass",
+        Inbox.objects.filter(pk=self.inbox.pk).update(
+            poll_lock="dead", poll_locked_at=timezone.now() - timedelta(minutes=5)
         )
-        mock_poll.return_value = 3
-        call_command("poll_inbox")
-        mock_poll.assert_called()
-        inbox = Inbox.objects.first()
-        self.assertIn("ok: 3 message(s)", inbox.last_poll_status)
+        self.assertEqual(self._poll(FakeIMAP({1: _raw(mid="<a@ex>")})), 1)
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.poll_lock, "")
+
+    def test_bad_folder_is_reported_and_lock_released(self):
+        self.inbox.imap_folder = "Missing"
+        self.inbox.save()
+        self._poll(FakeIMAP({}))
+        self.inbox.refresh_from_db()
+        self.assertTrue(self.inbox.last_poll_status.startswith("error: cannot open folder"))
+        self.assertEqual(self.inbox.poll_lock, "")
+
+    def test_command_polls_active_inboxes(self):
+        from django.core.management import call_command
+
+        with patch("apps.inbox.poller.connect", return_value=FakeIMAP({1: _raw(mid="<c@ex>")})):
+            call_command("poll_inbox")
+        self.assertEqual(Ticket.objects.count(), 1)
+
+
+class TestIngestAtomicAndDedupe(TestCase):
+    def test_attachment_failure_leaves_nothing_behind(self):
+        """A failure after the ticket row existed left a ticket with no message,
+        and the next poll opened a duplicate."""
+        with patch(
+            "apps.tickets.models.Attachment.objects.create", side_effect=OSError("disk full")
+        ):
+            with self.assertRaises(OSError):
+                ingest_email(_raw_with_attachment())
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(TicketMessage.objects.count(), 0)
+        self.assertFalse(User.objects.filter(email="a@ex.com").exists())
+
+    def test_mail_without_message_id_is_deduped_by_content(self):
+        m = EmailMessage()
+        m["From"] = "a@ex.com"
+        m["To"] = "support@jackil.local"
+        m["Subject"] = "no id"
+        m.set_content("hello")
+        raw = m.as_bytes()
+        self.assertEqual(ingest_email(raw)["status"], "created")
+        self.assertEqual(ingest_email(raw)["status"], "duplicate")
+        self.assertTrue(TicketMessage.objects.get().message_id.startswith("sha256:"))

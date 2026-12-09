@@ -1,10 +1,17 @@
+import hashlib
 import re
 from email import message_from_bytes
 from email.policy import default as default_policy
 from email.utils import parseaddr
 
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
+
+# Mail with no Message-ID header is deduped by a hash of its raw bytes, stored
+# in TicketMessage.message_id so the existing lookup covers both. A real
+# Message-ID is <...>, so the prefix cannot collide with one.
+HASH_PREFIX = "sha256:"
 
 # support+t-<reply_token>@domain: the address replies are sent to.
 REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
@@ -48,12 +55,13 @@ def parse_email(raw_bytes):
                 "content": payload,
             }
         )
+    mid = (msg.get("Message-ID") or "").strip()
     return {
         "from_name": from_name,
         "from_addr": from_addr.lower(),
         "to_headers": to_headers,
         "subject": msg.get("Subject", "") or "",
-        "message_id": (msg.get("Message-ID", "") or "").strip(),
+        "message_id": mid or HASH_PREFIX + hashlib.sha256(raw_bytes).hexdigest(),
         "in_reply_to": (msg.get("In-Reply-To", "") or "").strip(),
         "references": (msg.get("References", "") or "").strip(),
         "body": (body or "").strip(),
@@ -151,46 +159,51 @@ def ingest_email(raw_bytes, inbox=None):
 
     ticket = find_ticket(parsed)
     created_ticket = False
-    requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
-    if ticket is None:
-        subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
-        ticket = Ticket.objects.create(
-            title=subject[:255],
-            description=parsed["body"],
-            created_by=requester,
-            source="email",
-            requester_email=parsed["from_addr"],
-            status="open",
-        )
-        created_ticket = True
+    # Ticket, message and attachments go in one transaction: the message row is
+    # what the next poll dedupes on, so a partial write (attachment failure
+    # after the ticket exists) would leave the mail UNSEEN and a later poll
+    # would open a duplicate ticket.
+    with transaction.atomic():
+        requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
+        if ticket is None:
+            subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
+            ticket = Ticket.objects.create(
+                title=subject[:255],
+                description=parsed["body"],
+                created_by=requester,
+                source="email",
+                requester_email=parsed["from_addr"],
+                status="open",
+            )
+            created_ticket = True
 
-    message = TicketMessage.objects.create(
-        ticket=ticket,
-        author=requester if requester else None,
-        kind="incoming_email",
-        body=parsed["body"],
-        is_public=True,
-        from_email=parsed["from_addr"],
-        message_id=mid,
-        in_reply_to=parsed["in_reply_to"],
-        created_at=timezone.now(),
-    )
-    for att in parsed["attachments"]:
-        cf = ContentFile(att["content"], name=att["filename"])
-        Attachment.objects.create(
+        message = TicketMessage.objects.create(
             ticket=ticket,
-            message=message,
-            file=cf,
-            original_name=att["filename"][:255],
-            content_type=att["content_type"][:120],
-            size=len(att["content"]),
-            uploaded_by=requester,
+            author=requester if requester else None,
+            kind="incoming_email",
+            body=parsed["body"],
+            is_public=True,
+            from_email=parsed["from_addr"],
+            message_id=mid,
+            in_reply_to=parsed["in_reply_to"],
+            created_at=timezone.now(),
         )
-    # Reopen a resolved/closed ticket when the customer replies.
-    if not created_ticket and ticket.status in ("resolved", "closed"):
-        ticket.status = "open"
-        ticket.closed_at = None
-        ticket.save(update_fields=["status", "closed_at"])
+        for att in parsed["attachments"]:
+            cf = ContentFile(att["content"], name=att["filename"])
+            Attachment.objects.create(
+                ticket=ticket,
+                message=message,
+                file=cf,
+                original_name=att["filename"][:255],
+                content_type=att["content_type"][:120],
+                size=len(att["content"]),
+                uploaded_by=requester,
+            )
+        # Reopen a resolved/closed ticket when the customer replies.
+        if not created_ticket and ticket.status in ("resolved", "closed"):
+            ticket.status = "open"
+            ticket.closed_at = None
+            ticket.save(update_fields=["status", "closed_at"])
     return {
         "status": "created" if created_ticket else "appended",
         "ticket": ticket,
