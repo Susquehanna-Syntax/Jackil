@@ -176,6 +176,37 @@ class RankTests(BacklogTest):
         )
         self.assertEqual(self.order(planned), [first.number, dragged.number, second.number])
 
+    def crowded(self, count):
+        """`count` backlog issues whose ranks sit closer together than RANK_EPSILON."""
+        issues = [self.issue(title=f"Crowded {position}") for position in range(count)]
+        for position, issue in enumerate(issues):
+            Issue.objects.filter(pk=issue.pk).update(rank=22.0 + position * 1e-9)
+        return issues
+
+    def test_rank_moves_an_issue_down_a_crowded_list(self):
+        """Issue #71: in a crowded list the drag answered ok but moved nothing."""
+        a, b, c, d, e, f = self.crowded(6)
+
+        self.login(self.agent)
+        response = self.rank(b, before=f)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.order(), [a.number, c.number, d.number, e.number, b.number, f.number])
+
+    def test_rank_moves_an_issue_up_a_crowded_list(self):
+        a, b, c, d, e = self.crowded(5)
+
+        self.login(self.agent)
+        self.rank(e, before=b)
+
+        self.assertEqual(self.order(), [a.number, e.number, b.number, c.number, d.number])
+        ranks = list(
+            Issue.objects.filter(project=self.project)
+            .order_by("rank")
+            .values_list("rank", flat=True)
+        )
+        self.assertEqual(ranks, [1.0, 2.0, 3.0, 4.0, 5.0])
+
     def test_subtask_cannot_be_ranked(self):
         parent = self.issue(title="Parent story")
         child = service.create_issue(
