@@ -13,6 +13,29 @@ REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
 PLUS_TOKEN_RE = re.compile(r"\+(\d+)@")
 SUBJECT_TOKEN_RE = re.compile(r"\[#(\d+)\]")
 MESSAGE_ID_RE = re.compile(r"<[^<>\s]+>")
+# Headers that mark mail no human wrote (RFC 3834, plus the common
+# non-standard ones). Answering such mail is how two help desks end up
+# auto-replying to each other forever.
+AUTO_SUBMITTED_NONE = frozenset({"", "no"})
+BULK_PRECEDENCE = frozenset({"bulk", "junk", "list"})
+# Local parts of bounce and autosender mailboxes. Each must match the whole
+# local part (an optional "+tag" aside), so "postmaster-general@" or
+# "noreply-but-real@" still open tickets.
+DAEMON_LOCAL_RE = re.compile(
+    r"^(?:"
+    r"mailer[-.]?daemon|maildaemon|postmaster"
+    r"|no[-.]?reply|do[-.]?not[-.]?reply"
+    r"|bounces?"
+    r"|owner-[^@]+|[^@]+-request"  # mailing-list envelope senders
+    r")(?:\+[^@]*)?$",
+    re.IGNORECASE,
+)
+
+
+def _daemon_sender(addr):
+    """Whether *addr* is a bounce or autosender mailbox."""
+    local = (addr or "").rsplit("@", 1)[0].strip().rstrip(".")
+    return bool(local) and bool(DAEMON_LOCAL_RE.match(local))
 
 
 def parse_email(raw_bytes):
@@ -58,6 +81,11 @@ def parse_email(raw_bytes):
         "references": (msg.get("References", "") or "").strip(),
         "body": (body or "").strip(),
         "attachments": attachments,
+        "auto_submitted": (msg.get("Auto-Submitted", "") or "").strip(),
+        "precedence": (msg.get("Precedence", "") or "").strip(),
+        "x_autoreply": (msg.get("X-Autoreply", "") or "").strip(),
+        # "<>" is the null sender every bounce carries (RFC 5321 §4.5.5).
+        "return_path": (msg.get("Return-Path", "") or "").strip(),
     }
 
 
@@ -141,8 +169,28 @@ def get_or_create_requester(addr, display_name=""):
     return user
 
 
+def is_automatic_reply(parsed):
+    """Whether the mail came from an autoresponder or a bulk sender.
+
+    Answering these is how two help desks end up replying to each other
+    forever, so they never open a ticket or a customer account.
+    """
+    auto = (parsed.get("auto_submitted") or "").strip().lower()
+    # RFC 3834: any Auto-Submitted value except "no" marks automatic mail.
+    if auto not in AUTO_SUBMITTED_NONE:
+        return True
+    if (parsed.get("x_autoreply") or "").strip():
+        return True
+    if (parsed.get("precedence") or "").strip().lower() in BULK_PRECEDENCE:
+        return True
+    if (parsed.get("return_path") or "").replace(" ", "") == "<>":
+        return True
+    return _daemon_sender(parsed["from_addr"])
+
+
 def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
+    from apps.tickets.services import attachment_max_size
 
     parsed = parse_email(raw_bytes)
     mid = parsed["message_id"]
@@ -150,6 +198,13 @@ def ingest_email(raw_bytes, inbox=None):
         return {"status": "duplicate", "ticket": None, "message": None}
 
     ticket = find_ticket(parsed)
+    automatic = is_automatic_reply(parsed)
+    if ticket is None and automatic:
+        # Automatic mail that isn't answering a ticket of ours is dropped: no
+        # reply goes back, and no autoresponder opens tickets or accounts.
+        # Automatic mail that threads onto a ticket is still recorded below.
+        return {"status": "auto_reply", "ticket": None, "message": None}
+
     created_ticket = False
     requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
     if ticket is None:
@@ -175,7 +230,13 @@ def ingest_email(raw_bytes, inbox=None):
         in_reply_to=parsed["in_reply_to"],
         created_at=timezone.now(),
     )
+    max_size = attachment_max_size()
+    skipped = []
     for att in parsed["attachments"]:
+        # The same per-file cap web and API uploads get from add_attachments.
+        if len(att["content"]) > max_size:
+            skipped.append(att)
+            continue
         cf = ContentFile(att["content"], name=att["filename"])
         Attachment.objects.create(
             ticket=ticket,
@@ -186,8 +247,19 @@ def ingest_email(raw_bytes, inbox=None):
             size=len(att["content"]),
             uploaded_by=requester,
         )
-    # Reopen a resolved/closed ticket when the customer replies.
-    if not created_ticket and ticket.status in ("resolved", "closed"):
+    if skipped:
+        # Leave agents a trace of what was dropped so they can ask for it.
+        notes = "\n".join(
+            f"[Attachment not imported: {a['filename']} ({len(a['content'])} bytes) "
+            f"is over the {max_size}-byte limit]"
+            for a in skipped
+        )
+        message.body = f"{message.body}\n\n{notes}" if message.body else notes
+        message.save(update_fields=["body"])
+    # Reopen a resolved/closed ticket when the customer replies. An
+    # out-of-office answer to the resolving reply is not the customer coming
+    # back, so automatic mail never reopens.
+    if not created_ticket and not automatic and ticket.status in ("resolved", "closed"):
         ticket.status = "open"
         ticket.closed_at = None
         ticket.save(update_fields=["status", "closed_at"])
