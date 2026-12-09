@@ -181,6 +181,123 @@ class ColumnMoveTests(TestCase):
             service.move_issue(self.agent, issue, other.columns.first())
 
 
+class ColumnCategoryTests(TestCase):
+    """Issue #66: re-categorising a column completes or reopens what is in it."""
+
+    def setUp(self):
+        self.admin = make_user("coral", "admin")
+        self.agent = make_user("aria", "agent")
+        CostSettings.objects.create(pk=1, default_hours_per_point="4.00")
+        self.project = service.create_project(self.admin, "NET", "Networking", "scrum")
+        self.todo = self.project.columns.get(category="todo")
+        self.in_progress = self.project.columns.get(category="in_progress")
+        self.done = self.project.columns.get(category="done")
+        PersonRate.objects.create(user=self.agent, hourly_wage="45.00")
+
+    def story(self, title="Patch panel", **fields):
+        return service.create_issue(
+            self.agent, self.project, title=title, assignee=self.agent, story_points=5, **fields
+        )
+
+    def recategorise(self, column, category):
+        return service.rename_category(self.admin, column, category)
+
+    def test_making_a_column_done_completes_and_freezes_its_issues(self):
+        issue = self.story()
+        service.move_issue(self.agent, issue, self.in_progress)
+
+        changed = self.recategorise(self.in_progress, "done")
+
+        issue.refresh_from_db()
+        self.assertEqual(changed, 1)
+        self.assertIsNotNone(issue.completed_at)
+        self.assertEqual(issue.completed_by, self.agent)
+        self.assertEqual(issue.frozen_cost, Decimal("900.00"))
+        event = list(issue.events.filter(kind="moved"))[-1]
+        self.assertEqual(
+            {k: event.data[k] for k in ("from_category", "to_category")},
+            {"from_category": "in_progress", "to_category": "done"},
+        )
+
+    def test_making_a_done_column_open_reopens_its_issues(self):
+        Column.objects.create(project=self.project, name="Shipped", category="done", order=9)
+        issue = self.story()
+        service.move_issue(self.agent, issue, self.done)
+        issue.refresh_from_db()
+        self.assertIsNotNone(issue.frozen_cost)
+
+        changed = self.recategorise(self.done, "in_progress")
+
+        issue.refresh_from_db()
+        self.assertEqual(changed, 1)
+        self.assertIsNone(issue.completed_at)
+        self.assertIsNone(issue.completed_by)
+        self.assertIsNone(issue.frozen_cost)
+        self.assertIsNone(issue.frozen_hours_per_point)
+        event = list(issue.events.filter(kind="moved"))[-1]
+        self.assertEqual(event.data["to_category"], "in_progress")
+
+    def test_a_column_untouched_by_the_change_records_nothing(self):
+        issue = self.story()
+        service.move_issue(self.agent, issue, self.done)
+        issue.refresh_from_db()
+        completed_at = issue.completed_at
+        moves = issue.events.filter(kind="moved").count()
+
+        # done → done: nothing changed category, so no event and no re-freeze.
+        changed = self.recategorise(self.done, "done")
+
+        issue.refresh_from_db()
+        self.assertEqual(changed, 0)
+        self.assertEqual(issue.completed_at, completed_at)
+        self.assertEqual(issue.events.filter(kind="moved").count(), moves)
+
+    def test_a_column_between_open_categories_records_nothing(self):
+        issue = self.story()
+        service.move_issue(self.agent, issue, self.in_progress)
+        moves = issue.events.filter(kind="moved").count()
+
+        changed = self.recategorise(self.in_progress, "todo")
+
+        issue.refresh_from_db()
+        self.assertEqual(changed, 0)
+        self.assertIsNone(issue.completed_at)
+        self.assertEqual(issue.events.filter(kind="moved").count(), moves)
+
+    def test_the_last_to_do_or_done_column_cannot_change_category(self):
+        with self.assertRaises(ValidationError):
+            self.recategorise(self.todo, "in_progress")
+        self.assertEqual(self.project.columns.filter(category="todo").count(), 1)
+        with self.assertRaises(ValidationError):
+            self.recategorise(self.done, "in_progress")
+        self.assertEqual(self.project.columns.filter(category="done").count(), 1)
+
+    def test_a_second_to_do_column_may_be_re_categorised(self):
+        second = Column.objects.create(project=self.project, name="Backlog", category="todo")
+        self.recategorise(second, "in_progress")
+        self.assertEqual(self.project.columns.filter(category="todo").count(), 1)
+
+    def test_two_columns_can_trade_categories_in_one_save(self):
+        issue = self.story()
+        service.move_issue(self.agent, issue, self.in_progress)
+
+        service.recategorise_columns(
+            self.admin, self.project, {self.in_progress.pk: "done", self.done.pk: "in_progress"}
+        )
+
+        issue.refresh_from_db()
+        self.assertIsNotNone(issue.completed_at)
+        self.assertEqual(self.project.columns.filter(category="done").get(), self.in_progress)
+
+    def test_an_unknown_category_is_refused(self):
+        with self.assertRaises(ValidationError):
+            self.recategorise(self.in_progress, "archived")
+
+    def test_re_categorising_is_admin_only(self):
+        with self.assertRaises(PermissionDenied):
+            service.rename_category(self.agent, self.in_progress, "in_progress")
+
+
 class SprintTests(TestCase):
     def setUp(self):
         self.admin = make_user("coral", "admin")

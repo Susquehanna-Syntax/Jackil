@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import reverse
 
@@ -11,6 +12,7 @@ from apps.links.registry import get_resolver
 from apps.projects import service
 from apps.projects.links import IssueResolver, ProjectResolver
 from apps.projects.models import (
+    Column,
     CostSettings,
     Issue,
     IssueEvent,
@@ -207,6 +209,129 @@ class ProjectCrudTests(ViewTest):
             {"action": "columns", "delete_column": blocked.pk},
         )
         self.assertFalse(self.project.columns.filter(pk=blocked.pk).exists())
+
+
+class ColumnCategoryViewTests(ViewTest):
+    """Issue #66 through the settings page: saving a category runs the freeze."""
+
+    def setUp(self):
+        super().setUp()
+        CostSettings.objects.create(pk=1, default_hours_per_point=Decimal("2.00"), currency="USD")
+        PersonRate.objects.create(user=self.agent, hourly_wage="40.00")
+
+    def post_categories(self, **categories):
+        data = {"action": "columns"}
+        wanted = {"todo": self.todo, "in_progress": self.doing, "done": self.done}
+        for name, column in wanted.items():
+            data[f"category-{column.pk}"] = categories.get(name, name)
+        response = self.client.post(reverse("projects:project_settings", args=["NET"]), data)
+        # The redirect carries the messages; read them off that request.
+        shown = [str(m) for m in get_messages(response.wsgi_request)]
+        return response, shown
+
+    def test_moving_a_column_to_done_completes_the_issues_inside_it(self):
+        issue = self.issue(assignee=self.agent, story_points=3)
+        service.move_issue(self.admin, issue, self.doing)
+        self.login(self.admin)
+
+        self.post_categories(in_progress="done")
+
+        issue.refresh_from_db()
+        self.assertEqual(issue.column_id, self.doing.pk)
+        self.assertIsNotNone(issue.completed_at)
+        self.assertEqual(issue.frozen_cost, Decimal("240.00"))
+        event = issue.events.filter(kind="moved").last()
+        self.assertEqual(
+            {k: event.data[k] for k in ("from_category", "to_category")},
+            {"from_category": "in_progress", "to_category": "done"},
+        )
+
+    def test_moving_the_done_column_back_opens_the_issues_inside_it(self):
+        Column.objects.create(project=self.project, name="Shipped", category="done", order=9)
+        issue = self.issue(assignee=self.agent, story_points=3)
+        service.move_issue(self.admin, issue, self.done)
+        issue.refresh_from_db()
+        self.assertIsNotNone(issue.frozen_cost)
+        self.login(self.admin)
+
+        self.post_categories(done="in_progress")
+
+        issue.refresh_from_db()
+        self.assertIsNone(issue.completed_at)
+        self.assertIsNone(issue.frozen_cost)
+        self.assertIsNone(issue.completed_by_id)
+
+    def test_a_column_left_alone_is_not_recorded_again(self):
+        issue = self.issue()
+        service.move_issue(self.admin, issue, self.done)
+        before = issue.events.filter(kind="moved").count()
+        self.login(self.admin)
+
+        self.post_categories()
+
+        self.assertEqual(issue.events.filter(kind="moved").count(), before)
+
+    def test_the_last_done_column_cannot_be_deleted(self):
+        self.login(self.admin)
+        self.client.post(
+            reverse("projects:project_settings", args=["NET"]),
+            {"action": "columns", "delete_column": self.done.pk},
+        )
+        self.assertTrue(Column.objects.filter(pk=self.done.pk).exists())
+
+    def test_the_last_done_column_cannot_be_re_categorised(self):
+        self.login(self.admin)
+        _, shown = self.post_categories(done="in_progress")
+
+        self.done.refresh_from_db()
+        self.assertEqual(self.done.category, "done")
+        self.assertIn("at least one to-do column and one done column", " ".join(shown))
+
+    def test_the_last_to_do_column_cannot_be_re_categorised(self):
+        self.login(self.admin)
+        _, shown = self.post_categories(todo="in_progress")
+
+        self.todo.refresh_from_db()
+        self.assertEqual(self.todo.category, "todo")
+        self.assertIn("at least one to-do column and one done column", " ".join(shown))
+
+    def test_swapping_the_two_edge_columns_is_allowed(self):
+        issue = self.issue(assignee=self.agent, story_points=3)
+        service.move_issue(self.admin, issue, self.todo)
+        self.login(self.admin)
+
+        self.post_categories(todo="done", done="todo")
+
+        self.todo.refresh_from_db()
+        self.done.refresh_from_db()
+        self.assertEqual((self.todo.category, self.done.category), ("done", "todo"))
+        issue.refresh_from_db()
+        self.assertIsNotNone(issue.completed_at)
+        self.assertEqual(issue.frozen_cost, Decimal("240.00"))
+
+    def test_renaming_without_a_category_change_changes_nothing_else(self):
+        issue = self.issue()
+        service.move_issue(self.admin, issue, self.done)
+        completed_at = issue.completed_at
+        self.login(self.admin)
+
+        self.client.post(
+            reverse("projects:project_settings", args=["NET"]),
+            {
+                "action": "columns",
+                f"name-{self.todo.pk}": "Backlog",
+                f"category-{self.todo.pk}": "todo",
+                f"name-{self.doing.pk}": self.doing.name,
+                f"category-{self.doing.pk}": "in_progress",
+                f"name-{self.done.pk}": self.done.name,
+                f"category-{self.done.pk}": "done",
+            },
+        )
+
+        self.todo.refresh_from_db()
+        self.assertEqual(self.todo.name, "Backlog")
+        issue.refresh_from_db()
+        self.assertEqual(issue.completed_at, completed_at)
 
 
 class IssueUrlTests(ViewTest):
