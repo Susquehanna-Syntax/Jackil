@@ -26,6 +26,12 @@
 //: onto vigil-dashboard.css's edge-* classes one for one.
 const TONE_PASTEL = { ok: 'mint', warn: 'lemon', bad: 'rose', info: 'sky', muted: 'grey' };
 
+//: A missing point — a day with nothing to measure (see the reports queries) —
+//: is drawn as no mark at all, never as 0 on an axis where 0 is a reading.
+function _hasPoint(v) {
+  return v !== null && v !== undefined;
+}
+
 //: Chart colours are the design language's comparison slots, used in a fixed
 //: order — pastels identify, oc-* slots compare.
 const SERIES_COLORS = ['var(--oc-1)', 'var(--oc-2)', 'var(--oc-3)', 'var(--oc-4)'];
@@ -139,11 +145,14 @@ function _legend(data) {
 function _seriesSvg(data, W, H) {
   const labels = data.labels || [];
   const series = data.series || [];
-  const values = series.flatMap((s) => s.values || []);
+  const values = series.flatMap((s) => s.values || []).filter(_hasPoint);
   // Stacked bars reach the sum of their segments, so that sum is the maximum
   // the y scale has to fit; every other kind peaks at a single value.
   const max = data.kind === 'stacked-bar'
-    ? Math.max(...labels.map((_, li) => series.reduce((n, s) => n + ((s.values || [])[li] || 0), 0)), 0) || 1
+    ? Math.max(...labels.map((_, li) => series.reduce((n, s) => {
+        const v = (s.values || [])[li];
+        return n + (_hasPoint(v) ? v : 0);
+      }, 0)), 0) || 1
     : Math.max(...values, 0) || 1;
   const padL = 30, padR = 6, padT = 6, padB = 18;
   const plotW = Math.max(10, W - padL - padR);
@@ -171,8 +180,8 @@ function _seriesSvg(data, W, H) {
       const x0 = stacked ? xOf(li) - barW / 2 : padL + groupW * li + (groupW - barW * series.length) / 2;
       let stackTop = padT + plotH;
       series.forEach((s, si) => {
-        const v = (s.values || [])[li] || 0;
-        if (stacked && v <= 0) return;
+        const v = (s.values || [])[li];
+        if (!_hasPoint(v) || (stacked && v <= 0)) return;
         // One series: each bar is its own category, so it takes its own slot.
         const fill = stacked || series.length > 1 ? colour(si) : colour(li);
         let top = y(v);
@@ -183,7 +192,7 @@ function _seriesSvg(data, W, H) {
           height = (v / max) * plotH;
         }
         const isTop = !stacked || si === series.length - 1
-          || series.slice(si + 1).every((t) => ((t.values || [])[li] || 0) <= 0);
+          || series.slice(si + 1).every((t) => (((t.values || [])[li] ?? 0) <= 0));
         const title = stacked ? `${label} · ${s.name || ''}: ${v}` : `${label}: ${v}`;
         parts.push(`<rect x="${(stacked ? x0 : x0 + si * barW).toFixed(1)}" y="${top.toFixed(1)}" `
           + `width="${barW.toFixed(1)}" height="${height.toFixed(1)}"`
@@ -195,18 +204,40 @@ function _seriesSvg(data, W, H) {
     const step = labels.length > 1 ? plotW / (labels.length - 1) : 0;
     xOf = (i) => padL + step * i;
     series.forEach((s, si) => {
-      const vs = s.values || [];
-      if (vs.length > 1) {
-        const points = vs.map((v, i) => `${xOf(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-        if (data.kind === 'area') {
-          parts.push(`<polygon fill="${colour(si)}" fill-opacity="0.18" stroke="none" `
-            + `points="${points} ${xOf(vs.length - 1).toFixed(1)},${y(0).toFixed(1)} ${xOf(0).toFixed(1)},${y(0).toFixed(1)}"/>`);
+      // A missing point breaks the line rather than dragging it to zero: the
+      // segment across a day nobody measured is simply not drawn.
+      const vs = (s.values || []).map(
+        (v, i) => (_hasPoint(v) ? `${xOf(i).toFixed(1)},${y(v).toFixed(1)}` : null),
+      );
+      const runs = [];
+      let run = [];
+      vs.forEach((p) => {
+        if (p === null) {
+          if (run.length) runs.push(run);
+          run = [];
+        } else {
+          run.push(p);
         }
-        parts.push(`<polyline fill="none" stroke="${colour(si)}" stroke-width="2" stroke-linejoin="round" `
-          + `points="${points}"/>`);
+      });
+      if (run.length) runs.push(run);
+      if (data.kind === 'area') {
+        runs.forEach((segment) => {
+          const points = segment.join(' ');
+          const first = Number(segment[0].split(',')[0]);
+          const last = Number(segment[segment.length - 1].split(',')[0]);
+          parts.push(`<polygon fill="${colour(si)}" fill-opacity="0.18" stroke="none" `
+            + `points="${points} ${last.toFixed(1)},${y(0).toFixed(1)} ${first.toFixed(1)},${y(0).toFixed(1)}"/>`);
+        });
       }
-      vs.forEach((v, i) => parts.push(`<circle cx="${xOf(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${colour(si)}">`
-        + `<title>${escHtml(`${labels[i] ?? ''}: ${v}`)}</title></circle>`));
+      runs.filter((segment) => segment.length > 1).forEach((segment) => {
+        parts.push(`<polyline fill="none" stroke="${colour(si)}" stroke-width="2" stroke-linejoin="round" `
+          + `points="${segment.join(' ')}"/>`);
+      });
+      (s.values || []).forEach((v, i) => {
+        if (!_hasPoint(v)) return;
+        parts.push(`<circle cx="${xOf(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${colour(si)}">`
+          + `<title>${escHtml(`${labels[i] ?? ''}: ${v}`)}</title></circle>`);
+      });
     });
   }
 
