@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from django.utils import timezone
 
 from .models import DynamicLink
+from .pruning import is_gone
 from .registry import LinkTarget, get_resolver
 from .relations import DEFAULT_RELATION, RELATIONS, label_for
 
@@ -133,8 +134,16 @@ def remove_link(user, link_id: int) -> None:
     link = DynamicLink.objects.filter(pk=link_id).first()
     if link is None:
         raise LinkError("No such link.")
-    for kind, obj_id in ((link.source_type, link.source_id), (link.target_type, link.target_id)):
-        if _resolve_one(kind, obj_id, user) is None:
+    # A row whose far end was deleted is hidden from the panel, so this call is
+    # the only way to clear it. Allow that only when the caller can see one end
+    # and every end they can't see is provably gone - never to remove a link to
+    # an object that still exists but is out of the caller's view.
+    ends = [(link.source_type, link.source_id), (link.target_type, link.target_id)]
+    seen = [_visible(kind, obj_id, user) for kind, obj_id in ends]
+    if not any(seen):
+        raise LinkError("No such link.")
+    for (kind, obj_id), visible in zip(ends, seen, strict=True):
+        if not visible and not is_gone(kind, obj_id):
             raise LinkError("No such link.")
     link.delete()
 
@@ -174,3 +183,10 @@ def _other_end(link: DynamicLink, type: str, id: str) -> tuple[str, str]:
 
 def _resolve_one(kind: str, obj_id: str, user) -> LinkTarget | None:
     return get_resolver(kind).resolve([obj_id], user).get(obj_id)
+
+
+def _visible(kind: str, obj_id: str, user) -> bool:
+    try:
+        return _resolve_one(kind, obj_id, user) is not None
+    except KeyError:
+        return False
