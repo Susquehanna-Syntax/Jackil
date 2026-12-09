@@ -131,7 +131,7 @@ def backlog_rank(request, key):
         with transaction.atomic():
             if moved:
                 service.set_sprint(request.user, issue, target)
-            service.rank_between(issue, _list_rows(project, target), before)
+            service.rank_between(issue, _list_rows(project, target, issue), before)
     except ValidationError as exc:
         return JsonResponse({"error": _message(exc)}, status=400)
     return JsonResponse({"ok": True})
@@ -300,9 +300,13 @@ def _velocity_of(user):
     return None if value is None else float(value)
 
 
-def _list_rows(project, target):
-    """The list being ranked in — a sprint, or the backlog — in display order."""
-    issues = Issue.objects.filter(project=project)
+def _list_rows(project, target, issue):
+    """The list being ranked in — a sprint, or the backlog — in display order.
+
+    The moved issue is left out: `rank_between` takes the list without it, and
+    a stale copy of it makes `_renumber` match the wrong row in a crowded list.
+    """
+    issues = Issue.objects.filter(project=project).exclude(pk=issue.pk)
     if target is not None:
         issues = issues.filter(sprint=target)
     else:
