@@ -22,6 +22,13 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _is_point(value) -> bool:
+    """A series point is a number or ``None``. A day with nothing to measure
+    has no number: ``None`` drops the point instead of inventing a 0 that
+    reads as a real measurement — 0% SLA, or a 0 on a 1–5 rating scale."""
+    return value is None or _is_number(value)
+
+
 def _require_str(data: dict, key: str, where: str) -> None:
     if key not in data:
         raise ValueError(f"{where}: {key!r} is required")
@@ -153,7 +160,7 @@ def _check_series(data: dict) -> None:
         if "values" not in s:
             raise ValueError(f"{point}: 'values' is required")
         values = s["values"]
-        if not isinstance(values, list) or not all(_is_number(v) for v in values):
+        if not isinstance(values, list) or not all(_is_point(v) for v in values):
             raise ValueError(f"{point}: 'values' must be a list of numbers")
         if len(values) != len(labels):
             raise ValueError(f"{point}: {len(values)} values for {len(labels)} labels")

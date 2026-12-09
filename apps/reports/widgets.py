@@ -76,7 +76,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "how": (
             "For each day, of the tickets with a resolution deadline that "
             "closed that day and are finished, the share closed on time. "
-            "Days with no such tickets show 0."
+            "Days with no such tickets are left blank."
         ),
         "size": {"w": 6, "h": 4},
         "group": "sla",
@@ -122,7 +122,8 @@ REPORT_WIDGETS: dict[str, dict] = {
         "y_label": "Average score",
         "how": (
             "Ratings are grouped by the day they were given. Each day shows "
-            "the average score of the ratings filed that day."
+            "the average score of the ratings filed that day; days with no "
+            "ratings are left blank."
         ),
         "size": {"w": 6, "h": 4},
         "group": "people",

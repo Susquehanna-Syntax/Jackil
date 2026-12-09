@@ -79,6 +79,7 @@ class WidgetDataTests(TestCase):
             closed_at=now - timedelta(days=1),
             resolution_due=now + timedelta(days=1),
         )
+        self.ticket = ticket
 
     def data(self, kind, **settings):
         raw = {**default_settings(kind), **settings}
@@ -205,20 +206,44 @@ class WidgetDataTests(TestCase):
     # -- gauge ---------------------------------------------------------------
 
     def test_sla_compliance_percent(self):
-        # Late win: closed inside the window but breached -> 1 of 2 on time.
-        late = Ticket.objects.create(
-            title="Late win",
-            status="closed",
-            created_by=self.customer,
-            resolution_due=timezone.now(),
-        )
+        # Late win: closed inside the window after its deadline, with the flag
+        # left at its False default because check_sla only sweeps open
+        # tickets. The old flag read called this a hit and scored 100%.
         past = timezone.now() - timedelta(days=2)
-        Ticket.objects.filter(pk=late.pk).update(closed_at=past, resolution_breached=True)
+        late = Ticket.objects.create(title="Late win", status="closed", created_by=self.customer)
+        Ticket.objects.filter(pk=late.pk).update(
+            closed_at=past, resolution_due=past - timedelta(hours=1), resolution_breached=False
+        )
         data = self.data("sla_compliance")
         self.assertEqual(data["value"], 50.0)
         self.assertEqual(data["label"], "Resolved within SLA")
         self.assertEqual(data["sub"], "2 tickets, last 30 days")
         self.assertEqual(data["tone"], "bad")
+
+    def test_sla_compliance_ignores_the_breach_flag(self):
+        # The issue's repro: a ticket due 2 hours ago and closed 5 minutes ago
+        # is a miss even though check_sla never swept it (flag still False).
+        # On main every row here had a False flag, so the tile read 100%.
+        now = timezone.now()
+        self.ticket(
+            title="Flag-blind late",
+            status="closed",
+            closed_at=now - timedelta(minutes=5),
+            resolution_due=now - timedelta(hours=2),
+            resolution_breached=False,
+        )
+        self.ticket(
+            title="Flag-blind met",
+            status="closed",
+            closed_at=now - timedelta(minutes=5),
+            resolution_due=now + timedelta(hours=2),
+            resolution_breached=False,
+        )
+        data = self.data("sla_compliance")
+        # The fixture's own resolved ticket is the third closed row in the
+        # window, and it met its deadline: 2 of 3.
+        self.assertEqual(data["value"], 66.7)
+        self.assertEqual(data["sub"], "3 tickets, last 30 days")
 
     def test_sla_compliance_with_nothing_is_none(self):
         Ticket.objects.filter(pk=self.resolved.pk).update(resolution_due=None)

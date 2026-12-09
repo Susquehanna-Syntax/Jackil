@@ -74,6 +74,32 @@ def window(report, today=None):
     return start, end
 
 
+def _table_cell(value, money):
+    """One table cell: amounts formatted, unmeasured days left blank — a day
+    with nothing to measure has no number, and 0 would claim one."""
+    if value is None:
+        return ""
+    return f"{value:.2f}" if money else value
+
+
+def _table_rows(labels, series, x_label, money):
+    """The (labels, series) answer as table rows, one per measured day.
+
+    ``money`` formats amounts so a row reads like the chart's; a missing
+    measurement — a day with nothing to measure — is a blank cell rather than
+    a 0 that claims a number. The rows come out of the query as
+    ``(labels, [(name, values), ...])``, column-major, so ``zip(strict=True)``
+    is what lines them up per day.
+    """
+    columns = [x_label, *[name for name, _ in series]]
+    value_columns = [values for _, values in series]
+    rows = [
+        [label, *[_table_cell(value, money) for value in cells]]
+        for label, *cells in zip(labels, *value_columns, strict=True)
+    ]
+    return columns, rows
+
+
 def compute(report, index, user, today=None):
     """The contract envelope for card *index* of *report*.
 
@@ -101,14 +127,12 @@ def compute(report, index, user, today=None):
         rows = QUERIES[kind](source, start, end)
 
     if chart == "table":
+        money = bool(entry.get("money"))
         if family in ("days", "groups"):
-            columns = [x_label, *[name for name, _ in series]]
-            rows = [[label, *[values[i] for _, values in series]] for i, label in enumerate(labels)]
+            columns, rows = _table_rows(labels, series, x_label, money)
         else:
             columns = [x_label, y_label]
-            rows = [[label, value] for label, value in rows]
-        if entry.get("money"):
-            rows = [[row[0], *[f"{value:.2f}" for value in row[1:]]] for row in rows]
+            rows = [[label, _table_cell(value, money)] for label, value in rows]
         return envelope("table", {"columns": columns, "rows": rows})
 
     if family in ("days", "groups"):

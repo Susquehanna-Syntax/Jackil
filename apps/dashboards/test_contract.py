@@ -97,6 +97,24 @@ class ContractTests(SimpleTestCase):
             "pie",
         )
 
+    def test_a_series_point_may_be_missing(self):
+        # An empty day is a missing point rather than a 0 the renderer reads.
+        validate_payload(
+            "series",
+            {
+                "kind": "line",
+                "labels": ["Mon", "Tue"],
+                "series": [{"name": "S", "values": [None, 1]}],
+            },
+        )
+
+    def test_a_series_point_refuses_text(self):
+        self.assert_refuses(
+            "series",
+            {"kind": "line", "labels": ["a"], "series": [{"name": "S", "values": ["1"]}]},
+            "numbers",
+        )
+
     def test_unknown_shape_is_refused(self):
         self.assert_refuses("heatmap", {}, "heatmap")
 
