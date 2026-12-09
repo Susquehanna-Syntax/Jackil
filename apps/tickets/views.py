@@ -490,13 +490,7 @@ def ticket_export(request):
     if gated is not None:
         return gated
 
-    def safe(value):
-        """Neutralize CSV formula injection: prefix cells that a spreadsheet
-        would treat as a formula with a leading apostrophe."""
-        text = "" if value is None else str(value)
-        if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-            return "'" + text
-        return text
+    from apps.reports.csvsafe import safe_cell as safe
 
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="jackil-tickets.csv"'

@@ -16,7 +16,8 @@ from django.http import QueryDict
 from django.utils import timezone
 
 from apps.dashboards.contract import envelope
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.reports.access import HIDDEN_LABELS, REFUSALS, may_use
+from apps.reports.csvsafe import safe_row
 from apps.reports.models import Report
 from apps.reports.widgets import QUERIES, REPORT_WIDGETS
 from apps.tickets.filters import filter_tickets
@@ -88,8 +89,9 @@ def compute(report, index, user, today=None):
     x_label = card.get("x_label") or entry["x_label"]
     y_label = card.get("y_label") or entry["y_label"]
 
-    if _cost_is_hidden(entry, user):
-        return envelope("stat", {"value": 0, "label": "Cost hidden", "tone": "muted"})
+    if not may_use(entry, user):
+        label = HIDDEN_LABELS[entry["needs"]]
+        return envelope("stat", {"value": 0, "label": label, "tone": "muted"})
 
     source = _source(report, entry, user)
     start, end = window(report, today)
@@ -137,17 +139,17 @@ def csv_for(report, index, user, today=None):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     if result["shape"] == "table":
-        writer.writerow(data["columns"])
-        writer.writerows(data["rows"])
+        writer.writerow(safe_row(data["columns"]))
+        writer.writerows(safe_row(row) for row in data["rows"])
     elif result["shape"] == "series":
         card, entry = _card(report, index)
         header = [card.get("x_label") or entry["x_label"], *[s["name"] for s in data["series"]]]
-        writer.writerow(header)
+        writer.writerow(safe_row(header))
         for i, label in enumerate(data["labels"]):
-            writer.writerow([label, *[s["values"][i] for s in data["series"]]])
+            writer.writerow(safe_row([label, *[s["values"][i] for s in data["series"]]]))
     else:
         writer.writerow(["Value"])
-        writer.writerow([data["label"]])
+        writer.writerow(safe_row([data["label"]]))
     return out.getvalue()
 
 
@@ -190,15 +192,6 @@ def _card(report, index):
         raise ValueError(f"Unknown report card kind: {kind!r}") from None
 
 
-def _cost_is_hidden(entry, user) -> bool:
-    needs = entry.get("needs")
-    if needs == "cost":
-        return not can_see_cost(user)
-    if needs == "rates":
-        return not can_see_rates(user)
-    return False
-
-
 def _source(report, entry, user):
     source = entry.get("source", "tickets")
     if source == "projects":
@@ -225,10 +218,8 @@ def _card_errors(card, number, user):
 
     errors.extend(_grid_errors(card, entry, number))
 
-    if entry.get("needs") == "cost" and not can_see_cost(user):
-        errors.append(f"Card {number}: you can't add cost cards.")
-    if entry.get("needs") == "rates" and not can_see_rates(user):
-        errors.append(f"Card {number}: only admins can add cost-per-point cards.")
+    if not may_use(entry, user):
+        errors.append(f"Card {number}: {REFUSALS[entry['needs']]}")
     return errors
 
 
