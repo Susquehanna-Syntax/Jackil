@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from apps.links.models import DynamicLink
 from apps.tickets.models import Ticket
@@ -239,26 +240,41 @@ def item_detail(request, pk):
 
 
 @login_required
+@require_POST
 def item_link_host(request, pk):
     if not can_edit_items(request.user):
         raise PermissionDenied
     item = get_object_or_404(Item, pk=pk)
-    host_id = (request.POST.get("host_id") or "").strip()
-    item.vigil_host_id = host_id[:64]
-    item.save(update_fields=["vigil_host_id", "updated_at"])
-    if host_id:
-        client = get_client()
-        label = host_id
-        if client is not None:
-            try:
-                host = client.detail("host", host_id)
-            except VigilUnavailable:
-                host = None
-            if host:
-                label = str(host.get("label") or host_id)
-        messages.success(request, f"Linked to Vigil host {label}.")
-    else:
+    host_id = (request.POST.get("host_id") or "").strip()[:64]
+    if not host_id:
+        item.vigil_host_id = ""
+        item.save(update_fields=["vigil_host_id", "updated_at"])
         messages.success(request, "Vigil host cleared.")
+        return redirect(item)
+
+    client = get_client()
+    label = host_id
+    if client is not None:
+        # A host Vigil does not have cannot be linked. An unreachable Vigil
+        # refuses a new id too; only the id this Item already carries survives
+        # it, so an outage cannot quietly drop a link.
+        known = host_id == item.vigil_host_id
+        try:
+            found = client.detail("host", host_id)
+            if found is None and not known:
+                messages.error(request, "No Vigil host with that id.")
+                return redirect(item)
+        except VigilUnavailable as exc:
+            if not known:
+                messages.error(request, str(exc))
+                return redirect(item)
+            found = None
+        if isinstance(found, dict):
+            label = str(found.get("label") or "").strip() or host_id
+
+    item.vigil_host_id = host_id
+    item.save(update_fields=["vigil_host_id", "updated_at"])
+    messages.success(request, f"Linked to Vigil host {label}.")
     return redirect(item)
 
 
