@@ -3,7 +3,11 @@ const THEME_LABELS = { dark: 'Dark', light: 'Paper', river: 'River', ink: 'Ink' 
 
 function getCsrf() {
   const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : '';
+  if (m) return decodeURIComponent(m[1]);
+  // A fetch-only page sets no csrftoken cookie, and a sign-in flow may not have
+  // left one; base.html carries the token in this meta tag for that case.
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.content : '';
 }
 
 function escHtml(str) {
