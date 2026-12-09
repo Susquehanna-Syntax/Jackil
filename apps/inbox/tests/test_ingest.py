@@ -3,15 +3,17 @@ from email.mime.base import MIMEBase
 from unittest.mock import patch
 
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.accounts.models import User
 from apps.inbox.ingest import (
     find_ticket,
     get_or_create_requester,
+    html_to_text,
     ingest_email,
     is_automatic_reply,
     parse_email,
+    strip_quoted_reply,
 )
 from apps.inbox.models import Inbox
 from apps.tickets.models import Attachment, Ticket, TicketMessage
@@ -814,3 +816,111 @@ class TestIngestAtomicAndDedupe(TestCase):
         self.assertEqual(ingest_email(raw)["status"], "created")
         self.assertEqual(ingest_email(raw)["status"], "duplicate")
         self.assertTrue(TicketMessage.objects.get().message_id.startswith("sha256:"))
+
+
+def _raw_html_only(
+    html, sender="a@ex.com", subject="Help", mid="<h1@ex>", to="support@jackil.local"
+):
+    m = EmailMessage()
+    m["From"] = sender
+    m["To"] = to
+    m["Subject"] = subject
+    m["Message-ID"] = mid
+    m.set_content(html, subtype="html")
+    return m.as_bytes()
+
+
+class TestHtmlToText(SimpleTestCase):
+    def test_hidden_elements_are_dropped(self):
+        text = html_to_text(
+            "<html><head><title>T</title><style>p{color:red}</style></head>"
+            "<body><p>Visible</p><script>alert(1)</script></body></html>"
+        )
+        self.assertEqual(text, "Visible")
+
+    def test_entities_are_decoded(self):
+        self.assertEqual(
+            html_to_text("<p>A&nbsp;&amp;&nbsp;B &lt;ok&gt; &#8217;</p>"), "A & B <ok> \u2019"
+        )
+
+    def test_breaks_and_paragraphs_are_kept(self):
+        text = html_to_text("<p>One<br>Two</p><p>Three</p>")
+        self.assertEqual(text, "One\nTwo\n\nThree")
+
+    def test_outlook_div_per_line_gives_one_break_each(self):
+        html = "<div>Hello,</div>\n  <div>Line two</div>\n  <div><br></div>\n  <div>Thanks</div>"
+        self.assertEqual(html_to_text(html), "Hello,\nLine two\n\nThanks")
+
+    def test_source_whitespace_is_collapsed(self):
+        self.assertEqual(
+            html_to_text("<p>word\n   wrapped\tin source</p>"), "word wrapped in source"
+        )
+
+    def test_table_cells_and_rows(self):
+        self.assertEqual(
+            html_to_text("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"),
+            "a b\nc",
+        )
+
+    def test_malformed_markup_keeps_the_text(self):
+        self.assertIn("still here", html_to_text("<p>still here<div><b>unclosed"))
+
+
+class TestStripQuotedReply(SimpleTestCase):
+    def test_gmail_attribution_is_cut(self):
+        body = "Thanks, that fixed it.\n\nOn Tue, Dec 8, 2026 at 9:00 AM Bob <b@ex.com> wrote:\n> earlier"
+        self.assertEqual(strip_quoted_reply(body), "Thanks, that fixed it.")
+
+    def test_outlook_banner_is_cut(self):
+        body = "Done.\n\n-----Original Message-----\nFrom: Support\nSent: Monday\n\nold"
+        self.assertEqual(strip_quoted_reply(body), "Done.")
+
+    def test_outlook_header_block_and_its_rule_are_cut(self):
+        body = "Done.\n\n________________________________\nFrom: Support <s@ex>\nSent: Monday\nTo: me\n\nold"
+        self.assertEqual(strip_quoted_reply(body), "Done.")
+
+    def test_signature_above_the_quote_is_kept(self):
+        body = "Done.\n\n-- \nAlice\n\nOn Mon, Bob wrote:\n> old"
+        self.assertEqual(strip_quoted_reply(body), "Done.\n\n-- \nAlice")
+
+    def test_lookalike_lines_do_not_cut(self):
+        body = "On Monday the server wrote logs\n----------\nFrom: the console\nindented  text"
+        self.assertEqual(strip_quoted_reply(body), body)
+
+    def test_nothing_above_the_marker_keeps_the_whole_body(self):
+        body = "On Mon, Bob wrote:\n> the only content"
+        self.assertEqual(strip_quoted_reply(body), body)
+
+
+class TestIngestBodies(TestCase):
+    def test_html_only_mail_becomes_readable_text(self):
+        """The issue's repro: style contents and entities used to reach the ticket."""
+        html = "<html><head><style>.x{}</style></head><body><p>Printer&nbsp;is down &amp; jammed</p><p>Room 4</p></body></html>"
+        result = ingest_email(_raw_html_only(html))
+        self.assertEqual(result["message"].body, "Printer is down & jammed\n\nRoom 4")
+        self.assertEqual(result["ticket"].description, "Printer is down & jammed\n\nRoom 4")
+
+    def test_reply_onto_a_ticket_drops_quoted_history(self):
+        ticket = Ticket.objects.create(
+            title="Existing",
+            description="desc",
+            created_by=User.objects.create_user("u", "u@ex.com", "x"),
+        )
+        body = "Works now.\n\nOn Mon, Support wrote:\n> Try restarting it."
+        result = ingest_email(
+            _raw(sender="u@ex.com", subject=f"[#{ticket.pk}] Re: Existing", body=body)
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["message"].body, "Works now.")
+
+    def test_new_ticket_keeps_a_forwarded_message(self):
+        body = "See below.\n\n-----Original Message-----\nFrom: Vendor\nSent: Monday\n\nYour invoice is overdue."
+        result = ingest_email(_raw(body=body, mid="<fwd@ex>"))
+        self.assertEqual(result["status"], "created")
+        self.assertIn("Your invoice is overdue.", result["message"].body)
+        self.assertIn("Your invoice is overdue.", result["ticket"].description)
+
+    def test_plain_text_indentation_is_kept(self):
+        body = "Log:\n    Traceback (most recent call last):\n      File x"
+        result = ingest_email(_raw(body=body, mid="<ind@ex>"))
+        self.assertIn("    Traceback", result["message"].body)

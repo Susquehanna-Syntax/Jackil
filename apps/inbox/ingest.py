@@ -3,6 +3,7 @@ import re
 from email import message_from_bytes
 from email.policy import default as default_policy
 from email.utils import parseaddr
+from html.parser import HTMLParser
 
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -45,13 +46,131 @@ def _daemon_sender(addr):
     return bool(local) and bool(DAEMON_LOCAL_RE.match(local))
 
 
+# Tags whose contents a reader never sees.
+_HIDDEN_TAGS = frozenset({"head", "style", "script", "title"})
+# Tags that end a line, and the subset that also leaves a blank line.
+_LINE_TAGS = frozenset({"div", "tr", "li", "dt", "dd", "hr"})
+_PARAGRAPH_TAGS = frozenset(
+    {"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table", "ul", "ol"}
+)
+
+
+class _TextExtractor(HTMLParser):
+    """The visible text of an HTML body, with block elements as line breaks.
+
+    convert_charrefs decodes entities (&amp;, &nbsp;, &#8217;) as it goes."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self._hidden = 0
+
+    def _tail(self):
+        return self.parts[-1] if self.parts else "\n\n"
+
+    def _break(self, blank):
+        # Consecutive block tags (Outlook wraps every line in a <div>) end
+        # one line, not several.
+        tail = self._tail()
+        if blank and not tail.endswith("\n\n"):
+            self.parts.append("\n" if tail.endswith("\n") else "\n\n")
+        elif not blank and not tail.endswith("\n"):
+            self.parts.append("\n")
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _HIDDEN_TAGS:
+            self._hidden += 1
+        elif self._hidden:
+            return
+        elif tag == "br":
+            self.parts.append("\n")  # always a line, even an empty one
+        elif tag in _PARAGRAPH_TAGS:
+            self._break(blank=True)
+        elif tag in _LINE_TAGS:
+            self._break(blank=False)
+        elif tag in ("td", "th"):
+            self.parts.append(" ")
+
+    def handle_startendtag(self, tag, attrs):
+        if not self._hidden and tag == "br":
+            self.parts.append("\n")
+        elif not self._hidden and (tag in _LINE_TAGS or tag in _PARAGRAPH_TAGS):
+            self._break(blank=tag in _PARAGRAPH_TAGS)
+
+    def handle_endtag(self, tag):
+        if tag in _HIDDEN_TAGS:
+            self._hidden = max(0, self._hidden - 1)
+        elif not self._hidden and tag in _PARAGRAPH_TAGS:
+            self._break(blank=True)
+        elif not self._hidden and tag in ("div", "tr", "li"):
+            self._break(blank=False)
+
+    def handle_data(self, data):
+        if not self._hidden:
+            # Whitespace in HTML source is layout, not text: collapse it the
+            # way a browser does. <br> and block tags supply the real breaks.
+            text = re.sub(r"\s+", " ", data)
+            if text == " " and self._tail().endswith("\n"):
+                return  # indentation between block tags
+            self.parts.append(text)
+
+
+def html_to_text(raw_html):
+    """Turn an HTML-only body into the text its reader saw."""
+    parser = _TextExtractor()
+    try:
+        parser.feed(raw_html or "")
+        parser.close()
+    except Exception:  # noqa: BLE001 - keep whatever was read before the error
+        pass
+    text = "".join(parser.parts).replace("\u00a0", " ")
+    lines = [line.strip() for line in text.split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+# Where quoted history starts in a reply: Gmail/Apple "On <date>, <name>
+# wrote:", Outlook's "-----Original Message-----" banner, and Outlook's header
+# block ("From: …" followed by "Sent: …" or "Date: …").
+_RULE_RE = re.compile(r"[ \t]*[_-]{5,}[ \t]*")
+_ORIGINAL_MESSAGE_RE = re.compile(r"^\s*-{3,}\s*Original Message\s*-{3,}\s*$", re.IGNORECASE)
+_HEADER_FROM_RE = re.compile(r"^\s*\*?From:\*?\s+\S", re.IGNORECASE)
+_HEADER_NEXT_RE = re.compile(r"^\s*\*?(?:Sent|Date):\*?\s+\S", re.IGNORECASE)
+
+
+def strip_quoted_reply(body):
+    """Cut the quoted history off a reply.
+
+    Only for mail threaded onto an existing ticket: the earlier messages are
+    already on it. A new ticket keeps everything, since a forwarded message
+    is often the whole point of it. If nothing would be left above the
+    marker, the body is returned untouched."""
+    lines = (body or "").split("\n")
+    for i, line in enumerate(lines):
+        folded = line.strip().lower()
+        attribution = folded.startswith("on ") and folded.endswith(" wrote:")
+        quote_start = attribution or bool(_ORIGINAL_MESSAGE_RE.match(line))
+        if not quote_start and _HEADER_FROM_RE.match(line):
+            following = [nxt for nxt in lines[i + 1 : i + 3] if nxt.strip()]
+            quote_start = bool(following) and bool(_HEADER_NEXT_RE.match(following[0]))
+        if quote_start:
+            above = lines[:i]
+            while above and not above[-1].strip():
+                above.pop()
+            # Outlook draws a rule above its header block.
+            if above and _RULE_RE.fullmatch(above[-1]):
+                above.pop()
+            kept = "\n".join(above).rstrip()
+            return kept if kept.strip() else (body or "").strip()
+    return (body or "").strip()
+
+
 def parse_email(raw_bytes):
     msg = message_from_bytes(raw_bytes, policy=default_policy)
     from_name, from_addr = parseaddr(msg.get("From", ""))
     to_headers = " ".join(
         filter(None, [msg.get("To", ""), msg.get("Cc", ""), msg.get("Delivered-To", "")])
     )
-    # Prefer the plain-text body; fall back to stripped HTML.
+    # Prefer the plain-text body; otherwise convert the HTML to text.
     body = ""
     try:
         part = msg.get_body(preferencelist=("plain",))
@@ -60,7 +179,7 @@ def parse_email(raw_bytes):
         else:
             html_part = msg.get_body(preferencelist=("html",))
             if html_part is not None:
-                body = re.sub(r"<[^>]+>", "", html_part.get_content())
+                body = html_to_text(html_part.get_content())
     except Exception:
         body = ""
     attachments = []
@@ -236,7 +355,8 @@ def ingest_email(raw_bytes, inbox=None):
             ticket=ticket,
             author=requester if requester else None,
             kind="incoming_email",
-            body=parsed["body"],
+            # A reply quotes what is already on the ticket; a new ticket keeps it all.
+            body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
             is_public=True,
             from_email=parsed["from_addr"],
             message_id=mid,
