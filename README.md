@@ -145,10 +145,24 @@ settings reference and a production compose file are in the wiki
 
 ## Background jobs (cron)
 
+`docker compose up` starts a `scheduler` service that runs both jobs on an
+interval, so out of the box mail is polled and SLA breaches are flagged with no
+extra setup. Outside Docker, run the loop yourself:
+
+```bash
+python manage.py run_scheduler   # polls inboxes and checks SLAs until stopped
+```
+
+or cron the two commands as before:
+
 ```bash
 python manage.py poll_inbox    # fetch inbound email over IMAP
 python manage.py check_sla     # flag SLA breaches and escalate
 ```
+
+The interval defaults to 60 s for inbox polling and 300 s for SLA checks. Change
+them with `JACKIL_POLL_INBOX_SECONDS` / `JACKIL_CHECK_SLA_SECONDS` or the
+command's `--inbox-seconds` / `--sla-seconds` flags.
 
 ## Project layout
 

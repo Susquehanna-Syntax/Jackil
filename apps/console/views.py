@@ -69,7 +69,7 @@ def _enforce_single_default(inbox):
 
 @admin_required
 def sla_settings(request):
-    from apps.sla.models import WEEKDAYS, BusinessSchedule, SLATarget
+    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLATarget
 
     targets = list(SLATarget.objects.all())
     schedule = BusinessSchedule.active()
@@ -101,6 +101,7 @@ def sla_settings(request):
     ctx = {
         "targets": targets,
         "schedule": schedule,
+        "sla_check_status": SlaCheckStatus.get_solo(),
         "weekdays": WEEKDAYS,
         "schedule_days": schedule.workday_set(),
         "section": "sla",
