@@ -11,6 +11,7 @@ status changes or email ingest.
 """
 
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -18,6 +19,8 @@ from django.db import transaction
 from django.utils import timezone
 
 WEBHOOK_TIMEOUT = 5
+# Longest one deliver_due run keeps starting new attempts.
+RUN_BUDGET_SECONDS = 30
 
 
 def _payload(event, ticket):
@@ -110,16 +113,21 @@ def deliver(delivery, timeout=WEBHOOK_TIMEOUT):
     return False
 
 
-def deliver_due(limit=20, timeout=WEBHOOK_TIMEOUT):
-    """Send every due delivery (up to ``limit``). Returns (delivered, failed).
+def deliver_due(limit=20, timeout=WEBHOOK_TIMEOUT, budget=RUN_BUDGET_SECONDS):
+    """Send due deliveries, up to ``limit``. Returns (delivered, failed).
 
-    Failed attempts are rescheduled with a growing backoff until the delivery
-    runs out of attempts.
+    No new attempt starts once ``budget`` seconds have passed, so one run stays
+    short even when receivers are slow; the rest wait for the next run. Failed
+    attempts are rescheduled with a growing backoff until the delivery runs out
+    of attempts.
     """
     from .models import WebhookDelivery
 
+    started = time.monotonic()
     delivered = failed = 0
     for delivery in WebhookDelivery.due(limit=limit):
+        if time.monotonic() - started >= budget:
+            break
         if deliver(delivery, timeout=timeout):
             delivered += 1
         else:
