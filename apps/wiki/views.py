@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import F, Q
 from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -26,6 +27,7 @@ from .markdown import render as render_markdown
 from .models import Page, PageAttachment, PageTemplate, Space
 from .service import (
     backlinks_for,
+    move_branch,
     needs_attention,
     neighbours,
     page_tree,
@@ -364,6 +366,7 @@ def page_edit(request, slug):
     page = get_object_or_404(Page, slug=slug)
     if request.method == "POST":
         was_parent = page.parent_id
+        was_space = page.space_id
         errors = _read_post(request, page)
         if errors:
             return render(
@@ -375,7 +378,11 @@ def page_edit(request, slug):
             )
         page.updated_by = request.user
         page.is_published_to_help_center = request.POST.get("is_published") == "on"
-        page.save()
+        with transaction.atomic():
+            page.save()
+            if page.space_id != was_space:
+                # The branch moves with its page; leaving it behind orphans it.
+                move_branch(page, was_space)
         summary = (request.POST.get("summary") or "").strip()
         if page.parent_id != was_parent and not summary:
             summary = "Moved"
