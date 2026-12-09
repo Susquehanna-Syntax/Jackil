@@ -26,12 +26,28 @@ PERSON_COLUMNS = ["Person", "Points done", "Cost", "Cost per point", "Issues lef
 
 
 def burndown(sprint, today=None):
-    """Points still open in this sprint, day by day, plus the ideal line."""
+    """Points still open in this sprint, day by day, plus the ideal line.
+
+    A closed sprint is replayed only up to the instant it closed, and its chart
+    ends on that day. complete_sprint writes a sprint_removed event for every
+    open issue just after stamping closed_at; counting those would show the
+    closing day owing nothing while velocity reports the same points as left.
+    """
     today = timezone.localdate() if today is None else today
-    labels = _day_range(sprint.start_date, sprint.end_date, today)
+    end = sprint.end_date
+    close = None
+    if sprint.closed_at is not None:
+        # Just before the close, so the removals it writes are not replayed.
+        close = sprint.closed_at - timedelta(microseconds=1)
+        close_day = timezone.localtime(sprint.closed_at).date()
+        end = close_day if end is None else min(end, close_day)
+    labels = _day_range(sprint.start_date, end, today)
 
     replay = _SprintReplay(sprint)
-    remaining = [replay.remaining(_end_of_day(day)) for day in labels]
+    instants = [_end_of_day(day) for day in labels]
+    if close is not None:
+        instants = [min(instant, close) for instant in instants]
+    remaining = [replay.remaining(instant) for instant in instants]
     return _series(
         "line",
         [_iso(day) for day in labels],
