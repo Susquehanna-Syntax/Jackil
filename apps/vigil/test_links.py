@@ -265,9 +265,36 @@ class ItemHostTests(TestCase):
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Vigil host cleared."), messages)
 
-    def test_link_host_with_vigil_down_still_links_and_says_the_id(self):
+    def test_a_get_does_not_clear_the_linked_host(self):
         self.client.force_login(self.agent)
-        item = self.make_item()
+        item = self.make_item(vigil_host_id="42")
+        with patch.object(vigil_hosts, "get_client", return_value=None):
+            response = self.client.get(f"/items/{item.pk}/vigil-host/")
+
+        self.assertEqual(response.status_code, 405)
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+
+    def test_linking_a_host_vigil_does_not_have_is_refused(self):
+        self.client.force_login(self.agent)
+        # The link can be typed in by hand on the edit form too, so Vigil not
+        # having a host is an answer this view must give.
+        item = self.make_item(vigil_host_id="42")
+        fake = FakeClient(host=None)
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "99"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+        self.assertEqual(fake.detail_calls, [("host", "99")])
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "No Vigil host with that id."), messages)
+
+    def test_a_host_id_that_is_already_linked_survives_vigil_being_down(self):
+        self.client.force_login(self.agent)
+        item = self.make_item(vigil_host_id="42")
         fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
         with patch("apps.items.views.get_client", return_value=fake):
             response = self.client.post(
@@ -278,3 +305,17 @@ class ItemHostTests(TestCase):
         self.assertEqual(item.vigil_host_id, "42")
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Linked to Vigil host 42."), messages)
+
+    def test_linking_a_new_host_needs_vigil_to_answer(self):
+        self.client.force_login(self.agent)
+        item = self.make_item()
+        fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "42"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "")
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "Can't reach Vigil at vigil.example.gov."), messages)
