@@ -200,6 +200,10 @@ CIVIL_URL = os.environ.get("CIVIL_URL", "")
 CIVIL_APP_SLUG = os.environ.get("CIVIL_APP_SLUG", "jackil")
 # Turn on once Civil is 2027.1.0 or later (its tokens then carry state).
 CIVIL_REQUIRE_TOKEN_STATE = config("CIVIL_REQUIRE_TOKEN_STATE", default=False, cast=bool)
+# Refuse Civil sign-in unless Civil's post-quantum key is stored (run
+# civil_refresh_key after upgrading Civil). Once the key is stored it is
+# enforced regardless of this setting.
+CIVIL_REQUIRE_PQ = config("CIVIL_REQUIRE_PQ", default=False, cast=bool)
 
 # Two-factor sign-in (apps.mfa, copied from Civil). Staff only; see
 # apps/accounts/mfa_policy.py. Keys need the address people open Jackil at.

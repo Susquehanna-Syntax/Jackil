@@ -903,6 +903,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="prose">
         <h3>Civil (SQSY single sign-on)</h3>
         <p>Civil is the shared identity server for the SQSY products: one account and one two-factor setup across Vigil, Jackil and the rest. Point Jackil at it with <code>CIVIL_URL</code> or on the Civil settings page (<code>/accounts/civil/config/</code>); the sign-in page then offers <em>Sign in with Civil</em>, which returns to <code>/accounts/civil/callback</code>. Jackil verifies Civil's tokens against its public key; after rotating that key on Civil, run <code>python manage.py civil_refresh_key</code>.</p>
+        <p>Civil 2027.1 also signs every sign-in token with a post-quantum key (ML-DSA-65). After upgrading Civil, run <code>civil_refresh_key</code> once: from then on Jackil requires that second signature on every Civil sign-in. Set <code>CIVIL_REQUIRE_PQ=1</code> to refuse Civil sign-in until the key has been fetched.</p>
       </div>
     </div>
 

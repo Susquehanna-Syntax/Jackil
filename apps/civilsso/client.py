@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -27,6 +29,9 @@ MAX_TOKEN_LIFETIME_SECONDS = 300
 #: Clock skew tolerated between Civil and Jackil.
 LEEWAY_SECONDS = 30
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+#: Civil signs a token's header and payload with ML-DSA-65 under this context.
+PQ_CONTEXT = b"civil-sso-v1"
+_PQ_KEY_BYTES = 1952
 
 
 def _db_config():
@@ -82,18 +87,69 @@ def get_public_key(*, force_fetch: bool = False) -> str:
         return CachedCivilKey.current()
     try:
         with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT_SECONDS) as resp:
-            pem = json.loads(resp.read().decode()).get("public_key_pem", "")
+            body = json.loads(resp.read().decode())
+        pem = body.get("public_key_pem", "")
+        pq = _valid_pq_key(body) if pem else ""
     except Exception:  # noqa: BLE001 — any failure = can't verify, not an error page
         logger.exception("could not fetch Civil public key from %s", url)
         return CachedCivilKey.current()
     if pem:
-        CachedCivilKey.store(pem, url)
+        if not pq and CachedCivilKey.current_pq():
+            logger.warning("Civil no longer publishes a post-quantum key; dropping the stored one")
+        CachedCivilKey.store(pem, url, pq)
     return pem
 
 
-def verify_sso_token(token: str, expected_state: str = "") -> dict | None:
+def _valid_pq_key(body: dict) -> str:
+    """The published ML-DSA-65 key, or "" when Civil publishes none. A key
+    that is present but malformed fails the whole fetch rather than being
+    silently dropped."""
+    raw = body.get("pq_public_key") or ""
+    if not raw:
+        return ""
+    if body.get("pq_algorithm") != "ML-DSA-65":
+        raise ValueError(f"unsupported pq_algorithm {body.get('pq_algorithm')!r}")
+    if len(base64.b64decode(raw, validate=True)) != _PQ_KEY_BYTES:
+        raise ValueError("pq_public_key is not a 1952-byte ML-DSA-65 key")
+    return raw
+
+
+_pq_unavailable_logged = False
+
+
+def _pq_verifies(token: str, pq_sig: str, pq_key_b64: str) -> bool:
+    """Whether ``pq_sig`` is Civil's ML-DSA-65 signature over the token's
+    header and payload. Fails closed when this install cannot check it."""
+    global _pq_unavailable_logged
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+    except ImportError:
+        if not _pq_unavailable_logged:
+            logger.error(
+                "a Civil post-quantum key is stored but this cryptography build has no "
+                "ML-DSA; Civil sign-in is refused until cryptography is upgraded"
+            )
+            _pq_unavailable_logged = True
+        return False
+    if not pq_sig:
+        return False
+    try:
+        signature = base64.urlsafe_b64decode(pq_sig + "=" * (-len(pq_sig) % 4))
+        key = MLDSA65PublicKey.from_public_bytes(base64.b64decode(pq_key_b64))
+        key.verify(signature, token.strip().rsplit(".", 1)[0].encode("ascii"), PQ_CONTEXT)
+    except (InvalidSignature, ValueError, binascii.Error, UnicodeEncodeError):
+        return False
+    return True
+
+
+def verify_sso_token(token: str, expected_state: str = "", pq_sig: str = "") -> dict | None:
     """Verify a Civil SSO token locally. None on any failure — the caller
-    redirects to the ordinary login page, never an error page."""
+    redirects to the ordinary login page, never an error page.
+
+    Once Civil's post-quantum key is stored, ``pq_sig`` (the redirect's ``pq``
+    parameter) must also verify; without a stored key it is ignored, unless
+    ``CIVIL_REQUIRE_PQ`` is set."""
     pem = get_public_key()
     if not pem:
         return None
@@ -136,6 +192,15 @@ def verify_sso_token(token: str, expected_state: str = "") -> dict | None:
             return None
     elif getattr(settings, "CIVIL_REQUIRE_TOKEN_STATE", False):
         logger.warning("Civil SSO token rejected: state claim required but absent")
+        return None
+
+    pq_key = CachedCivilKey.current_pq()
+    if pq_key:
+        if not _pq_verifies(token, pq_sig, pq_key):
+            logger.warning("Civil SSO token rejected: post-quantum signature missing or invalid")
+            return None
+    elif getattr(settings, "CIVIL_REQUIRE_PQ", False):
+        logger.warning("Civil SSO token rejected: CIVIL_REQUIRE_PQ is set but no key is stored")
         return None
 
     if not _consume(token, claims):
