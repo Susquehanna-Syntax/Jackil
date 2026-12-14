@@ -3,9 +3,12 @@
 import csv
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.models import Department, User
@@ -21,6 +24,7 @@ from apps.reports.compute import (
     window,
 )
 from apps.reports.models import Report
+from apps.reports.queries import agent_performance, backlog_age, department_breakdown
 from apps.reports.widgets import GROUPS, QUERIES, REPORT_WIDGETS
 from apps.tickets.models import SavedView, Ticket, TicketRating
 from apps.wiki.models import Page, PageVersion, Space
@@ -236,6 +240,121 @@ class RowsFamilyTests(ReportTestCase):
         self.assertEqual(data["series"][0]["values"][0], 2)
         # Zero-load agents follow, alphabetical by display name.
         self.assertEqual(data["labels"][1:], ["colleague", "Zed"])
+
+
+class AgentPerformanceTests(ReportTestCase):
+    def setUp(self):
+        super().setUp()
+        self.start = TODAY - timedelta(days=6)
+
+    def test_agent_performance_counts_resolved_in_window(self):
+        self.closed_ticket(
+            title="fast", assigned_to=self.agent, created_at=self.now - timedelta(hours=4)
+        )
+        self.closed_ticket(
+            title="slow", assigned_to=self.agent, created_at=self.now - timedelta(hours=8)
+        )
+        self.closed_ticket(title="theirs", assigned_to=self.colleague)
+        self.closed_ticket(
+            title="before",
+            assigned_to=self.agent,
+            created_at=self.now - timedelta(days=42),
+            closed_at=self.now - timedelta(days=40),
+        )
+        User.objects.create_user("Zed", "zed@x.com", "pw", role="agent")
+
+        rows = agent_performance(Ticket.objects.all(), self.start, TODAY)
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual(by_name["agent"]["resolved"], 2)
+        self.assertEqual(by_name["agent"]["median_hours"], 6.0)
+        self.assertEqual(by_name["colleague"]["resolved"], 1)
+        self.assertEqual(by_name["Zed"]["resolved"], 0)
+        # Most resolved first, then by name, like agent load.
+        self.assertEqual([row["name"] for row in rows], ["agent", "colleague", "Zed"])
+
+    def test_avg_csat_none_without_ratings(self):
+        rows = agent_performance(Ticket.objects.all(), self.start, TODAY)
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertIsNone(row["avg_csat"])
+
+        for score in (4, 5):
+            rated = self.ticket(title=f"rated {score}", assigned_to=self.agent)
+            TicketRating.objects.create(ticket=rated, score=score)
+            TicketRating.objects.filter(ticket=rated).update(created_at=self.now)
+
+        by_name = {
+            row["name"]: row for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+        }
+        self.assertEqual(by_name["agent"]["avg_csat"], 4.5)
+        self.assertIsNone(by_name["colleague"]["avg_csat"])
+
+    def test_sla_met_percent_uses_service(self):
+        self.closed_ticket(
+            title="met", assigned_to=self.agent, resolution_due=self.now + timedelta(hours=1)
+        )
+        self.closed_ticket(
+            title="breached", assigned_to=self.agent, resolution_due=self.now - timedelta(hours=1)
+        )
+        self.closed_ticket(title="no due", assigned_to=self.agent)
+
+        by_name = {
+            row["name"]: row for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+        }
+        self.assertEqual(by_name["agent"]["resolved"], 3)
+        self.assertEqual(by_name["agent"]["sla_met_percent"], 50.0)
+        self.assertEqual(by_name["colleague"]["sla_met_percent"], 0)
+
+        # The percent comes from the SLA service, not a raw due-date compare.
+        with patch("apps.reports.queries.resolution_status", return_value="met"):
+            by_name = {
+                row["name"]: row
+                for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+            }
+        self.assertEqual(by_name["agent"]["sla_met_percent"], 100.0)
+
+    def test_backlog_age_buckets(self):
+        self.dated_ticket(self.now - timedelta(hours=2), title="fresh", status="open")
+        self.dated_ticket(self.now - timedelta(days=2), title="waiting", status="in_progress")
+        self.dated_ticket(self.now - timedelta(days=5), title="stale", status="pending")
+        self.dated_ticket(self.now - timedelta(days=10), title="ancient", status="open")
+        self.dated_ticket(self.now - timedelta(days=30), title="done", status="closed")
+
+        rows = backlog_age(Ticket.objects.all(), self.now)
+        self.assertEqual([row["bucket"] for row in rows], ["0-1d", "1-3d", "3-7d", "7d+"])
+        self.assertEqual([row["count"] for row in rows], [1, 1, 1, 1])
+
+    def test_department_breakdown_counts(self):
+        sales = Department.objects.create(name="Sales")
+        support = Department.objects.create(name="Support")
+        self.dated_ticket(self.now, title="new-sales", department=sales)
+        self.dated_ticket(self.now, title="open-support", department=support)
+        self.dated_ticket(self.now, title="no-dept")
+        self.closed_ticket(title="resolved-support", department=support)
+        self.dated_ticket(self.now - timedelta(days=40), title="before", department=sales)
+
+        self.closed_ticket(
+            title="long-gone",
+            department=support,
+            created_at=self.now - timedelta(days=90),
+            closed_at=self.now - timedelta(days=80),
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            rows = department_breakdown(Ticket.objects.all(), self.start, TODAY)
+        # One query, and long-closed history never leaves the database.
+        self.assertEqual(len(queries), 1)
+        self.assertIn("WHERE", queries[0]["sql"])
+        self.assertEqual([row["department"] for row in rows], ["Sales", "Support", "Unassigned"])
+        self.assertEqual(
+            rows[0], {"department": "Sales", "created": 1, "resolved": 0, "open_now": 2}
+        )
+        self.assertEqual(
+            rows[1], {"department": "Support", "created": 2, "resolved": 1, "open_now": 1}
+        )
+        self.assertEqual(
+            rows[2], {"department": "Unassigned", "created": 1, "resolved": 0, "open_now": 1}
+        )
 
 
 class CostProjectTestCase(ReportTestCase):

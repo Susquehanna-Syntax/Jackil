@@ -142,6 +142,61 @@ REPORT_WIDGETS: dict[str, dict] = {
         "size": {"w": 6, "h": 4},
         "group": "people",
     },
+    "agent_performance": {
+        "title": "Agent performance",
+        "description": (
+            "Tickets closed, median resolution hours, SLA met share and "
+            "average CSAT per agent, over the report's range."
+        ),
+        "chart": "table",
+        "family": "groups",
+        "charts": ["table", "bar"],
+        "x_label": "Agent",
+        "y_label": "Resolved",
+        "how": (
+            "Every agent and admin is listed with the tickets they closed "
+            "in the window, the median hours those took, the share of them "
+            "the SLA judged met, and the average score of the ratings their "
+            "tickets received in the window. Agents with no ratings show 0 "
+            "here."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "people",
+    },
+    "backlog_age": {
+        "title": "Backlog age",
+        "description": "Open tickets grouped by how long they have been waiting.",
+        "chart": "bar",
+        "family": "rows",
+        "charts": ["bar", "table"],
+        "x_label": "Age",
+        "y_label": "Open tickets",
+        "how": (
+            "Every ticket that is not resolved or closed is counted once, "
+            "under the age of its creation: up to a day, up to three days, "
+            "up to a week, and a week or older."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "tickets",
+    },
+    "department_breakdown": {
+        "title": "Department breakdown",
+        "description": (
+            "Tickets created and resolved in the window, and open now, per department."
+        ),
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Department",
+        "y_label": "Tickets",
+        "how": (
+            "Each department is counted three ways: tickets created in the "
+            "window, tickets closed in it, and tickets still open. Tickets "
+            "without a department sit under Unassigned."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "tickets",
+    },
     "velocity": {
         "title": "Velocity",
         "description": "Points committed against points completed, sprint by sprint.",
@@ -275,6 +330,9 @@ QUERIES = {
     "resolution_time": queries.resolution_time,
     "csat": queries.csat,
     "agent_load": queries.agent_load,
+    "agent_performance": queries.agent_performance_card,
+    "backlog_age": queries.backlog_age_card,
+    "department_breakdown": queries.department_breakdown_card,
     "velocity": queries.velocity,
     "burndown": queries.burndown,
     "cost_by_project": queries.cost_by_project,
