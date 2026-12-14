@@ -19,3 +19,6 @@ xmlsec==1.3.18
 lxml==6.1.3
 qrcode>=8.0,<9
 webauthn>=3.0,<4
+# S3 copy for manage.py backup; imported lazily, only when BACKUP_S3_BUCKET
+# is set. Pinned to a release at least two weeks old (see the phase Update Log).
+boto3==1.44.13

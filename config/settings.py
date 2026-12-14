@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "apps.portals",
     "apps.licensing",
     "apps.mfa",
+    "apps.backups",
 ]
 
 MIDDLEWARE = [
@@ -206,3 +207,15 @@ MFA_RP_NAME = "Jackil"
 MFA_PUBLIC_URL = config("MFA_PUBLIC_URL", default="")
 MFA_REQUIRED = "apps.accounts.mfa_policy.required"
 MFA_LOGIN_TEMPLATE = "accounts/login.html"
+
+# ─── Backups (apps.backups, manage.py backup) ─────────────────────────────
+# Timestamped archives live in BACKUP_DIR — deliberately not MEDIA_ROOT or
+# STATIC_ROOT, so collectstatic and uploads never mix with restore points.
+BACKUP_DIR = Path(config("BACKUP_DIR", default=str(BASE_DIR / "backups")))
+BACKUP_RETENTION_DAYS = 14
+# Empty bucket = no off-site copy. Credentials: standard AWS environment
+# (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION or a profile).
+BACKUP_S3_BUCKET = config("BACKUP_S3_BUCKET", default="")
+BACKUP_S3_PREFIX = config("BACKUP_S3_PREFIX", default="")
+# Release version, stamped into every backup manifest.
+APP_VERSION = config("APP_VERSION", default="2027.1.0")
