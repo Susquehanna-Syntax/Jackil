@@ -3,11 +3,39 @@ from django.db import models
 from django.utils import timezone
 
 
+def _ticket_priority_choices():
+    # Lazy import: choices resolve at check/migration form time, keeping
+    # tickets off the inbox module-load import graph.
+    from apps.tickets.models import Ticket
+
+    return Ticket.PRIORITY_CHOICES
+
+
 class Inbox(models.Model):
     name = models.CharField(max_length=120)
     email_address = models.EmailField(unique=True)
     is_default = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
+
+    # Routing defaults applied to tickets created from incoming email (#46.1).
+    default_department = models.ForeignKey(
+        "accounts.Department",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    default_priority = models.CharField(
+        max_length=20, choices=_ticket_priority_choices, default="medium"
+    )
+    default_assignee = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        limit_choices_to={"role__in": ["admin", "agent"]},
+    )
 
     # Outbound (SMTP)
     smtp_host = models.CharField(max_length=255, blank=True, default="")

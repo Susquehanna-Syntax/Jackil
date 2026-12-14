@@ -154,6 +154,21 @@ def ingest_email(raw_bytes, inbox=None):
     requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
     if ticket is None:
         subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
+        # Per-inbox routing defaults (#46.1); threaded replies keep existing routing.
+        routing = {}
+        if inbox is not None:
+            assignee = inbox.default_assignee
+            # Checked now, not when the inbox was saved: someone since demoted
+            # or deactivated must not keep receiving the mailbox's tickets.
+            if assignee is not None and not (
+                assignee.is_active and assignee.role in ("admin", "agent")
+            ):
+                assignee = None
+            routing = {
+                "department": inbox.default_department,
+                "priority": inbox.default_priority,
+                "assigned_to": assignee,
+            }
         ticket = Ticket.objects.create(
             title=subject[:255],
             description=parsed["body"],
@@ -161,6 +176,7 @@ def ingest_email(raw_bytes, inbox=None):
             source="email",
             requester_email=parsed["from_addr"],
             status="open",
+            **routing,
         )
         created_ticket = True
 

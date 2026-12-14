@@ -26,6 +26,16 @@
   </div>
 
   <div class="form-card">
+    <div class="form-card-title">Routing defaults</div>
+    <p class="form-card-hint">Applied to tickets created from incoming email on this inbox. Replies on existing threads keep their current routing.</p>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.default_department %}
+      {% include "console/_field.html" with field=form.default_priority %}
+      {% include "console/_field.html" with field=form.default_assignee %}
+    </div>
+  </div>
+
+  <div class="form-card">
     <div class="form-card-title">
       <svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
       Outbound — SMTP

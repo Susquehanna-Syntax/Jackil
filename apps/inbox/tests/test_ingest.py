@@ -4,13 +4,14 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from apps.accounts.models import User
+from apps.accounts.models import Department, User
 from apps.inbox.ingest import (
     find_ticket,
     get_or_create_requester,
     ingest_email,
     parse_email,
 )
+from apps.inbox.models import Inbox
 from apps.tickets.models import Ticket, TicketMessage
 
 
@@ -329,6 +330,74 @@ class TestIngestEmail(TestCase):
     def test_subject_token_stripped_from_title(self):
         result = ingest_email(_raw(sender="a@ex.com", subject="[#99] Re: Problem", body="desc"))
         self.assertEqual(result["ticket"].title, "Re: Problem")
+
+
+class TestInboxRoutingDefaults(TestCase):
+    """Per-inbox routing defaults (phase 46.1): new email tickets inherit
+    department, priority and assignee from the inbox that received them."""
+
+    def setUp(self):
+        self.dept = Department.objects.create(name="Hardware")
+        self.agent = User.objects.create_user("agent1", "agent1@ex.com", "x", role="agent")
+        self.inbox = Inbox.objects.create(
+            name="Support",
+            email_address="support@jackil.local",
+            default_department=self.dept,
+            default_priority="high",
+            default_assignee=self.agent,
+        )
+
+    def test_new_ticket_gets_inbox_routing(self):
+        result = ingest_email(
+            _raw(sender="newperson@example.com", subject="Broken printer", mid="<rt1@ex>"),
+            inbox=self.inbox,
+        )
+        self.assertEqual(result["status"], "created")
+        ticket = result["ticket"]
+        self.assertEqual(ticket.department_id, self.dept.pk)
+        self.assertEqual(ticket.priority, "high")
+        self.assertEqual(ticket.assigned_to_id, self.agent.pk)
+
+    def test_threaded_reply_does_not_change_routing(self):
+        billing = Department.objects.create(name="Billing")
+        ticket = Ticket.objects.create(
+            title="Existing",
+            description="desc",
+            created_by=User.objects.create_user("u", "u@ex.com", "x"),
+            requester_email="u@ex.com",
+            department=billing,
+            priority="low",
+        )
+        to = f"support+t-{ticket.reply_token}@jackil.local"
+        result = ingest_email(_raw(sender="u@ex.com", to=to, mid="<rt2@ex>"), inbox=self.inbox)
+        self.assertEqual(result["status"], "appended")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.department_id, billing.pk)
+        self.assertEqual(ticket.priority, "low")
+        self.assertIsNone(ticket.assigned_to_id)
+
+    def test_a_demoted_or_deactivated_assignee_is_not_used(self):
+        self.agent.role = "customer"
+        self.agent.save(update_fields=["role"])
+        result = ingest_email(_raw(sender="d1@ex.com", mid="<rt4@ex>"), inbox=self.inbox)
+        self.assertIsNone(result["ticket"].assigned_to_id)
+        self.assertEqual(result["ticket"].department_id, self.dept.pk)
+
+        self.agent.role = "agent"
+        self.agent.is_active = False
+        self.agent.save(update_fields=["role", "is_active"])
+        self.inbox.refresh_from_db()
+        result = ingest_email(_raw(sender="d2@ex.com", mid="<rt5@ex>"), inbox=self.inbox)
+        self.assertIsNone(result["ticket"].assigned_to_id)
+
+    def test_inbox_without_defaults_leaves_ticket_unchanged(self):
+        plain = Inbox.objects.create(name="Plain", email_address="plain@jackil.local")
+        result = ingest_email(_raw(sender="p@ex.com", mid="<rt3@ex>"), inbox=plain)
+        self.assertEqual(result["status"], "created")
+        ticket = result["ticket"]
+        self.assertIsNone(ticket.department_id)
+        self.assertEqual(ticket.priority, "medium")
+        self.assertIsNone(ticket.assigned_to_id)
 
 
 class TestPollInboxCommand(TestCase):

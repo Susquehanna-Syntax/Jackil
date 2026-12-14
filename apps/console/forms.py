@@ -15,6 +15,9 @@ class InboxForm(forms.ModelForm):
             "is_default",
             "active",
             "signature",
+            "default_department",
+            "default_priority",
+            "default_assignee",
             "smtp_host",
             "smtp_port",
             "smtp_username",
@@ -51,6 +54,9 @@ class InboxForm(forms.ModelForm):
             for field in SECRET_FIELDS:
                 self.fields[field].required = False
                 self.fields[field].widget.attrs["placeholder"] = "•••••• (unchanged)"
+        # Optional routing defaults: an omitted priority falls back to the
+        # model default rather than rejecting the whole form.
+        self.fields["default_priority"].required = False
 
     def clean(self):
         cleaned = super().clean()
@@ -58,6 +64,8 @@ class InboxForm(forms.ModelForm):
             for field in SECRET_FIELDS:
                 if not cleaned.get(field):
                     cleaned[field] = getattr(self.instance, field)
+        if not cleaned.get("default_priority"):
+            cleaned["default_priority"] = self.instance.default_priority or "medium"
         return cleaned
 
 
