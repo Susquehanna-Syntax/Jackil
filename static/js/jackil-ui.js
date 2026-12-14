@@ -237,3 +237,21 @@ document.addEventListener('click', (ev) => {
   if (folded) set.add(group); else set.delete(group);
   try { localStorage.setItem(SB_FOLDED_KEY, JSON.stringify([...set])); } catch (e) {}
 });
+
+
+/* ── Confirm guards (2027.1, issue #28) ───────────────────────────────────
+   [data-confirm] asks before the element acts: a form on submit, a button
+   or link on click. The inline onsubmit/onclick handlers moved here, so a
+   CSP without 'unsafe-inline' (28.2) does not have to make an exception. */
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest && ev.target.closest('[data-confirm]');
+  // Forms are covered by the submit event; prompting on their button's click
+  // too would ask twice.
+  if (!el || el.tagName === 'FORM') return;
+  if (!window.confirm(el.dataset.confirm)) ev.preventDefault();
+});
+
+document.addEventListener('submit', (ev) => {
+  const form = ev.target.closest && ev.target.closest('[data-confirm]');
+  if (form && !window.confirm(form.dataset.confirm)) ev.preventDefault();
+});

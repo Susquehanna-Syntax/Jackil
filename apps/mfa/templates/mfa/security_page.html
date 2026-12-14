@@ -51,8 +51,11 @@
       <div id="key-error" class="errorlist" hidden></div>
 
       {% comment %} The ceremony that asks for the factor you already have. The key button
-         below stands in for the code field — one is enough either way. {% endcomment %}
-      <div class="card" id="mfa-confirm-card" hidden style="margin-bottom:1rem">
+         below stands in for the code field — one is enough either way. It runs against
+         the signed-in account, so the URLs the script reads off this card are the sign-in
+         step's endpoints with ?confirm=1 — same options and verify calls. {% endcomment %}
+      <div class="card" id="mfa-confirm-card" hidden style="margin-bottom:1rem"
+           data-key-urls='{"options": "{% url 'mfa:verify-key-options' %}?confirm=1", "verify": "{% url 'mfa:verify-key' %}?confirm=1", "remove": [{% for k in security_keys %}"{% url 'mfa:key-delete' k.pk %}"{% if not forloop.last %},{% endif %}{% endfor %}]}'>
         <h3 id="mfa-confirm-title">Confirm with your current factor</h3>
         <p class="muted" id="mfa-confirm-reason"></p>
         <div class="field">
@@ -120,16 +123,6 @@
     </div>
   </div>
 </div>
-
-{% comment %} The assertion ceremony runs against the signed-in account, so these are the
-   sign-in step's endpoints with ?confirm=1 — same options and verify calls. {% endcomment %}
-{% if keys_available %}
-<script type="application/json" id="mfa-key-urls">
-  {"options": "{% url 'mfa:verify-key-options' %}?confirm=1",
-   "verify": "{% url 'mfa:verify-key' %}?confirm=1",
-   "remove": [{% for k in security_keys %}"{% url 'mfa:key-delete' k.pk %}"{% if not forloop.last %},{% endif %}{% endfor %}]}
-</script>
-{% endif %}
 {% endblock %}
 {% block script %}
 <script src="{% static 'mfa/mfa-keys.js' %}" defer></script>

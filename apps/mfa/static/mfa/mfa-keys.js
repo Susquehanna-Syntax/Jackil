@@ -101,10 +101,9 @@
 
   /* ── The Security page ────────────────────────────────────────────── */
 
-  const urlsEl = document.getElementById('mfa-key-urls');
   const card = document.getElementById('mfa-confirm-card');
-  if (!urlsEl || !card) return;
-  const urls = JSON.parse(urlsEl.textContent);
+  if (!card || !card.dataset.keyUrls) return;
+  const urls = JSON.parse(card.dataset.keyUrls);
   const codeInput = document.getElementById('id_confirm_code');
   const keyConfirm = document.getElementById('mfa-key-confirm');
   let pending = null;

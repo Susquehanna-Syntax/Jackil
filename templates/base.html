@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script>
     // Apply the saved theme and sidebar state before first paint.
+    // Inline on purpose: the one script a deferred src file cannot replace,
+    // because it has to run before paint (issue #28 guard allows only this).
     // Must match THEMES / setTheme / toggleSidebar in static/js/jackil-ui.js.
     (function () {
       try {

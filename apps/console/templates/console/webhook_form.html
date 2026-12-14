@@ -17,7 +17,7 @@
   </div>
   <div class="inbox-form-actions">
     {% if webhook %}
-    <form method="post" action="{% url 'console:webhook_delete' webhook.pk %}" onsubmit="return confirm('Delete this webhook?');" style="display:inline;">
+    <form method="post" action="{% url 'console:webhook_delete' webhook.pk %}" data-confirm="Delete this webhook?" style="display:inline;">
       {% csrf_token %}<button type="submit" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</button>
     </form>
     {% endif %}
