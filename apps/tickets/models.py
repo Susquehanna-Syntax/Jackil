@@ -60,6 +60,10 @@ class Ticket(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    # When the ticket entered its current status; time-based automation
+    # measures hours_in_status from this, not from updated_at (any edit
+    # touches updated_at).
+    status_changed_at = models.DateTimeField(null=True, blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
     first_response_due = models.DateTimeField(null=True, blank=True)
     resolution_due = models.DateTimeField(null=True, blank=True)
@@ -93,6 +97,30 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"{self.title} (#{self.pk})"
+
+    def save(self, *args, **kwargs):
+        # Every way a status changes (the status service, automation, a reply
+        # reopening the ticket, the API) passes through here, so hours in
+        # status is measured from the real change, and a new ticket starts
+        # its clock at creation unless a value was given explicitly.
+        update_fields = kwargs.get("update_fields")
+        writes_status = update_fields is None or "status" in update_fields
+        if self._state.adding:
+            if self.status_changed_at is None:
+                self.status_changed_at = timezone.now()
+        elif writes_status and self.status != getattr(self, "_loaded_status", self.status):
+            self.status_changed_at = timezone.now()
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "status_changed_at"}
+        super().save(*args, **kwargs)
+        if writes_status:
+            self._loaded_status = self.status
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_status = instance.__dict__.get("status")
+        return instance
 
     @property
     def tag_list(self):

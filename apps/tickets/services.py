@@ -138,6 +138,7 @@ def change_status_and_priority(ticket, actor, *, status=None, priority=None) -> 
         elif was_closed and not is_closed:
             ticket.closed_at = None
         ticket.status = status
+        ticket.status_changed_at = timezone.now()
         status_changed = True
 
     ticket.save()

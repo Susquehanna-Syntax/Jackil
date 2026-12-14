@@ -79,3 +79,49 @@ class InboxFormTests(TestCase):
         )
         inbox.refresh_from_db()
         self.assertEqual(inbox.smtp_password, "secret")
+
+
+class TimerRuleFormTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("adm2", "adm2@x.com", "pass", role="admin")
+        self.client.force_login(self.admin)
+
+    def test_timer_rule_with_numeric_condition_and_repeat_is_saved(self):
+        from apps.automation.models import AutomationRule
+
+        page = self.client.get(reverse("console:rule_create"))
+        self.assertContains(page, 'value="gte"')
+        self.assertContains(page, 'name="repeat_every_hours"')
+        self.client.post(
+            reverse("console:rule_create"),
+            {
+                "name": "Pending reminder",
+                "trigger": "on_timer",
+                "is_active": "on",
+                "order": "0",
+                "cond_field": "hours_in_status",
+                "cond_op": "gte",
+                "cond_value": "48",
+                "act_type": "add_note",
+                "act_value": "still waiting",
+                "repeat": "on",
+                "repeat_every_hours": "24",
+            },
+        )
+        rule = AutomationRule.objects.get(name="Pending reminder")
+        self.assertEqual(
+            rule.conditions, [{"field": "hours_in_status", "op": "gte", "value": "48"}]
+        )
+        self.assertTrue(rule.repeat)
+        self.assertEqual(rule.repeat_every_hours, 24)
+
+    def test_repeat_without_hours_is_saved_as_one_shot(self):
+        from apps.automation.models import AutomationRule
+
+        self.client.post(
+            reverse("console:rule_create"),
+            {"name": "Once", "trigger": "on_timer", "repeat": "on", "repeat_every_hours": ""},
+        )
+        rule = AutomationRule.objects.get(name="Once")
+        self.assertFalse(rule.repeat)
+        self.assertIsNone(rule.repeat_every_hours)

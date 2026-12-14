@@ -68,6 +68,9 @@ class Command(BaseCommand):
             if now >= next_sla:
                 self._run_job("check_sla")
                 next_sla = time.monotonic() + sla_interval
+            # Timer rules are cheap when none are configured and their
+            # windows need second-level accuracy, so sweep every pass.
+            self._run_job("run_automation_timers")
             if options["once"]:
                 break
             self._sleep_until(min(next_inbox, next_sla))

@@ -12,11 +12,13 @@ from apps.tickets.models import Ticket
 
 
 class RunSchedulerTests(TestCase):
-    def test_once_runs_both_jobs(self):
+    def test_once_runs_all_jobs(self):
         with patch("apps.sla.management.commands.run_scheduler.call_command") as mocked:
             call_command("run_scheduler", "--once")
         jobs = [c.args[0] for c in mocked.call_args_list]
-        self.assertEqual(jobs, ["poll_inbox", "check_sla"], f"jobs run: {jobs}")
+        self.assertEqual(
+            jobs, ["poll_inbox", "check_sla", "run_automation_timers"], f"jobs run: {jobs}"
+        )
 
     def test_a_failing_job_does_not_stop_the_other(self):
         def side_effect(name, *args, **kwargs):
@@ -28,7 +30,9 @@ class RunSchedulerTests(TestCase):
         ) as mocked:
             call_command("run_scheduler", "--once")
         jobs = [c.args[0] for c in mocked.call_args_list]
-        self.assertEqual(jobs, ["poll_inbox", "check_sla"], f"jobs run: {jobs}")
+        self.assertEqual(
+            jobs, ["poll_inbox", "check_sla", "run_automation_timers"], f"jobs run: {jobs}"
+        )
 
 
 class SlaCheckStatusTests(TestCase):

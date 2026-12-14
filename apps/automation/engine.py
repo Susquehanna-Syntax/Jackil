@@ -4,18 +4,41 @@ Kept dependency-light and defensive: malformed rules never raise into the ticket
 lifecycle, they just don't match / don't apply.
 """
 
+from datetime import timedelta
+
+from django.db.models import F
 from django.utils import timezone
 
 # Fields a condition may read off a ticket.
-CONDITION_FIELDS = ["priority", "status", "source", "title", "description", "tags", "department"]
+CONDITION_FIELDS = [
+    "priority",
+    "status",
+    "source",
+    "title",
+    "description",
+    "tags",
+    "department",
+    "hours_in_status",
+    "assigned",
+]
 
 # Action types a rule may apply.
 ACTION_TYPES = ["set_priority", "set_status", "add_tag", "assign", "add_note"]
+
+# Statuses the timer sweep visits; resolved only when a rule's conditions ask
+# for it explicitly (auto-close after resolved, and pending too per #51).
+SWEEP_STATUSES = ["open", "in_progress", "pending"]
 
 
 def _get_field(ticket, field):
     if field == "department":
         return ticket.department.name if ticket.department_id else ""
+    if field == "hours_in_status":
+        if not ticket.status_changed_at:
+            return None
+        return (timezone.now() - ticket.status_changed_at).total_seconds() / 3600.0
+    if field == "assigned":
+        return "true" if ticket.assigned_to_id else "false"
     return getattr(ticket, field, "")
 
 
@@ -26,7 +49,14 @@ def _check_condition(ticket, cond):
         value = cond.get("value", "")
     except (TypeError, KeyError):
         return False
-    actual = str(_get_field(ticket, field) or "")
+    actual = _get_field(ticket, field)
+    if op in ("gte", "lt"):
+        try:
+            left, right = float(actual), float(value)
+        except (TypeError, ValueError):
+            return False
+        return left >= right if op == "gte" else left < right
+    actual = str(actual or "")
     value = str(value or "")
     if op == "eq":
         return actual.lower() == value.lower()
@@ -115,3 +145,66 @@ def run_rules(ticket, event, actor=None):
         except Exception:
             continue
     return matched
+
+
+def _rule_sweep_statuses(rule):
+    statuses = list(SWEEP_STATUSES)
+    conds = rule.conditions if isinstance(rule.conditions, list) else []
+    for cond in conds:
+        if (
+            isinstance(cond, dict)
+            and cond.get("field") == "status"
+            and cond.get("op", "eq") == "eq"
+            and str(cond.get("value", "")).lower() == "resolved"
+        ):
+            statuses.append("resolved")
+            break
+    return statuses
+
+
+def _ready_to_refire(rule, firing):
+    # A repeat with no interval is not a repeat: refiring on every scheduler
+    # pass would add a note (or more) to the ticket every minute.
+    if not rule.repeat or not rule.repeat_every_hours:
+        return False
+    return firing.fired_at <= timezone.now() - timedelta(hours=rule.repeat_every_hours)
+
+
+def run_automation_timers():
+    """Sweep active ``on_timer`` rules over waiting tickets (issue #51).
+
+    A rule fires once per ticket; a ``repeat`` rule refires once
+    ``repeat_every_hours`` have passed since its last firing. Returns the
+    number of firings. Never raises.
+    """
+    from apps.tickets.models import Ticket
+
+    from .models import AutomationFiring, AutomationRule
+
+    fired = 0
+    try:
+        rules = AutomationRule.objects.filter(is_active=True, trigger="on_timer")
+    except Exception:
+        return 0
+    for rule in rules:
+        for ticket in Ticket.objects.filter(status__in=_rule_sweep_statuses(rule)):
+            try:
+                if not rule_matches(rule, ticket):
+                    continue
+                firing = AutomationFiring.objects.filter(rule=rule, ticket=ticket).first()
+                if firing and not _ready_to_refire(rule, firing):
+                    continue
+                apply_actions(rule, ticket)
+                now = timezone.now()
+                if firing:
+                    firing.fired_at = now
+                    firing.save(update_fields=["fired_at"])
+                else:
+                    AutomationFiring.objects.create(rule=rule, ticket=ticket, fired_at=now)
+                fired += 1
+                AutomationRule.objects.filter(pk=rule.pk).update(
+                    last_run_at=now, run_count=F("run_count") + 1
+                )
+            except Exception:
+                continue
+    return fired

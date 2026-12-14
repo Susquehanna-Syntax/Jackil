@@ -218,6 +218,10 @@ def _rule_form(request, rule):
             rule.order = int(order) if order.isdigit() else 0
             rule.conditions = conditions
             rule.actions = actions
+            every = request.POST.get("repeat_every_hours", "").strip()
+            rule.repeat_every_hours = int(every) if every.isdigit() and int(every) > 0 else None
+            # Repeating needs an interval; without one the rule fires once.
+            rule.repeat = request.POST.get("repeat") == "on" and rule.repeat_every_hours is not None
             rule.save()
             messages.success(request, f"Rule “{rule.name}” saved.")
             return redirect("console:automation_home")
