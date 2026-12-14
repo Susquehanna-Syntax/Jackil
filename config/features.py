@@ -19,6 +19,7 @@ FEATURE_APPS = {
     "api": "apps.api",
     "reports": "apps.reports",
     "customfields": "apps.customfields",
+    "timetracking": "apps.timetracking",
 }
 
 # Duplicated from apps.licensing.service.BUSINESS_FEATURES on purpose; keep equal.

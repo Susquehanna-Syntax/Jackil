@@ -1,0 +1,10 @@
+from django.urls import path
+
+from . import views
+
+app_name = "timetracking"
+
+urlpatterns = [
+    path("tickets/<int:ticket_pk>/add/", views.ticket_time_add, name="ticket-time-add"),
+    path("entries/<int:entry_pk>/delete/", views.ticket_time_delete, name="ticket-time-delete"),
+]

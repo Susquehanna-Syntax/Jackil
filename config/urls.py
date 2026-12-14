@@ -31,6 +31,10 @@ if feature_enabled("api"):
     urlpatterns.append(path("api/v1/", include("apps.api.urls", namespace="api")))
 if feature_enabled("reports"):
     urlpatterns.append(path("reports/", include("apps.reports.urls", namespace="reports")))
+if feature_enabled("timetracking"):
+    urlpatterns.append(
+        path("timetracking/", include("apps.timetracking.urls", namespace="timetracking"))
+    )
 
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])

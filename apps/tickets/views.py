@@ -164,6 +164,26 @@ def ticket_detail(request, pk):
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
+    if feature_enabled("timetracking"):
+        from django.db.models import Sum
+
+        from apps.timetracking import permissions as time_permissions
+        from apps.timetracking.forms import TimeEntryForm
+
+        if time_permissions.can_log_time(request.user, ticket):
+            entries = ticket.time_entries.all()
+            ctx.update(
+                {
+                    "can_log_time": True,
+                    "time_total_minutes": entries.aggregate(total=Sum("minutes"))["total"] or 0,
+                    "time_billable_minutes": entries.filter(billable=True).aggregate(
+                        total=Sum("minutes")
+                    )["total"]
+                    or 0,
+                    # Most time is logged the day it is worked.
+                    "time_form": TimeEntryForm(initial={"entry_date": timezone.localdate()}),
+                }
+            )
     return render(request, "tickets/detail.html", ctx)
 
 
