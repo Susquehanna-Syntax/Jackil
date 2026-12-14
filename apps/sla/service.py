@@ -184,7 +184,7 @@ def escalate(ticket, kinds):
 
     order = ["low", "medium", "high", "critical"]
     for kind in kinds:
-        record_system_event(ticket, None, f"SLA {kind} target breached.")
+        record_system_event(ticket, None, f"SLA {kind} target breached")
     if "resolution" in kinds and ticket.priority in order and ticket.priority != "critical":
         new_priority = order[order.index(ticket.priority) + 1]
         record_system_event(

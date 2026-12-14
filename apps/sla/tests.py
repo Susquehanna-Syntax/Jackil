@@ -378,9 +378,9 @@ class EscalationTests(TestCase):
         from apps.tickets.models import TicketMessage
 
         messages = TicketMessage.objects.filter(ticket=ticket, kind="system")
-        breach_msg = messages.filter(body="SLA resolution target breached.").exists()
+        breach_msg = messages.filter(body="SLA resolution target breached").exists()
         self.assertTrue(breach_msg)
         escal_msg = messages.filter(
-            body="Auto-escalated priority high → critical (SLA breach)."
+            body="Auto-escalated priority high → critical (SLA breach)"
         ).exists()
         self.assertTrue(escal_msg)
