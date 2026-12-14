@@ -81,7 +81,14 @@ def post_message(ticket, author, body, kind="reply", files=None, is_public=None)
 
 
 def record_system_event(ticket, actor, text):
-    """Record an internal audit event on the ticket timeline (agents only)."""
+    """Record an internal audit event on the ticket timeline (agents only).
+
+    Issue #31: system events are short phrases, so a trailing period is
+    stripped here as a single choke point for every call site.
+    """
+    # One period only: an ellipsis ("waiting on the vendor...") is meant.
+    if text.endswith(".") and not text.endswith(".."):
+        text = text[:-1]
     return TicketMessage.objects.create(
         ticket=ticket,
         author=actor,

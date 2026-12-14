@@ -294,7 +294,7 @@ def _manage_assignees(request, ticket):
     names = (
         ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
     )
-    record_system_event(ticket, actor, f"Assignees set to {names}.")
+    record_system_event(ticket, actor, f"Assignees set to {names}")
 
     from apps.notifications.service import notify
 
@@ -562,7 +562,7 @@ def ticket_assign(request, pk):
             record_system_event(
                 ticket,
                 request.user,
-                f"Assigned to {target.get_full_name() or target.username}.",
+                f"Assigned to {target.get_full_name() or target.username}",
             )
             from apps.notifications.service import notify
 
