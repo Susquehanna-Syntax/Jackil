@@ -1,4 +1,5 @@
 from django.core.mail import EmailMultiAlternatives
+from django.utils.translation import gettext
 
 from .models import Inbox
 
@@ -23,7 +24,8 @@ def send_ticket_reply(message):
     if inbox is None or not to_addr:
         return False
 
-    subject = f"[#{ticket.id}] {ticket.title}"
+    # The ticket id and title stay placeholders so Spanish can reorder the frame.
+    subject = gettext("[#%(id)s] %(title)s") % {"id": ticket.id, "title": ticket.title}
     # Thread onto the most recent inbound email if present.
     last_in = (
         ticket.messages.filter(kind="incoming_email")

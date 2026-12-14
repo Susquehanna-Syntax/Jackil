@@ -1,17 +1,18 @@
 {% extends "console/settings_base.html" %}
+{% load i18n %}
 
 {% block settings_content %}
 <div class="ps-heading-row">
   <div>
-    <div class="section-heading">Portals</div>
-    <p class="form-card-hint ps-intro">Each portal is a help center of its own, with its own address, guides and request forms. Send people the link; drafts open for staff only.</p>
+    <div class="section-heading">{% translate "Portals" %}</div>
+    <p class="form-card-hint ps-intro">{% translate "Each portal is a help center of its own, with its own address, guides and request forms. Send people the link; drafts open for staff only." %}</p>
   </div>
   {% if can_add %}
-  <a href="{% url 'console:portal_create' %}" class="btn btn-lav">New portal</a>
+  <a href="{% url 'console:portal_create' %}" class="btn btn-lav">{% translate "New portal" %}</a>
   {% else %}
   <span class="ps-locked">
-    <button type="button" class="btn btn-outline" disabled>New portal</button>
-    <div class="form-card-hint">More than one portal is part of SQSY Business.</div>
+    <button type="button" class="btn btn-outline" disabled>{% translate "New portal" %}</button>
+    <div class="form-card-hint">{% translate "More than one portal is part of SQSY Business." %}</div>
   </span>
   {% endif %}
 </div>
@@ -23,52 +24,52 @@
     <div class="form-card-title ps-card-title">{{ portal.name }}</div>
     <div class="ps-pills">
       {% if portal.is_published %}
-      <span class="pill tc-mint">Published</span>
+      <span class="pill tc-mint">{% translate "Published" %}</span>
       {% else %}
-      <span class="pill off">Draft</span>
+      <span class="pill off">{% translate "Draft" %}</span>
       {% endif %}
       {% if portal.is_default %}
-      <span class="pill tc-lav">Default</span>
+      <span class="pill tc-lav">{% translate "Default" %}</span>
       {% endif %}
     </div>
   </div>
   <div class="ps-url">
     <a class="ps-link" href="{{ portal.public_url }}" target="_blank" rel="noopener">{{ portal.public_url }}</a>
-    <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ portal.public_url }}" aria-label="Copy the link to {{ portal.name }}">Copy</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ portal.public_url }}" aria-label="{% blocktranslate trimmed with name=portal.name %}Copy the link to {{ name }}{% endblocktranslate %}">{% translate "Copy" %}</button>
   </div>
   <ul class="ps-facts">
-    <li>{% with n=portal.spaces.all|length %}{% if n %}{{ n }} space{{ n|pluralize }}{% else %}Every space{% endif %}{% endwith %}</li>
-    <li>{{ portal.request_forms|length }} request form{{ portal.request_forms|length|pluralize }}</li>
-    {% if portal.vigil_status_pages %}<li>{{ portal.vigil_status_pages|length }} Vigil status page{{ portal.vigil_status_pages|length|pluralize }}</li>{% endif %}
-    {% if portal.show_search %}<li>Search</li>{% endif %}
-    {% if portal.show_my_tickets %}<li>My tickets</li>{% endif %}
+    <li>{% with n=portal.spaces.all|length %}{% if n %}{% blocktranslate trimmed count n=n %}{{ n }} space{% plural %}{{ n }} spaces{% endblocktranslate %}{% else %}{% translate "Every space" %}{% endif %}{% endwith %}</li>
+    <li>{% with n=portal.request_forms|length %}{% blocktranslate trimmed count n=n %}{{ n }} request form{% plural %}{{ n }} request forms{% endblocktranslate %}{% endwith %}</li>
+    {% if portal.vigil_status_pages %}<li>{% with n=portal.vigil_status_pages|length %}{% blocktranslate trimmed count n=n %}{{ n }} Vigil status page{% plural %}{{ n }} Vigil status pages{% endblocktranslate %}{% endwith %}</li>{% endif %}
+    {% if portal.show_search %}<li>{% translate "Search" %}</li>{% endif %}
+    {% if portal.show_my_tickets %}<li>{% translate "My tickets" %}</li>{% endif %}
   </ul>
   <div class="ps-actions">
-    <a href="{% url 'console:portal_edit' pk=portal.pk %}" class="btn btn-outline btn-sm">Edit</a>
-    <a href="{{ portal.public_url }}" class="btn btn-outline btn-sm" target="_blank" rel="noopener">{% if portal.is_published %}Open{% else %}Preview{% endif %}</a>
+    <a href="{% url 'console:portal_edit' pk=portal.pk %}" class="btn btn-outline btn-sm">{% translate "Edit" %}</a>
+    <a href="{{ portal.public_url }}" class="btn btn-outline btn-sm" target="_blank" rel="noopener">{% if portal.is_published %}{% translate "Open" %}{% else %}{% translate "Preview" %}{% endif %}</a>
     {% if portal.is_published %}
       {% if not portal.is_default %}
       <form method="post" action="{% url 'console:portal_publish' pk=portal.pk %}">
         {% csrf_token %}<input type="hidden" name="published" value="0">
-        <button type="submit" class="btn btn-ghost btn-sm">Unpublish</button>
+        <button type="submit" class="btn btn-ghost btn-sm">{% translate "Unpublish" %}</button>
       </form>
       <form method="post" action="{% url 'console:portal_make_default' pk=portal.pk %}">
         {% csrf_token %}
-        <button type="submit" class="btn btn-ghost btn-sm">Make default</button>
+        <button type="submit" class="btn btn-ghost btn-sm">{% translate "Make default" %}</button>
       </form>
       {% endif %}
     {% else %}
       <form method="post" action="{% url 'console:portal_publish' pk=portal.pk %}">
         {% csrf_token %}<input type="hidden" name="published" value="1">
-        <button type="submit" class="btn btn-mint btn-sm">Publish</button>
+        <button type="submit" class="btn btn-mint btn-sm">{% translate "Publish" %}</button>
       </form>
     {% endif %}
   </div>
 </div>
 {% empty %}
 <div class="form-card">
-  <div class="form-card-title">No portals yet</div>
-  <div class="form-card-hint">Create a portal to give customers a help center of their own.</div>
+  <div class="form-card-title">{% translate "No portals yet" %}</div>
+  <div class="form-card-hint">{% translate "Create a portal to give customers a help center of their own." %}</div>
 </div>
 {% endfor %}
 </div>
