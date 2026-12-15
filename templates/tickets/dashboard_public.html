@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 
 {% block auth_content %}
-{% load static %}
+{% load static i18n %}
 <div class="auth-container">
   <div class="auth-card fade-in">
     <img class="auth-logo" src="{% static 'img/jackil-logo.png' %}" alt="Jackil">
-    <div class="auth-title">Welcome to Jackil</div>
-    <div class="auth-sub">IT Ticket Management for Teams</div>
+    <div class="auth-title">{% translate "Welcome to Jackil" %}</div>
+    <div class="auth-sub">{% translate "IT Ticket Management for Teams" %}</div>
     <p style="text-align: center; font-size: 14px; color: var(--text-2); margin-bottom: 32px; line-height: 1.6;">
-      Track, assign, and resolve IT tickets efficiently.<br>Free and open source.
+      {% blocktranslate %}Track, assign, and resolve IT tickets efficiently.<br>Free and open source.{% endblocktranslate %}
     </p>
-    <a href="{% url 'accounts:login' %}" class="btn btn-lav" style="width: 100%; justify-content: center; display: flex;">Sign In</a>
+    <a href="{% url 'accounts:login' %}" class="btn btn-lav" style="width: 100%; justify-content: center; display: flex;">{% translate "Sign In" %}</a>
     {% if allow_registration %}
-    <div class="auth-link">Don't have an account? <a href="{% url 'accounts:register' %}">Register</a></div>
+    <div class="auth-link">{% blocktranslate %}Don't have an account?{% endblocktranslate %} <a href="{% url 'accounts:register' %}">{% translate "Register" %}</a></div>
     {% endif %}
   </div>
 </div>

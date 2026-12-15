@@ -1,23 +1,24 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Search — Jackil{% endblock %}
+{% block title %}{% translate "Search" %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
-  <div class="hero-title">Search <span>Everything</span></div>
+  <div class="hero-title">{% translate "Search" %} <span>{% translate "Everything" %}</span></div>
 
   <form method="get" class="kb-search" style="margin-bottom: 8px;">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     <input type="text" name="q" value="{{ query }}" placeholder="Search tickets and the wiki…" autofocus>
-    <button type="submit" class="btn btn-lav">Search</button>
+    <button type="submit" class="btn btn-lav">{% translate "Search" %}</button>
   </form>
 </div>
 
 {% if query %}
-<div class="section-heading" style="margin-top: 24px;">{{ result_count }} result{{ result_count|pluralize }} for “{{ query }}”</div>
+<div class="section-heading" style="margin-top: 24px;">{% blocktranslate with query=query count counter=result_count %}{{ counter }} result for “{{ query }}”{% plural %}{{ counter }} results for “{{ query }}”{% endblocktranslate %}</div>
 
 {% if tickets %}
-<div class="section-label" style="margin-top: 20px;">Tickets</div>
+<div class="section-label" style="margin-top: 20px;">{% translate "Tickets" %}</div>
 <div class="ticket-list">
   {% for ticket in tickets %}
   <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="ticket-list-item">
@@ -33,7 +34,7 @@
 {% endif %}
 
 {% if pages %}
-<div class="section-label" style="margin-top: 28px;">{% if request.user.role == 'customer' %}Help Center{% else %}Wiki{% endif %}</div>
+<div class="section-label" style="margin-top: 28px;">{% if request.user.role == 'customer' %}{% translate "Help Center" %}{% else %}{% translate "Wiki" %}{% endif %}</div>
 <div class="kb-article-list">
   {% for page in pages %}
   <a href="{% if request.user.role == 'customer' %}{% url 'help:article' page.slug %}{% else %}{% url 'wiki:page_detail' page.slug %}{% endif %}" class="kb-article-row">
@@ -47,11 +48,11 @@
 {% if result_count == 0 %}
 <div class="empty-state">
   <div class="empty-state-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
-  <h3>No results</h3>
-  <p>Nothing matched “{{ query }}”. Try different keywords.</p>
+  <h3>{% translate "No results" %}</h3>
+  <p>{% blocktranslate with query=query %}Nothing matched “{{ query }}”. Try different keywords.{% endblocktranslate %}</p>
 </div>
 {% endif %}
 {% else %}
-<div style="color: var(--text-3); font-size: 14px; margin-top: 20px;">Type a query above to search across tickets and the knowledge base.</div>
+<div style="color: var(--text-3); font-size: 14px; margin-top: 20px;">{% translate "Type a query above to search across tickets and the knowledge base." %}</div>
 {% endif %}
 {% endblock %}
