@@ -2686,3 +2686,38 @@ a { text-decoration: none; }
 :root[data-sidebar="expanded"] .sb-quick .sidebar-avatar { margin-left: 0; width: 30px; height: 30px; font-size: 12px; flex: none; }
 
 :root[data-sidebar="expanded"] .sb-solo { margin-top: 6px; }
+
+/* ── Modal colour band (SQSY design language) ──────────────────────────────
+   A dialog's header is a solid block in the pastel of whatever opened it: the
+   page's sidebar group by default, a styled portal's own colour, or rose when
+   the main action is destructive. jackil-modal.js sets data-band on the overlay
+   as it opens. A dialog opened over another has none. Buttons keep their own
+   meaning on any band. */
+[data-band] { --band: var(--grp); }
+.pt-styled [data-band="page"] { --band: var(--fill, var(--grp)); }
+[data-band="rose"] { --band: var(--rose); }
+[data-band="lavender"] { --band: var(--lavender); }
+[data-band="mint"] { --band: var(--mint); }
+[data-band="peach"] { --band: var(--peach); }
+[data-band="sky"] { --band: var(--sky); }
+[data-band="lemon"] { --band: var(--lemon); }
+[data-band="coral"] { --band: var(--coral); }
+[data-band="teal"] { --band: var(--teal); }
+[data-band] .modal-header {
+  align-items: flex-start; gap: 16px; flex: none;
+  padding: 24px 20px 24px 24px; margin-bottom: 8px; border-bottom: none;
+  /* One pixel inside the dialog's own corner, for its border. */
+  border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0;
+  background: var(--band); color: var(--on-accent);
+}
+[data-band] .modal-title { min-width: 0; font-size: 28px; line-height: 1.15; letter-spacing: -0.4px; overflow-wrap: anywhere; }
+/* A confirm's title is its whole question. */
+#jm-confirm[data-band] .modal-title { font-size: 22px; line-height: 1.25; letter-spacing: -0.2px; }
+[data-band] .modal-header .modal-close { color: var(--on-accent); flex: none; }
+[data-band] .modal-header .modal-close:hover { background: var(--on-accent); color: var(--band); }
+[data-band] .modal-header .modal-close:focus-visible { outline-color: var(--on-accent); }
+[data-band] .modal { max-height: 88vh; }
+@media (max-width: 640px) {
+  [data-band] .modal-header { padding-top: 18px; padding-bottom: 18px; align-items: center; }
+  [data-band] .modal-title { font-size: 24px; }
+}

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -71,3 +72,23 @@ class ModalWiringTests(TestCase):
         self.assertIn("js/jackil-modal.js", html)
         self.assertIn("JackilModal.open('manage_modal'", html)
         self.assertIn('id="manage_modal"', html)
+
+
+class ModalBandTests(SimpleTestCase):
+    """The colour band on a dialog's header (SQSY design language)."""
+
+    root = Path(settings.BASE_DIR)
+
+    def test_every_pastel_the_script_can_set_has_a_rule(self):
+        script = (self.root / "static/js/jackil-modal.js").read_text()
+        css = (self.root / "static/css/style.css").read_text()
+        tones = re.findall(r"'(\w+)'", re.search(r"_tones: \[([^\]]+)\]", script).group(1))
+        self.assertIn("rose", tones)
+        for tone in tones:
+            self.assertIn(f'[data-band="{tone}"] {{ --band: var(--{tone}); }}', css)
+
+    def test_a_dialog_is_coloured_as_it_opens(self):
+        script = (self.root / "static/js/jackil-modal.js").read_text()
+        opening = script[script.index("  open(id, trigger) {") : script.index("  close() {")]
+        # After the words are written: a confirm's button says if it is destructive.
+        self.assertLess(opening.index("write(el)"), opening.index("this._band(el)"))
