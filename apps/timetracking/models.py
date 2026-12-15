@@ -54,6 +54,16 @@ class TimeEntry(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                # Manual entries have no started_at; only timers are "running".
+                condition=models.Q(started_at__isnull=False, ended_at__isnull=True),
+                name="one_running_timer_per_user",
+            ),
+        ]
+
     def __str__(self):
         return f"{self.minutes}m on #{self.ticket_id}"
 

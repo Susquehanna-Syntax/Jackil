@@ -8,3 +8,8 @@ def can_log_time(user, ticket):
 
 def can_edit_entry(user, entry):
     return entry.user_id == user.id or is_admin(user)
+
+
+def can_run_timer(user, entry):
+    """Only the person who started a timer may stop it, even an admin."""
+    return entry.user_id == user.id and can_manage_ticket(user)

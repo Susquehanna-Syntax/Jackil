@@ -223,6 +223,20 @@
     <div class="form-card" style="margin-top: 14px;">
       <div class="form-card-title">Time</div>
       <div class="form-card-hint">{{ time_total_minutes }} minutes logged, {{ time_billable_minutes }} billable.</div>
+      {% if running_timer %}
+      <div class="form-card-hint">
+        {% if running_timer.ticket_id == ticket.pk %}Running for{% else %}Your timer is running on #{{ running_timer.ticket_id }} for{% endif %} {{ running_timer.started_at|timesince }}.
+      </div>
+      <form method="post" action="{% url 'timetracking:timer-stop' running_timer.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-peach btn-sm">Stop timer</button>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'timetracking:timer-start' ticket.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-mint btn-sm">Start timer</button>
+      </form>
+      {% endif %}
       <form method="post" action="{% url 'timetracking:ticket-time-add' ticket.pk %}">
         {% csrf_token %}
         {{ time_form.as_p }}

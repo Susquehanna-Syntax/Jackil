@@ -7,4 +7,6 @@ app_name = "timetracking"
 urlpatterns = [
     path("tickets/<int:ticket_pk>/add/", views.ticket_time_add, name="ticket-time-add"),
     path("entries/<int:entry_pk>/delete/", views.ticket_time_delete, name="ticket-time-delete"),
+    path("tickets/<int:ticket_pk>/timer/start/", views.timer_start, name="timer-start"),
+    path("entries/<int:entry_pk>/timer/stop/", views.timer_stop, name="timer-stop"),
 ]

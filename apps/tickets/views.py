@@ -169,6 +169,7 @@ def ticket_detail(request, pk):
 
         from apps.timetracking import permissions as time_permissions
         from apps.timetracking.forms import TimeEntryForm
+        from apps.timetracking.models import TimeEntry
 
         if time_permissions.can_log_time(request.user, ticket):
             entries = ticket.time_entries.all()
@@ -182,6 +183,11 @@ def ticket_detail(request, pk):
                     or 0,
                     # Most time is logged the day it is worked.
                     "time_form": TimeEntryForm(initial={"entry_date": timezone.localdate()}),
+                    "running_timer": TimeEntry.objects.filter(
+                        user=request.user, started_at__isnull=False, ended_at__isnull=True
+                    )
+                    .select_related("ticket")
+                    .first(),
                 }
             )
     return render(request, "tickets/detail.html", ctx)
