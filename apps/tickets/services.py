@@ -7,7 +7,7 @@ ingestion, and are unit-testable in isolation.
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Attachment, Ticket, TicketMessage
+from .models import Attachment, Ticket, TicketEvent, TicketMessage
 
 # Statuses in which a ticket counts as finished; entering one stamps closed_at.
 CLOSED_STATUSES = ("resolved", "closed")
@@ -86,7 +86,26 @@ def record_system_event(ticket, actor, text):
     )
 
 
-def change_status_and_priority(ticket, actor, *, status=None, priority=None) -> tuple[bool, bool]:
+def record_event(ticket, actor, kind, field, old, new):
+    """Store one structured change (who, what field, from, to).
+
+    Values are clipped to the column width: a long value must not fail the
+    write on PostgreSQL, which enforces VARCHAR(255) where SQLite does not.
+    Sends no signals.
+    """
+    return TicketEvent.objects.create(
+        ticket=ticket,
+        actor=actor,
+        kind=kind,
+        field=field,
+        old_value=str(old or "")[:255],
+        new_value=str(new or "")[:255],
+    )
+
+
+def change_status_and_priority(
+    ticket, actor, *, status=None, priority=None, automated=False
+) -> tuple[bool, bool]:
     """Apply a status and/or priority change the one way every path must.
 
     Validates against ``Ticket.STATUS_CHOICES`` / ``Ticket.PRIORITY_CHOICES``
@@ -155,6 +174,13 @@ def change_status_and_priority(ticket, actor, *, status=None, priority=None) -> 
     if status_changed:
         from .events import ticket_status_changed
 
-        ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=actor, new_status=status)
+        ticket_status_changed.send(
+            sender=Ticket,
+            ticket=ticket,
+            actor=actor,
+            old_status=old_status,
+            new_status=status,
+            automated=automated,
+        )
 
     return status_changed, priority_changed

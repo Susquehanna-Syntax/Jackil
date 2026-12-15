@@ -188,9 +188,13 @@ def ingest_email(raw_bytes, inbox=None):
         )
     # Reopen a resolved/closed ticket when the customer replies.
     if not created_ticket and ticket.status in ("resolved", "closed"):
+        from apps.tickets.services import record_event
+
+        old_status = ticket.status
         ticket.status = "open"
         ticket.closed_at = None
         ticket.save(update_fields=["status", "closed_at"])
+        record_event(ticket, requester, "status", "status", old_status, "open")
     return {
         "status": "created" if created_ticket else "appended",
         "ticket": ticket,
