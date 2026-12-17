@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.utils import timezone
 
@@ -56,6 +56,34 @@ def _utc(moment):
     return moment.astimezone(timezone.get_current_timezone())
 
 
+def working_minutes_between(start, end, schedule):
+    """Count the working minutes in ``[start, end)`` under ``schedule``.
+
+    The inverse of :func:`add_working_minutes`: with no schedule or a 24/7
+    schedule this is plain elapsed time; with a business-hours schedule only
+    minutes inside workday windows on workdays count."""
+    if schedule is None or schedule.mode == "24_7":
+        return (end - start).total_seconds() / 60.0
+    zone = schedule.zone()
+    workdays = schedule.workday_set()
+    total = 0.0
+    day = start.astimezone(zone).date()
+    guard = 0
+    while guard < 100000:
+        guard += 1
+        day_start = datetime.combine(day, schedule.workday_start, tzinfo=zone)
+        if day_start >= end:
+            break
+        day_end = datetime.combine(day, schedule.workday_end, tzinfo=zone)
+        if day.weekday() in workdays:
+            window_start = max(start, day_start)
+            window_end = min(end, day_end)
+            if window_end > window_start:
+                total += (window_end - window_start).total_seconds() / 60.0
+        day = day + timedelta(days=1)
+    return total
+
+
 # Ticket statuses during which the SLA clock is frozen.
 PAUSED_STATUSES = {"pending"}
 
@@ -68,19 +96,22 @@ def apply_sla(ticket, save=True):
     """Compute and set first_response_due / resolution_due from the ticket's
     priority target. No-op if there is no matching target.
 
-    Any time already banked in ``sla_paused_seconds`` is added back so that a
-    priority change recomputes the targets without discarding earned pause
-    credit. Called on ticket creation and on every priority change."""
+    Any working time already banked in ``sla_paused_seconds`` is added back as
+    working minutes so that a priority change recomputes the targets without
+    discarding earned pause credit. Called on ticket creation and on every
+    priority change."""
     target = applicable_target(ticket)
     if target is None:
         return False
     schedule = BusinessSchedule.active()
     base = ticket.created_at or timezone.now()
-    paused = timedelta(seconds=ticket.sla_paused_seconds or 0)
-    ticket.first_response_due = (
-        add_working_minutes(base, target.response_minutes, schedule) + paused
+    paused_minutes = (ticket.sla_paused_seconds or 0) / 60.0
+    ticket.first_response_due = add_working_minutes(
+        base, target.response_minutes + paused_minutes, schedule
     )
-    ticket.resolution_due = add_working_minutes(base, target.resolution_minutes, schedule) + paused
+    ticket.resolution_due = add_working_minutes(
+        base, target.resolution_minutes + paused_minutes, schedule
+    )
     if save:
         ticket.save(update_fields=["first_response_due", "resolution_due"])
     return True
@@ -108,19 +139,23 @@ def pause_sla(ticket, when=None):
 
 
 def resume_sla(ticket, when=None):
-    """Resume a paused clock: push the still-open due dates forward by however
-    long the ticket was paused, and bank that time in sla_paused_seconds."""
+    """Resume a paused clock: push the still-open due dates forward by the
+    working minutes the pause covered, and bank them in sla_paused_seconds."""
     if ticket.sla_paused_at is None:
         return False
     now = when or timezone.now()
-    delta = now - ticket.sla_paused_at
-    if delta.total_seconds() < 0:
-        delta = timedelta(0)
+    schedule = BusinessSchedule.active()
+    # The pause only consumes the working minutes inside it; wall-clock spans
+    # (a weekend, overnight) must not extend the due dates. The clamp keeps a
+    # resume timestamp at or before the pause instant from moving due dates.
+    paused_minutes = max(0.0, working_minutes_between(ticket.sla_paused_at, now, schedule))
     if ticket.first_response_due is not None and ticket.first_responded_at is None:
-        ticket.first_response_due += delta
+        ticket.first_response_due = add_working_minutes(
+            ticket.first_response_due, paused_minutes, schedule
+        )
     if ticket.resolution_due is not None and ticket.status not in ("resolved", "closed"):
-        ticket.resolution_due += delta
-    ticket.sla_paused_seconds = (ticket.sla_paused_seconds or 0) + int(delta.total_seconds())
+        ticket.resolution_due = add_working_minutes(ticket.resolution_due, paused_minutes, schedule)
+    ticket.sla_paused_seconds = (ticket.sla_paused_seconds or 0) + int(round(paused_minutes * 60))
     ticket.sla_paused_at = None
     ticket.save(
         update_fields=[

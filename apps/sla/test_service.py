@@ -6,7 +6,12 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.sla.models import BusinessSchedule, SLATarget
-from apps.sla.service import add_working_minutes, apply_sla, mark_first_response
+from apps.sla.service import (
+    add_working_minutes,
+    apply_sla,
+    mark_first_response,
+    working_minutes_between,
+)
 from apps.tickets.models import Ticket
 
 EASTERN = "America/New_York"
@@ -189,6 +194,59 @@ class AddWorkingMinutesZoneTests(TestCase):
             )
 
 
+class WorkingMinutesBetweenTests(TestCase):
+    """Counts the Mon–Fri workday window that falls inside the span; January
+    2025 weekdays: 6th and 13th are Mondays, the 10th is a Friday."""
+
+    def _schedule(self):
+        # Inactive: ``active()`` picks the seeded 24/7 row, which no test here
+        # wants — these call the counter with the schedule directly.
+        defaults = dict(
+            name="Business",
+            mode="business",
+            workday_start=time(9, 0),
+            workday_end=time(17, 0),
+            workdays="0,1,2,3,4",
+            is_active=False,
+        )
+        return BusinessSchedule.objects.create(**defaults)
+
+    def test_elapsed_under_24_7(self):
+        start = timezone.make_aware(datetime(2025, 1, 10, 16, 0))  # Fri 16:00
+        end = timezone.make_aware(datetime(2025, 1, 13, 9, 0))  # Mon 09:00
+        self.assertEqual(working_minutes_between(start, end, None), 65 * 60)
+
+    def test_weekend_hours_do_not_count(self):
+        # Friday close → Monday open is entirely outside a Mon–Fri window.
+        start = timezone.make_aware(datetime(2025, 1, 10, 17, 0))
+        end = timezone.make_aware(datetime(2025, 1, 13, 9, 0))
+        self.assertEqual(working_minutes_between(start, end, self._schedule()), 0)
+
+    def test_counts_only_window_minutes(self):
+        schedule = self._schedule()
+        start = timezone.make_aware(datetime(2025, 1, 6, 9, 0))  # Mon 09:00
+        end = timezone.make_aware(datetime(2025, 1, 6, 17, 0))  # Mon 17:00
+        self.assertEqual(working_minutes_between(start, end, schedule), 480)
+
+    def test_partial_days_count_only_the_window_overlap(self):
+        schedule = self._schedule()
+        start_fri = timezone.make_aware(datetime(2025, 1, 10, 16, 0))  # Fri 16:00
+        end_mon = timezone.make_aware(datetime(2025, 1, 13, 10, 0))  # Mon 10:00
+        self.assertEqual(working_minutes_between(start_fri, end_mon, schedule), 120)
+
+    def test_empty_or_backwards_span_is_zero(self):
+        start = timezone.make_aware(datetime(2025, 1, 6, 10, 0))  # Monday
+        self.assertEqual(working_minutes_between(start, start, self._schedule()), 0)
+
+    def test_the_window_is_counted_in_the_schedule_zone(self):
+        # 09:00-17:00 New York is 14:00-22:00 UTC in January (issue #35).
+        schedule = self._schedule()
+        schedule.timezone = "America/New_York"
+        start = datetime(2025, 1, 6, 12, 0, tzinfo=UTC)  # Mon 07:00 NY
+        end = datetime(2025, 1, 6, 15, 0, tzinfo=UTC)  # Mon 10:00 NY
+        self.assertEqual(working_minutes_between(start, end, schedule), 60)
+
+
 class ApplySLATests(TestCase):
     def test_apply_sla_sets_due_times(self):
         SLATarget.objects.update_or_create(
@@ -249,6 +307,70 @@ class ApplySLATests(TestCase):
         self.assertFalse(result)
         self.assertIsNone(ticket.first_response_due)
         self.assertIsNone(ticket.resolution_due)
+
+
+class ApplySLABankedPauseTests(TestCase):
+    """The banked pause credit is working minutes, so under a business-hours
+    schedule it must be re-added as working time, not wall-clock time."""
+
+    def setUp(self):
+        # The 0002 migration seeds an active 24/7 row; ``active()`` picks the
+        # lowest id, so a business-hours schedule only takes effect once that
+        # one steps aside.
+        BusinessSchedule.objects.filter(is_active=True).update(is_active=False)
+
+    def _business_schedule(self):
+        return BusinessSchedule.objects.create(
+            name="Business",
+            mode="business",
+            workday_start=time(9, 0),
+            workday_end=time(17, 0),
+            workdays="0,1,2,3,4",
+            is_active=True,
+        )
+
+    def test_small_target_with_banked_pause_stays_in_business_hours(self):
+        self._business_schedule()
+        SLATarget.objects.update_or_create(
+            priority="high",
+            defaults={"response_minutes": 60, "resolution_minutes": 60},
+        )
+        created = timezone.make_aware(datetime(2025, 1, 6, 16, 30))  # Monday 16:30
+        ticket = Ticket(
+            title="Test ticket",
+            priority="high",
+            status="open",
+            created_at=created,
+            sla_paused_seconds=900,  # 15 working minutes banked
+        )
+        apply_sla(ticket, save=False)
+        # 60 + 15 working minutes: 30 of them today (to 17:00), the rest from
+        # Tuesday 09:00. A wall-clock add lands Tuesday 00:45 instead.
+        self.assertEqual(
+            ticket.first_response_due, timezone.make_aware(datetime(2025, 1, 7, 9, 45))
+        )
+        self.assertEqual(ticket.resolution_due, timezone.make_aware(datetime(2025, 1, 7, 9, 45)))
+
+    def test_banked_pause_spilling_a_workday_shifts_by_working_time(self):
+        self._business_schedule()
+        SLATarget.objects.update_or_create(
+            priority="high",
+            defaults={"response_minutes": 120, "resolution_minutes": 480},
+        )
+        created = timezone.make_aware(datetime(2025, 1, 6, 16, 0))  # Monday 16:00
+        ticket = Ticket(
+            title="Test ticket",
+            priority="high",
+            status="open",
+            created_at=created,
+            sla_paused_seconds=3600,  # 60 working minutes banked
+        )
+        apply_sla(ticket, save=False)
+        # 180 working minutes from Monday 16:00 → Tuesday 11:00. The old
+        # wall-clock add gave Wednesday 00:00.
+        self.assertEqual(
+            ticket.first_response_due, timezone.make_aware(datetime(2025, 1, 7, 11, 0))
+        )
 
 
 class MarkFirstResponseTests(TestCase):
@@ -393,6 +515,20 @@ class FirstAgentReplyTests(TestCase):
 
 
 class PauseResumeTests(TestCase):
+    def _business_schedule(self):
+        # The 0002 migration seeds an active 24/7 row and ``active()`` picks
+        # the lowest id, so a business-hours schedule only takes effect once
+        # that one steps aside.
+        BusinessSchedule.objects.filter(is_active=True).update(is_active=False)
+        return BusinessSchedule.objects.create(
+            name="Business",
+            mode="business",
+            workday_start=time(9, 0),
+            workday_end=time(17, 0),
+            workdays="0,1,2,3,4",
+            is_active=True,
+        )
+
     def _paused_ticket(self, **kwargs):
         now = timezone.now()
         defaults = dict(
@@ -405,7 +541,14 @@ class PauseResumeTests(TestCase):
             first_responded_at=None,
         )
         defaults.update(kwargs)
-        return Ticket.objects.create(**defaults)
+        ticket = Ticket.objects.create(**defaults)
+        # The on-create hook recomputes the due dates from the SLA target;
+        # pin them so the tests below start from known instants.
+        for field in ("first_response_due", "resolution_due"):
+            if defaults.get(field) is not None:
+                setattr(ticket, field, defaults[field])
+        ticket.save(update_fields=["first_response_due", "resolution_due"])
+        return ticket
 
     def test_pause_freezes_clock_no_false_overdue(self):
         from apps.sla.service import pause_sla, response_status
@@ -421,12 +564,16 @@ class PauseResumeTests(TestCase):
     def test_resume_shifts_due_dates_and_banks_time(self):
         from apps.sla.service import pause_sla, resume_sla
 
-        ticket = self._paused_ticket()
+        due = timezone.now().replace(hour=9, minute=30, second=0, microsecond=0)
+        ticket = self._paused_ticket(
+            first_response_due=due, resolution_due=due + timedelta(hours=3)
+        )
         original_response_due = ticket.first_response_due
         original_resolution_due = ticket.resolution_due
-        paused_at = timezone.now()
-        pause_sla(ticket, when=paused_at)
-        resume_at = paused_at + timedelta(hours=2)
+        # Anchor the two-hour span to a 09:30–11:30 window so it is fully
+        # working time even when "today" falls outside Mon–Fri.
+        pause_sla(ticket, when=due)
+        resume_at = due + timedelta(hours=2)
         resume_sla(ticket, when=resume_at)
         self.assertIsNone(ticket.sla_paused_at)
         self.assertEqual(ticket.sla_paused_seconds, 2 * 3600)
@@ -455,6 +602,77 @@ class PauseResumeTests(TestCase):
         self.assertIsNone(ticket.sla_paused_at)
         self.assertGreaterEqual(ticket.sla_paused_seconds, 0)
         self.assertGreaterEqual(ticket.resolution_due, original_resolution_due)
+
+    def test_weekend_pause_extends_due_dates_by_working_time_only(self):
+        """The issue's repro: paused Friday 16:00, resumed Monday 09:00. Only
+        the working minutes in that span may move the due dates."""
+        from apps.sla.service import pause_sla, resume_sla
+
+        self._business_schedule()
+        due = timezone.make_aware(datetime(2025, 1, 13, 10, 0))  # Monday 10:00
+        ticket = self._paused_ticket(
+            first_response_due=due,
+            resolution_due=timezone.make_aware(datetime(2025, 1, 14, 10, 0)),
+        )
+        pause_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 10, 17, 0)))  # Fri close
+        resume_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 13, 9, 0)))  # Mon open
+        self.assertEqual(ticket.sla_paused_seconds, 0)
+        self.assertEqual(ticket.first_response_due, due)
+        self.assertEqual(ticket.resolution_due, timezone.make_aware(datetime(2025, 1, 14, 10, 0)))
+
+    def test_weekend_pause_banked_seconds_are_the_working_minutes(self):
+        """Same weekend pause that does overlap a workday window banks only the
+        minutes inside it — not the ~65 hours of wall clock."""
+        from apps.sla.service import pause_sla, resume_sla
+
+        self._business_schedule()
+        due = timezone.make_aware(datetime(2025, 1, 14, 11, 0))  # Tuesday 11:00
+        ticket = self._paused_ticket(first_response_due=due, resolution_due=None)
+        pause_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 10, 16, 0)))  # Fri 16:00
+        resume_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 13, 10, 0)))  # Mon 10:00
+        # Two working hours (Fri 16–17 and Mon 9–10), not the 66 wall hours.
+        self.assertEqual(ticket.sla_paused_seconds, 2 * 3600)
+
+    def test_pause_inside_working_hours_extends_by_that_much(self):
+        from apps.sla.service import pause_sla, resume_sla
+
+        self._business_schedule()
+        due = timezone.make_aware(datetime(2025, 1, 6, 11, 0))  # Monday 11:00
+        ticket = self._paused_ticket(
+            first_response_due=due,
+            resolution_due=timezone.make_aware(datetime(2025, 1, 7, 11, 0)),
+        )
+        pause_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 6, 9, 30)))
+        resume_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 6, 10, 30)))
+        self.assertEqual(ticket.sla_paused_seconds, 3600)
+        self.assertEqual(
+            ticket.first_response_due, timezone.make_aware(datetime(2025, 1, 6, 12, 0))
+        )
+        self.assertEqual(ticket.resolution_due, timezone.make_aware(datetime(2025, 1, 7, 12, 0)))
+
+    def test_pause_after_close_resumes_at_the_next_open(self):
+        """A pause that starts after close and ends mid-workday extends by the
+        working minutes before the resume — the morning's first half hour."""
+        from apps.sla.service import pause_sla, resume_sla
+
+        self._business_schedule()
+        due = timezone.make_aware(datetime(2025, 1, 7, 11, 0))  # Tue 11:00
+        ticket = self._paused_ticket(first_response_due=due, resolution_due=None)
+        pause_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 6, 17, 0)))  # Mon close
+        resume_sla(ticket, when=timezone.make_aware(datetime(2025, 1, 7, 9, 30)))  # Tue 09:30
+        self.assertEqual(ticket.sla_paused_seconds, 30 * 60)
+        self.assertEqual(
+            ticket.first_response_due, timezone.make_aware(datetime(2025, 1, 7, 11, 30))
+        )
+
+    def test_resume_after_a_later_pause_instant_still_extends(self):
+        """The span is measured from the pause instant, not bounded by now()."""
+        from apps.sla.service import working_minutes_between
+
+        schedule = self._business_schedule()
+        paused_at = timezone.make_aware(datetime(2025, 1, 6, 17, 0))
+        resume_at = timezone.make_aware(datetime(2025, 1, 7, 9, 30))
+        self.assertEqual(working_minutes_between(paused_at, resume_at, schedule), 30)
 
 
 class PriorityRecalcTests(TestCase):
