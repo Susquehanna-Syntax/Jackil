@@ -56,12 +56,12 @@ def callback(request):
 
     def fail(reason: str):
         logger.warning("Civil SSO failed: %s", reason)
-        return redirect("/login/?civil=failed")
+        return _no_trace(redirect("/login/?civil=failed"))
 
     state = request.session.pop(_STATE_SESSION_KEY, None)
     if not state or state != request.GET.get("state", ""):
         return fail("state mismatch")
-    claims = client.verify_sso_token(request.GET.get("token", ""))
+    claims = client.verify_sso_token(request.GET.get("token", ""), state)
     if claims is None:
         return fail("token rejected")
 
@@ -76,9 +76,17 @@ def callback(request):
 
     nxt = request.session.pop(_NEXT_SESSION_KEY, "") or "/"
     if mfa_conf.required(user) and not mfa_conf.trusts_idp("civil"):
-        return mfa_begin(request, user, nxt, _BACKEND)
+        return _no_trace(mfa_begin(request, user, nxt, _BACKEND))
     login(request, user, backend=_BACKEND)
-    return redirect(nxt)
+    return _no_trace(redirect(nxt))
+
+
+def _no_trace(response):
+    """A callback response carries a fresh session id and follows a token-bearing
+    URL: never let a cache store it or a referer leak the token."""
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 def _provision_user(claims: dict):
