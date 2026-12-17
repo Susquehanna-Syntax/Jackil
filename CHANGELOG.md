@@ -1,0 +1,30 @@
+# Changelog
+
+## 2027.1.0
+
+### Upgrade notes
+
+- **`docker-compose.yml` is now the production setup.** It pulls the published
+  image and reads its settings from `.env`. Development moved to
+  `docker-compose.dev.yml`. Coming from the old file, before the first start:
+  1. `cp .env.example .env` and fill it in.
+  2. The database keeps its old password until you change it. Either set
+     `POSTGRES_PASSWORD=jackil123` for now, or run
+     `docker compose exec db psql -U jackil -c "ALTER USER jackil PASSWORD 'new-password'"`.
+  3. Uploads used to live in `./media` in the checkout. Copy them in:
+     `docker compose cp ./media/. web:/app/media/`, then run the `chown`
+     command below.
+- **The image no longer runs as root.** It runs as UID 10001, so a media
+  volume from an older version has to change owner once:
+  `docker compose run --rm --no-deps -u root --entrypoint chown web -R 10001:10001 /app/media`.
+  Until then the container stops at start and prints this command.
+- **Sign-in needs https when `DEBUG` is off.** Session and CSRF cookies are
+  marked Secure. If people reach Jackil over plain http, set
+  `SECURE_COOKIES=0`.
+
+### Added
+
+- `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
+  and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
+- The image has no compiler and is checked before it is published. (#10)
+- `.env.example` and a production compose file. (#9)

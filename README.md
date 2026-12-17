@@ -115,8 +115,26 @@ Visit `http://localhost:8000`. Demo logins: `admin` / `admin12345` (admin),
 ### Run with Docker (PostgreSQL)
 
 ```bash
-docker compose up --build
+# Development: builds from the checkout, source bind-mounted, Postgres on 5432
+docker compose -f docker-compose.dev.yml up --build
 ```
+
+### Run in production
+
+The default `docker-compose.yml` runs the published image: no source mount,
+no published database port, and it refuses to start without a database
+password. Secrets live in `.env` (gitignored), never in the compose file.
+
+```bash
+cp .env.example .env   # then edit: SECRET_KEY, POSTGRES_PASSWORD, ALLOWED_HOSTS, ...
+docker compose up -d
+```
+
+With `DEBUG=0`, sign-in needs https. On a plain http network, set
+`SECURE_COOKIES=0` in `.env`.
+
+Upgrade by setting `JACKIL_TAG` in `.env` and running `docker compose up -d`
+again; data persists in the named volumes.
 
 ### Self-service sign-up
 

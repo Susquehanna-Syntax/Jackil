@@ -69,8 +69,8 @@ def image_tree(*, release_build: bool) -> tuple[Path, tempfile.TemporaryDirector
 
 
 def compose_environment() -> dict[str, str]:
-    """The variables the bundled compose file sets for the container."""
-    web = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8").split("  db:")[0]
+    """The variables the development compose file sets for the container."""
+    web = (REPO_ROOT / "docker-compose.dev.yml").read_text(encoding="utf-8").split("  db:")[0]
     block = web.split("environment:")[1].split("depends_on:")[0]
     entries = [
         line.strip()[2:]
@@ -157,12 +157,12 @@ class PublishedImageTests(SimpleTestCase):
 
 
 class BundledComposeTests(SimpleTestCase):
-    """The compose file published with the repo must not hand out a signing key."""
+    """The compose files published with the repo must not hand out a signing key."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        # A checkout: the bundled file mounts the source tree over /app, so no
+        # A checkout: the development file mounts the source tree over /app, so no
         # marker is in play here.
         self.base = Path(self.tmp.name)
         # DEV_PUBLIC_KEY is what a debug checkout with no key would fall back
@@ -177,8 +177,13 @@ class BundledComposeTests(SimpleTestCase):
         self.assertIn("DEBUG", env)
         self.assertNotIn(keys.PUBLIC_KEY_ENV_VAR, env)
 
+    def test_the_production_files_name_no_signing_key(self):
+        for name in ("docker-compose.yml", ".env.example"):
+            text = (REPO_ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn(keys.PUBLIC_KEY_ENV_VAR, text, name)
+
     def test_the_compose_environment_names_nothing_a_checkout_would_trust(self):
-        # The bundled file mounts this source tree over /app, so no marker is
+        # The development file mounts this source tree over /app, so no marker is
         # in play; whatever else it sets, a checkout gets no key from it — not
         # even the development one a debug build would otherwise fall back to.
         env = compose_environment()

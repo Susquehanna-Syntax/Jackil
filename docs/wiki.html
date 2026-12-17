@@ -342,14 +342,14 @@
 git clone https://github.com/Susquehanna-Syntax/Jackil.git
 <span class="hl-cmd">cd</span> Jackil
 
-<span class="hl-comment"># build and start the stack (app + PostgreSQL); migrations run on boot</span>
-docker compose up <span class="hl-flag">-d</span> <span class="hl-flag">--build</span>
+<span class="hl-comment"># build and start the development stack (app + PostgreSQL); migrations run on boot</span>
+docker compose -f docker-compose.dev.yml up <span class="hl-flag">-d</span> <span class="hl-flag">--build</span>
 
 <span class="hl-comment"># create your admin login</span>
-docker compose exec web python manage.py createsuperuser
+docker compose -f docker-compose.dev.yml exec web python manage.py createsuperuser
 
 <span class="hl-comment"># optional: load demo departments, users, and tickets</span>
-docker compose exec web python manage.py seed_demo <span class="hl-flag">--fresh</span></pre></div>
+docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <span class="hl-flag">--fresh</span></pre></div>
       <div class="prose">
         <p>The app comes up at <a href="http://localhost:8000">http://localhost:8000</a>. Sign in with the admin you created — or, if you loaded the demo data, with a seeded account:</p>
       </div>
@@ -365,7 +365,7 @@ docker compose exec web python manage.py seed_demo <span class="hl-flag">--fresh
       </div>
       <div class="callout callout-tip">
         <div class="callout-icon">✓</div>
-        <div><code>docker compose exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, set your own <code>SECRET_KEY</code>, <code>ALLOWED_HOSTS</code>, and database credentials in the compose environment.</div>
+        <div><code>docker compose exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, use the shipped <code>docker-compose.yml</code>: copy <code>.env.example</code> to <code>.env</code>, set your own <code>SECRET_KEY</code>, <code>ALLOWED_HOSTS</code>, and database credentials there, then <code>docker compose up -d</code>.</div>
       </div>
     </div>
 
@@ -391,6 +391,10 @@ docker compose exec web python manage.py seed_demo <span class="hl-flag">--fresh
             <tr><td><code>MAIL_FAILED_FOLDER</code></td><td><code>Jackil/Failed</code></td><td>IMAP folder for mail that could not be imported; created if missing.</td></tr>
             <tr><td><code>MAIL_POLL_LOCK_SECONDS</code></td><td><code>1800</code></td><td>How long one poll holds an inbox, so overlapping cron runs never fetch the same mail. A poll that died stops blocking after this.</td></tr>
             <tr><td><code>MAX_ATTACHMENT_SIZE</code></td><td><code>26214400</code></td><td>Largest ticket attachment in bytes (25 MB). Your reverse proxy's body limit must be at least this.</td></tr>
+            <tr><td><code>SECURE_COOKIES</code></td><td><em>on when <code>DEBUG</code> is off</em></td><td>Sends the session and CSRF cookies over https only. Set <code>0</code> if people reach Jackil over plain http; otherwise nobody can sign in.</td></tr>
+            <tr><td><code>HSTS_SECONDS</code></td><td><code>0</code></td><td>Tells browsers to use https only for this many seconds. Leave it off until https works on every address; a browser that has seen it will refuse http. <code>HSTS_INCLUDE_SUBDOMAINS=1</code> extends it to subdomains.</td></tr>
+            <tr><td><code>LOG_LEVEL</code></td><td><code>INFO</code></td><td>How much goes to the container log.</td></tr>
+            <tr><td><code>DB_CONN_MAX_AGE</code></td><td><code>60</code></td><td>Seconds a Postgres connection is kept for reuse. <code>0</code> opens one per request.</td></tr>
             <tr><td><code>TRUST_X_FORWARDED_PROTO</code></td><td><code>0</code></td><td>Set <code>1</code> when a reverse proxy terminates TLS and sends <code>X-Forwarded-Proto: https</code>. Django then treats those requests as https, which SAML sign-in needs. Only set it when the proxy always overwrites that header.</td></tr>
           </tbody>
         </table>
@@ -523,7 +527,7 @@ volumes:
 docker compose exec web python manage.py createsuperuser</pre></div>
       <div class="callout callout-warn">
         <div class="callout-icon">!</div>
-        <div>The <code>docker-compose.yml</code> in the repository is for development: it mounts the source tree, runs with <code>DEBUG=1</code> and publishes Postgres on port 5432. Use a file like the one above on a server.</div>
+        <div>The repository ships both: <code>docker-compose.yml</code> is the production default (published image, secrets from <code>.env</code>, no published database port), and <code>docker-compose.dev.yml</code> is for development — it mounts the source tree, runs with <code>DEBUG=1</code> and publishes Postgres on port 5432. The file above is a tighter variant for a server where only a local proxy reaches Jackil.</div>
       </div>
       <div class="prose">
         <h3>Behind a reverse proxy</h3>
@@ -581,7 +585,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       </div>
       <div class="steps">
         <div class="step"><div class="step-content"><strong>Back up</strong> the database and media as above.</div></div>
-        <div class="step"><div class="step-content"><strong>Change the tag</strong> in <code>docker-compose.yml</code> to the new version and read its release notes.</div></div>
+        <div class="step"><div class="step-content"><strong>Change the tag</strong> — set <code>JACKIL_TAG</code> in <code>.env</code> to the new version — and read its release notes.</div></div>
         <div class="step"><div class="step-content"><strong>Pull and restart</strong>: <code>docker compose pull &amp;&amp; docker compose up -d</code>. The entrypoint migrates the database before gunicorn starts; <code>docker compose logs -f web</code> shows it.</div></div>
       </div>
       <div class="prose">
