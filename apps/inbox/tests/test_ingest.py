@@ -2,16 +2,21 @@ from email.message import EmailMessage
 from email.mime.base import MIMEBase
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.core import mail
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.accounts.models import User
 from apps.inbox.ingest import (
     find_ticket,
     get_or_create_requester,
+    html_to_text,
     ingest_email,
+    is_automatic_reply,
     parse_email,
+    strip_quoted_reply,
 )
-from apps.tickets.models import Ticket, TicketMessage
+from apps.inbox.models import Inbox
+from apps.tickets.models import Attachment, Ticket, TicketMessage
 
 
 def _raw(
@@ -22,6 +27,7 @@ def _raw(
     mid="<m1@ex>",
     in_reply_to="",
     cc="",
+    headers=(),
 ):
     m = EmailMessage()
     m["From"] = sender
@@ -32,12 +38,17 @@ def _raw(
         m["In-Reply-To"] = in_reply_to
     if cc:
         m["Cc"] = cc
+    for name, value in headers:
+        m[name] = value
     m.set_content(body)
     return m.as_bytes()
 
 
 def _raw_with_attachment(
-    sender="a@ex.com", to="support@jackil.local", filename="file.txt", content=b"hello"
+    sender="a@ex.com",
+    to="support@jackil.local",
+    filename="file.txt",
+    content=b"hello",
 ):
     from email.mime.multipart import MIMEMultipart
     from email.mime.text import MIMEText
@@ -331,32 +342,585 @@ class TestIngestEmail(TestCase):
         self.assertEqual(result["ticket"].title, "Re: Problem")
 
 
-class TestPollInboxCommand(TestCase):
-    @patch("apps.inbox.management.commands.poll_inbox.Command._poll_one")
-    def test_no_inboxes_no_output(self, mock_poll):
-        from django.core.management import call_command
+class AutomaticReplyTests(TestCase):
+    """Autoresponders and bulk senders must not open tickets or accounts."""
 
-        mock_poll.return_value = 0
-        call_command("poll_inbox")
-        mock_poll.assert_not_called()
+    def setUp(self):
+        self.agent = User.objects.create_user(username="agent", password="x", role="agent")
 
-    @patch("apps.inbox.management.commands.poll_inbox.Command._poll_one")
-    def test_polls_active_inboxes_with_host(self, mock_poll):
-        from django.core.management import call_command
+    def _ticket(self, requester_email="customer@example.com"):
+        return Ticket.objects.create(
+            title="Printer down",
+            description="It is down",
+            created_by=self.agent,
+            requester_email=requester_email,
+        )
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_attachment_over_cap_is_skipped(self):
+        # Mail import used to store attachments without the size check that
+        # ticket uploads get from tickets.services.
+        result = ingest_email(_raw_with_attachment(content=b"x" * 11))
+        self.assertEqual(result["status"], "created")
+        self.assertEqual(Attachment.objects.count(), 0)
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_attachment_under_cap_is_stored(self):
+        result = ingest_email(_raw_with_attachment(content=b"x" * 10))
+        self.assertEqual(result["ticket"].attachments.count(), 1)
+
+    def test_daemon_sender_headers_are_parsed(self):
+        parsed = parse_email(
+            _raw(headers=[("Auto-Submitted", "auto-replied"), ("Precedence", "list")])
+        )
+        self.assertEqual(parsed["auto_submitted"], "auto-replied")
+        self.assertEqual(parsed["precedence"], "list")
+
+    def test_plain_mail_is_not_an_automatic_reply(self):
+        self.assertFalse(is_automatic_reply(parse_email(_raw())))
+        self.assertFalse(is_automatic_reply(parse_email(_raw(headers=[("Auto-Submitted", "no")]))))
+
+    def test_auto_submitted_value_marks_automatic_reply(self):
+        for value in ("auto-replied", "auto-generated", "AUTO-REPLIED"):
+            parsed = parse_email(_raw(headers=[("Auto-Submitted", value)]))
+            self.assertTrue(is_automatic_reply(parsed), value)
+
+    def test_autoreply_header_and_bulk_precedence_mark_automatic_reply(self):
+        for headers in (
+            [("X-Autoreply", "yes")],
+            [("Precedence", "bulk")],
+            [("Precedence", "junk")],
+            [("Precedence", "list")],
+        ):
+            parsed = parse_email(_raw(headers=headers))
+            self.assertTrue(is_automatic_reply(parsed), headers)
+
+    def test_daemon_senders_mark_automatic_reply(self):
+        senders = [
+            "mailer-daemon@ex.com",
+            "MAILER-DAEMON <mailer-daemon@ex.com>",
+            "mailer.daemon@mail.example",
+            "postmaster@other.example",
+            "no-reply@service.example",
+            "DoNotReply@service.example",
+            "bounces+12345@mail.example",
+            "owner-biglist@lists.example",
+            "biglist-request@lists.example",
+        ]
+        for sender in senders:
+            parsed = parse_email(_raw(sender=sender))
+            self.assertTrue(is_automatic_reply(parsed), sender)
+
+    def test_local_part_containing_a_daemon_name_is_not_automatic(self):
+        # People whose local part merely contains one of the markers.
+        for sender in (
+            "postmaster-general@acme.com",
+            "mailer-daemons-r-us@ex.com",
+            "abuse@isp.example",
+            "error-reports@acme.com",
+            "bounce-rate@acme.com",
+        ):
+            parsed = parse_email(_raw(sender=sender))
+            self.assertFalse(is_automatic_reply(parsed), sender)
+
+    def test_automatic_reply_without_a_ticket_creates_no_ticket_or_user(self):
+        before = User.objects.count()
+        result = ingest_email(
+            _raw(
+                sender="mailer-daemon@remote.example",
+                subject="Re: out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "auto_reply")
+        self.assertIsNone(result["ticket"])
+        self.assertIsNone(result["message"])
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(User.objects.count(), before)
+
+    def test_automatic_reply_sends_nothing_and_repeats_do_not_accumulate(self):
+        with self.settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            raw = _raw(sender="autoreply@remote.example", headers=[("X-Autoreply", "yes")])
+            first = ingest_email(raw)
+            second = ingest_email(raw)
+        self.assertEqual(first["status"], "auto_reply")
+        self.assertEqual(second["status"], "auto_reply")
+        self.assertEqual(TicketMessage.objects.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_mutual_auto_replies_do_not_accumulate_tickets(self):
+        # The issue's repro: two help desks auto-replying to each other. Each
+        # round of the loop opened a ticket and a customer account before.
+        for i in range(5):
+            result = ingest_email(
+                _raw(
+                    sender="auto-reply@other.example",
+                    subject=f"[#1] Re: Out of Office {i}",
+                    mid=f"<loop-{i}@other.example>",
+                    headers=[("Auto-Submitted", "auto-replied")],
+                )
+            )
+            self.assertEqual(result["status"], "auto_reply")
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(User.objects.filter(role="customer").count(), 0)
+
+    def test_automatic_reply_threaded_onto_a_ticket_is_still_recorded(self):
+        ticket = self._ticket()
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        result = ingest_email(
+            _raw(
+                sender="noreply@remote.example",
+                to=inbox.reply_to_address(ticket),
+                subject=f"[#{ticket.pk}] Re: Printer down",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["ticket"], ticket)
+        self.assertEqual(result["message"].kind, "incoming_email")
+
+    def test_automatic_reply_answering_our_sent_mail_is_recorded(self):
+        # Vacation replies arrive answering the mail we sent, whose subject
+        # carries no reply token; they thread in by Reply-To and stay on the
+        # ticket instead of opening a new one.
+        ticket = self._ticket()
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        TicketMessage.objects.create(
+            ticket=ticket,
+            author=self.agent,
+            kind="outgoing_email",
+            body="We are looking into this.",
+            message_id="<outbound-1@jackil.local>",
+            is_public=True,
+        )
+        result = ingest_email(
+            _raw(
+                sender="vacation@remote.example",
+                to=inbox.reply_to_address(ticket),
+                subject="Out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["ticket"], ticket)
+
+
+class AutomaticReplyFollowupTests(TestCase):
+    """Null senders, reopening, and the trace left for oversize attachments."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user(username="agent", password="x", role="agent")
+
+    def _ticket(self, requester_email="customer@example.com"):
+        return Ticket.objects.create(
+            title="Printer down",
+            description="It is down",
+            created_by=self.agent,
+            requester_email=requester_email,
+        )
+
+    def test_null_return_path_marks_automatic_reply(self):
+        parsed = parse_email(_raw(sender="alerts@ex.com", headers=[("Return-Path", "<>")]))
+        self.assertTrue(is_automatic_reply(parsed))
+
+    def test_automatic_reply_does_not_reopen_a_resolved_ticket(self):
+        # An out-of-office answer to the resolving reply used to reopen it.
+        ticket = self._ticket()
+        ticket.status = "resolved"
+        ticket.save(update_fields=["status"])
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        result = ingest_email(
+            _raw(
+                sender="customer@example.com",
+                to=inbox.reply_to_address(ticket),
+                subject="Out of office",
+                headers=[("Auto-Submitted", "auto-replied")],
+            )
+        )
+        self.assertEqual(result["status"], "appended")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "resolved")
+
+    def test_human_reply_still_reopens_a_resolved_ticket(self):
+        ticket = self._ticket()
+        ticket.status = "resolved"
+        ticket.save(update_fields=["status"])
+        inbox = Inbox.objects.create(
+            name="Support", email_address="support@jackil.local", is_default=True, active=True
+        )
+        ingest_email(
+            _raw(
+                sender="customer@example.com",
+                to=inbox.reply_to_address(ticket),
+                subject="Still broken",
+            )
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "open")
+
+    @override_settings(MAX_ATTACHMENT_SIZE=10)
+    def test_skipped_attachment_is_noted_on_the_message(self):
+        result = ingest_email(_raw_with_attachment(filename="big.bin", content=b"x" * 11))
+        self.assertIn("Attachment not imported: big.bin (11 bytes)", result["message"].body)
+
+
+class FakeIMAP:
+    """An IMAP server holding messages by UID, enough for the poller."""
+
+    def __init__(self, messages, capabilities=("IMAP4REV1",), delimiter="/"):
+        self.messages = dict(messages)  # uid (int) -> raw bytes
+        self.flags = {uid: set() for uid in self.messages}
+        self.folders = {"INBOX": {}}
+        self.capabilities = tuple(capabilities)
+        self.delimiter = delimiter
+        self.expunged = []
+        self.logged_out = False
+
+    def login(self, user, password):
+        return "OK", [b"logged in"]
+
+    def select(self, mailbox):
+        return ("OK", [b"1"]) if mailbox == '"INBOX"' else ("NO", [b"no such folder"])
+
+    def list(self, ref, pattern):
+        return "OK", [f'(\\Noselect) "{self.delimiter}" ""'.encode()]
+
+    def create(self, mailbox):
+        name = mailbox.strip('"')
+        if name in self.folders:
+            return "NO", [b"exists"]
+        self.folders[name] = {}
+        return "OK", [b"created"]
+
+    def uid(self, command, *args):
+        command = command.upper()
+        if command == "SEARCH":
+            unseen = [
+                str(u).encode() for u in sorted(self.messages) if "\\Seen" not in self.flags[u]
+            ]
+            return "OK", [b" ".join(unseen)]
+        uid = int(args[0])
+        if uid not in self.messages:
+            return "NO", [b"no such message"]
+        if command == "FETCH":
+            assert args[1] == "(BODY.PEEK[])", args[1]
+            return "OK", [(f"1 (UID {uid} BODY[] {{1}}".encode(), self.messages[uid]), b")"]
+        if command == "STORE":
+            for flag in args[2].strip("()").split():
+                self.flags[uid].add(flag)
+            return "OK", [b""]
+        if command in ("COPY", "MOVE"):
+            dest = args[1].strip('"')
+            if dest not in self.folders:
+                return "NO", [b"no such folder"]
+            self.folders[dest][uid] = self.messages[uid]
+            if command == "MOVE":
+                del self.messages[uid]
+            return "OK", [b""]
+        if command == "EXPUNGE":
+            if "\\Deleted" in self.flags[uid]:
+                del self.messages[uid]
+                self.expunged.append(uid)
+            return "OK", [b""]
+        raise AssertionError(f"unexpected UID {command}")
+
+    def logout(self):
+        self.logged_out = True
+        return "BYE", [b""]
+
+
+@override_settings(MAIL_FAILURE_LIMIT=3, MAIL_FAILED_FOLDER="Jackil/Failed")
+class TestPoller(TestCase):
+    def setUp(self):
+        from apps.inbox.models import Inbox
+
+        self.inbox = Inbox.objects.create(
+            name="Support",
+            email_address="support@jackil.local",
+            active=True,
+            imap_host="mail.example",
+            imap_port=993,
+            imap_password="x",
+        )
+        self.admin = User.objects.create_user("boss", "boss@ex.com", "x", role="admin")
+
+    def _poll(self, server, **kw):
+        from apps.inbox import poller
+
+        with patch.object(poller, "connect", return_value=server):
+            return poller.poll_one(self.inbox, **kw)
+
+    def test_good_mail_is_imported_and_marked_seen(self):
+        server = FakeIMAP({1: _raw(mid="<a@ex>"), 2: _raw(mid="<b@ex>")})
+        self.assertEqual(self._poll(server), 2)
+        self.assertEqual(Ticket.objects.count(), 2)
+        self.assertEqual(server.flags[1], {"\\Seen"})
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.last_poll_status, "ok: 2 message(s)")
+        self.assertEqual(self.inbox.poll_lock, "")
+        self.assertTrue(server.logged_out)
+
+    def test_one_bad_message_does_not_block_the_rest(self):
+        """The issue's repro: an error on one message aborted the whole inbox."""
+        from apps.inbox import ingest
+
+        real = ingest.ingest_email
+        bad = _raw(mid="<bad@ex>", subject="poison")
+
+        def flaky(raw, inbox=None):
+            if raw == bad:
+                raise RuntimeError("attachment storage failed")
+            return real(raw, inbox=inbox)
+
+        server = FakeIMAP({1: bad, 2: _raw(mid="<good@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=flaky):
+            self.assertEqual(self._poll(server), 1)
+        self.assertEqual(Ticket.objects.count(), 1)
+        self.assertNotIn("\\Seen", server.flags[1])  # retried next poll
+        self.assertIn("\\Seen", server.flags[2])
+        self.inbox.refresh_from_db()
+        self.assertIn("1 could not be imported", self.inbox.last_poll_status)
+
+    def test_message_is_moved_aside_after_the_limit_and_admins_told(self):
+        from apps.inbox.models import InboundFailure
+        from apps.notifications.models import Notification
+
+        server = FakeIMAP({7: _raw(mid="<bad@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(2):
+                self._poll(server)
+            self.assertIn(7, server.messages)
+            self.assertEqual(InboundFailure.objects.get().attempts, 2)
+            self._poll(server)
+        self.assertIn(7, server.folders["Jackil/Failed"])
+        self.assertEqual(server.flags[7], {"\\Seen", "\\Deleted"})
+        self.assertEqual(server.expunged, [])  # no UIDPLUS: never a bare EXPUNGE
+        self.assertFalse(InboundFailure.objects.exists())
+        self.assertEqual(Notification.objects.filter(recipient=self.admin).count(), 1)
+
+    def test_attempts_are_counted_per_message(self):
+        """A new bad message must not inherit an older one's failures."""
+        from apps.inbox.models import InboundFailure
+
+        old = _raw(mid="<old@ex>")
+        server = FakeIMAP({1: old})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            self._poll(server)
+            self._poll(server)
+            server.messages[2] = _raw(mid="<new@ex>")
+            server.flags[2] = set()
+            self._poll(server)
+        self.assertIn(1, server.folders["Jackil/Failed"])
+        self.assertIn(2, server.messages)
+        self.assertNotIn("\\Deleted", server.flags[2])
+        self.assertEqual(InboundFailure.objects.get().attempts, 1)
+
+    def test_move_and_uid_expunge_are_used_when_offered(self):
+        server = FakeIMAP({4: _raw(mid="<bad@ex>")}, capabilities=("IMAP4REV1", "MOVE"))
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertNotIn(4, server.messages)
+        self.assertIn(4, server.folders["Jackil/Failed"])
+
+        server = FakeIMAP({5: _raw(mid="<bad2@ex>")}, capabilities=("IMAP4REV1", "UIDPLUS"))
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertEqual(server.expunged, [5])
+
+    def test_failed_folder_uses_the_server_separator(self):
+        server = FakeIMAP({4: _raw(mid="<bad@ex>")}, delimiter=".")
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            for _ in range(3):
+                self._poll(server)
+        self.assertIn(4, server.folders["Jackil.Failed"])
+
+    def test_success_after_a_failure_clears_the_record(self):
+        from apps.inbox.models import InboundFailure
+
+        server = FakeIMAP({1: _raw(mid="<x@ex>")})
+        with patch("apps.inbox.poller.ingest_email", side_effect=RuntimeError("boom")):
+            self._poll(server)
+        self.assertTrue(InboundFailure.objects.exists())
+        self._poll(server)
+        self.assertFalse(InboundFailure.objects.exists())
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_a_held_lock_skips_the_poll(self):
+        self.assertTrue(self.inbox.try_lock("other"))
+        server = FakeIMAP({1: _raw(mid="<a@ex>")})
+        self.assertEqual(self._poll(server), 0)
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.poll_lock, "other")
+
+    @override_settings(MAIL_POLL_LOCK_SECONDS=60)
+    def test_an_expired_lock_is_taken_over(self):
+        """A poller that died mid-run must not block the inbox forever."""
+        from datetime import timedelta
+
+        from django.utils import timezone
 
         from apps.inbox.models import Inbox
 
-        Inbox.objects.create(
-            name="Test",
-            email_address="test@jackil.local",
-            active=True,
-            imap_host="mail.test.com",
-            imap_port=993,
-            imap_use_ssl=True,
-            imap_password="pass",
+        Inbox.objects.filter(pk=self.inbox.pk).update(
+            poll_lock="dead", poll_locked_at=timezone.now() - timedelta(minutes=5)
         )
-        mock_poll.return_value = 3
-        call_command("poll_inbox")
-        mock_poll.assert_called()
-        inbox = Inbox.objects.first()
-        self.assertIn("ok: 3 message(s)", inbox.last_poll_status)
+        self.assertEqual(self._poll(FakeIMAP({1: _raw(mid="<a@ex>")})), 1)
+        self.inbox.refresh_from_db()
+        self.assertEqual(self.inbox.poll_lock, "")
+
+    def test_bad_folder_is_reported_and_lock_released(self):
+        self.inbox.imap_folder = "Missing"
+        self.inbox.save()
+        self._poll(FakeIMAP({}))
+        self.inbox.refresh_from_db()
+        self.assertTrue(self.inbox.last_poll_status.startswith("error: cannot open folder"))
+        self.assertEqual(self.inbox.poll_lock, "")
+
+    def test_command_polls_active_inboxes(self):
+        from django.core.management import call_command
+
+        with patch("apps.inbox.poller.connect", return_value=FakeIMAP({1: _raw(mid="<c@ex>")})):
+            call_command("poll_inbox")
+        self.assertEqual(Ticket.objects.count(), 1)
+
+
+class TestIngestAtomicAndDedupe(TestCase):
+    def test_attachment_failure_leaves_nothing_behind(self):
+        """A failure after the ticket row existed left a ticket with no message,
+        and the next poll opened a duplicate."""
+        with patch(
+            "apps.tickets.models.Attachment.objects.create", side_effect=OSError("disk full")
+        ):
+            with self.assertRaises(OSError):
+                ingest_email(_raw_with_attachment())
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(TicketMessage.objects.count(), 0)
+        self.assertFalse(User.objects.filter(email="a@ex.com").exists())
+
+    def test_mail_without_message_id_is_deduped_by_content(self):
+        m = EmailMessage()
+        m["From"] = "a@ex.com"
+        m["To"] = "support@jackil.local"
+        m["Subject"] = "no id"
+        m.set_content("hello")
+        raw = m.as_bytes()
+        self.assertEqual(ingest_email(raw)["status"], "created")
+        self.assertEqual(ingest_email(raw)["status"], "duplicate")
+        self.assertTrue(TicketMessage.objects.get().message_id.startswith("sha256:"))
+
+
+def _raw_html_only(
+    html, sender="a@ex.com", subject="Help", mid="<h1@ex>", to="support@jackil.local"
+):
+    m = EmailMessage()
+    m["From"] = sender
+    m["To"] = to
+    m["Subject"] = subject
+    m["Message-ID"] = mid
+    m.set_content(html, subtype="html")
+    return m.as_bytes()
+
+
+class TestHtmlToText(SimpleTestCase):
+    def test_hidden_elements_are_dropped(self):
+        text = html_to_text(
+            "<html><head><title>T</title><style>p{color:red}</style></head>"
+            "<body><p>Visible</p><script>alert(1)</script></body></html>"
+        )
+        self.assertEqual(text, "Visible")
+
+    def test_entities_are_decoded(self):
+        self.assertEqual(
+            html_to_text("<p>A&nbsp;&amp;&nbsp;B &lt;ok&gt; &#8217;</p>"), "A & B <ok> \u2019"
+        )
+
+    def test_breaks_and_paragraphs_are_kept(self):
+        text = html_to_text("<p>One<br>Two</p><p>Three</p>")
+        self.assertEqual(text, "One\nTwo\n\nThree")
+
+    def test_outlook_div_per_line_gives_one_break_each(self):
+        html = "<div>Hello,</div>\n  <div>Line two</div>\n  <div><br></div>\n  <div>Thanks</div>"
+        self.assertEqual(html_to_text(html), "Hello,\nLine two\n\nThanks")
+
+    def test_source_whitespace_is_collapsed(self):
+        self.assertEqual(
+            html_to_text("<p>word\n   wrapped\tin source</p>"), "word wrapped in source"
+        )
+
+    def test_table_cells_and_rows(self):
+        self.assertEqual(
+            html_to_text("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"),
+            "a b\nc",
+        )
+
+    def test_malformed_markup_keeps_the_text(self):
+        self.assertIn("still here", html_to_text("<p>still here<div><b>unclosed"))
+
+
+class TestStripQuotedReply(SimpleTestCase):
+    def test_gmail_attribution_is_cut(self):
+        body = "Thanks, that fixed it.\n\nOn Tue, Dec 8, 2026 at 9:00 AM Bob <b@ex.com> wrote:\n> earlier"
+        self.assertEqual(strip_quoted_reply(body), "Thanks, that fixed it.")
+
+    def test_outlook_banner_is_cut(self):
+        body = "Done.\n\n-----Original Message-----\nFrom: Support\nSent: Monday\n\nold"
+        self.assertEqual(strip_quoted_reply(body), "Done.")
+
+    def test_outlook_header_block_and_its_rule_are_cut(self):
+        body = "Done.\n\n________________________________\nFrom: Support <s@ex>\nSent: Monday\nTo: me\n\nold"
+        self.assertEqual(strip_quoted_reply(body), "Done.")
+
+    def test_signature_above_the_quote_is_kept(self):
+        body = "Done.\n\n-- \nAlice\n\nOn Mon, Bob wrote:\n> old"
+        self.assertEqual(strip_quoted_reply(body), "Done.\n\n-- \nAlice")
+
+    def test_lookalike_lines_do_not_cut(self):
+        body = "On Monday the server wrote logs\n----------\nFrom: the console\nindented  text"
+        self.assertEqual(strip_quoted_reply(body), body)
+
+    def test_nothing_above_the_marker_keeps_the_whole_body(self):
+        body = "On Mon, Bob wrote:\n> the only content"
+        self.assertEqual(strip_quoted_reply(body), body)
+
+
+class TestIngestBodies(TestCase):
+    def test_html_only_mail_becomes_readable_text(self):
+        """The issue's repro: style contents and entities used to reach the ticket."""
+        html = "<html><head><style>.x{}</style></head><body><p>Printer&nbsp;is down &amp; jammed</p><p>Room 4</p></body></html>"
+        result = ingest_email(_raw_html_only(html))
+        self.assertEqual(result["message"].body, "Printer is down & jammed\n\nRoom 4")
+        self.assertEqual(result["ticket"].description, "Printer is down & jammed\n\nRoom 4")
+
+    def test_reply_onto_a_ticket_drops_quoted_history(self):
+        ticket = Ticket.objects.create(
+            title="Existing",
+            description="desc",
+            created_by=User.objects.create_user("u", "u@ex.com", "x"),
+        )
+        body = "Works now.\n\nOn Mon, Support wrote:\n> Try restarting it."
+        result = ingest_email(
+            _raw(sender="u@ex.com", subject=f"[#{ticket.pk}] Re: Existing", body=body)
+        )
+        self.assertEqual(result["status"], "appended")
+        self.assertEqual(result["message"].body, "Works now.")
+
+    def test_new_ticket_keeps_a_forwarded_message(self):
+        body = "See below.\n\n-----Original Message-----\nFrom: Vendor\nSent: Monday\n\nYour invoice is overdue."
+        result = ingest_email(_raw(body=body, mid="<fwd@ex>"))
+        self.assertEqual(result["status"], "created")
+        self.assertIn("Your invoice is overdue.", result["message"].body)
+        self.assertIn("Your invoice is overdue.", result["ticket"].description)
+
+    def test_plain_text_indentation_is_kept(self):
+        body = "Log:\n    Traceback (most recent call last):\n      File x"
+        result = ingest_email(_raw(body=body, mid="<ind@ex>"))
+        self.assertIn("    Traceback", result["message"].body)
