@@ -365,7 +365,7 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
       </div>
       <div class="callout callout-tip">
         <div class="callout-icon">✓</div>
-        <div><code>docker compose exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, use the shipped <code>docker-compose.yml</code>: copy <code>.env.example</code> to <code>.env</code>, set your own <code>SECRET_KEY</code>, <code>ALLOWED_HOSTS</code>, and database credentials there, then <code>docker compose up -d</code>.</div>
+        <div><code>docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, use the shipped <code>docker-compose.yml</code>: copy <code>.env.example</code> to <code>.env</code>, set your own <code>SECRET_KEY</code>, <code>ALLOWED_HOSTS</code>, and database credentials there, then <code>docker compose up -d</code>.</div>
       </div>
     </div>
 

@@ -102,7 +102,7 @@ class DevComposeTests(unittest.TestCase):
         self.assertIn(".:/app", DEV)  # the dev source mount
         self.assertIn("DEBUG=1", DEV)
         self.assertIn("SECRET_KEY=django", DEV)
-        self.assertIn('"5432:5432"', DEV)
+        self.assertIn('"127.0.0.1:5432:5432"', DEV)  # its password is public
         self.assertIn('command: ["python", "manage.py", "run_scheduler"]', DEV)
 
 

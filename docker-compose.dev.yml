@@ -5,7 +5,7 @@ services:
     # The checkout belongs to you, not to the image's own user.
     user: "0"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - .:/app
       - static_volume:/app/staticfiles
@@ -52,7 +52,7 @@ services:
       - POSTGRES_USER=jackil
       - POSTGRES_PASSWORD=jackil123
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jackil"]
       interval: 5s

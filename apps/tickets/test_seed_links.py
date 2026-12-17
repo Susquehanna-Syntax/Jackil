@@ -3,7 +3,7 @@
 from io import StringIO
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
 from apps.items.models import Item, ItemKind
@@ -23,6 +23,7 @@ def ticket_end_links():
     ]
 
 
+@override_settings(DEBUG=True)  # the demo data refuses a server
 class FreshSeedTests(TestCase):
     def setUp(self):
         call_command("seed_demo", stdout=StringIO())
@@ -81,6 +82,7 @@ class FreshSeedTests(TestCase):
         self.assertIn(affected.first().source_id, live)
 
 
+@override_settings(DEBUG=True)  # the demo data refuses a server
 class SecondRunTests(TestCase):
     def test_second_run_does_not_stack_ticket_links(self):
         call_command("seed_demo", stdout=StringIO())

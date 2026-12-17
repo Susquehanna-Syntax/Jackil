@@ -10,7 +10,8 @@ import random
 from decimal import Decimal
 from itertools import cycle
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from apps.accounts.models import Department, User
@@ -817,8 +818,20 @@ class Command(BaseCommand):
             action="store_true",
             help="Delete the seeded tickets, projects and sprints first.",
         )
+        parser.add_argument(
+            "--on-a-server",
+            action="store_true",
+            help="Seed even though DEBUG is off. The demo accounts have public passwords.",
+        )
 
     def handle(self, *args, **options):
+        if not settings.DEBUG and not options["on_a_server"]:
+            # The demo accounts' passwords are in the README; on a reachable
+            # server they are a way in.
+            raise CommandError(
+                "DEBUG is off, so this looks like a server. The demo accounts have "
+                "public passwords. Pass --on-a-server if you really want them here."
+            )
         if options["fresh"]:
             self.stdout.write(self.style.WARNING(_wipe_demo_work()))
 

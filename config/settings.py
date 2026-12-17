@@ -260,7 +260,11 @@ LOGGING = {
     },
     "loggers": {
         "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
-        "apps": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "apps": {
+            "handlers": ["console"],
+            "level": config("LOG_LEVEL", default="INFO"),
+            "propagate": False,
+        },
     },
 }
 

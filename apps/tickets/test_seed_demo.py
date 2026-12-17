@@ -4,7 +4,7 @@ import re
 from io import StringIO
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
 from apps.items.models import Item
@@ -22,6 +22,7 @@ SUMMARY = re.compile(
 )
 
 
+@override_settings(DEBUG=True)  # the demo data refuses a server
 class SeedDemoTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user(
@@ -125,6 +126,7 @@ class SeedDemoTests(TestCase):
         assert not re.search(r"\b(?!example)\w+\.com\b", lowered), text
 
 
+@override_settings(DEBUG=True)  # the demo data refuses a server
 class SeedUxPassTests(TestCase):
     """M18: the demo shows page owners, Needs attention, and pinned forms."""
 
@@ -152,3 +154,16 @@ class SeedUxPassTests(TestCase):
         call_command("seed_demo", stdout=StringIO())
         portal.refresh_from_db()
         self.assertEqual(portal.request_forms, rearranged)
+
+
+class SeedDemoOnAServerTests(TestCase):
+    def test_refuses_when_debug_is_off(self):
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+        self.assertFalse(User.objects.filter(username="admin").exists())
+
+    def test_runs_when_asked_to(self):
+        call_command("seed_demo", "--on-a-server", stdout=StringIO())
+        self.assertTrue(User.objects.filter(username="admin").exists())
