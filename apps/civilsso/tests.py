@@ -408,6 +408,19 @@ class KeyFetchTests(TestCase):
         self.assertEqual(pem, "")
 
 
+class SettingsPageTests(TestCase):
+    def test_admin_page_links_the_icon(self):
+        # The page does not extend base.html; without its own icon link the
+        # browser falls back to /favicon.ico, which nothing serves.
+        admin = get_user_model().objects.create_superuser("cfgadmin_page", password="x")
+        self.client.force_login(admin)
+        r = self.client.get(reverse("civil-settings-page"))
+        self.assertEqual(r.status_code, 200, r.content)
+        html = r.content.decode()
+        self.assertIn('rel="icon"', html)
+        self.assertIn("img/jackil-logo.png", html)
+
+
 class CivilConfigTests(TestCase):
     def test_db_config_enables_without_env(self):
         admin = get_user_model().objects.create_superuser("cfgadmin_x", password="x")
