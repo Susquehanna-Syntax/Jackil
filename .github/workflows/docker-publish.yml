@@ -95,6 +95,21 @@ jobs:
             type=raw,value=rc-latest,enable=${{ contains(github.ref_name, '-rc') }}
             type=raw,value=ex-latest,enable=${{ contains(github.ref_name, '-ex') }}
 
+      # Nothing is pushed unless the image is non-root and has no compiler.
+      - name: Build the image to check
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: jackil:check
+          cache-from: type=gha
+
+      - name: Image is non-root and compiler-free
+        run: |
+          docker run --rm --entrypoint sh jackil:check \
+            -c 'test "$(id -u)" -eq 10001 && ! command -v gcc'
+
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
