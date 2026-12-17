@@ -93,6 +93,8 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertIn('command: ["python", "manage.py", "run_scheduler"]', block)
         self.assertIn("env_file: .env", block)
         self.assertIn("media_volume:/app/media", block)
+        # Without the key in /app/data the scheduler cannot read mailbox passwords.
+        self.assertIn("app_data:/app/data", block)
 
 
 class DevComposeTests(unittest.TestCase):

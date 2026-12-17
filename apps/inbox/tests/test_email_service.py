@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from django.core import mail
+from django.db import connection
 from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
@@ -11,6 +12,26 @@ from apps.tickets.models import Ticket, TicketMessage
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class InboxTests(TestCase):
+    def test_get_connection_uses_decrypted_password(self):
+        inbox = Inbox.objects.create(
+            name="SMTP",
+            email_address="smtp@acme.com",
+            smtp_host="mail.acme.com",
+            smtp_username="user",
+            smtp_password="p@ss",
+        )
+        # values_list() decrypts in this Django, so check the raw column.
+        with connection.cursor() as cur:
+            cur.execute(
+                f"SELECT smtp_password FROM {Inbox._meta.db_table} WHERE id = %s", [inbox.pk]
+            )
+            raw = cur.fetchone()[0]
+        self.assertTrue(raw.startswith("enc1:"))
+        self.assertNotEqual(raw, "p@ss")
+        # Load through from_db_value, then the connection must get plaintext.
+        inbox.refresh_from_db()
+        self.assertEqual(inbox.get_connection().password, "p@ss")
+
     def test_reply_to_address(self):
         inbox = Inbox(email_address="support@acme.com", name="Support")
         ticket = SimpleNamespace(pk=42, reply_token="0123456789abcdef")

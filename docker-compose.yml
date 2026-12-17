@@ -48,6 +48,8 @@ services:
     volumes:
       # Polled email lands as attachments under MEDIA_ROOT.
       - media_volume:/app/media
+      # The key that decrypts the mailbox passwords lives here.
+      - app_data:/app/data
     depends_on:
       web:
         condition: service_started

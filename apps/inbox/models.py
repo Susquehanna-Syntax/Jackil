@@ -2,6 +2,8 @@ from django.core.mail import get_connection
 from django.db import models
 from django.utils import timezone
 
+from config.crypto import EncryptedCharField
+
 
 class Inbox(models.Model):
     name = models.CharField(max_length=120)
@@ -13,15 +15,14 @@ class Inbox(models.Model):
     smtp_host = models.CharField(max_length=255, blank=True, default="")
     smtp_port = models.PositiveIntegerField(default=587)
     smtp_username = models.CharField(max_length=255, blank=True, default="")
-    # SECURITY TODO: encrypt at rest (e.g. django-fernet-fields)
-    smtp_password = models.CharField(max_length=255, blank=True, default="")
+    smtp_password = EncryptedCharField(max_length=512, blank=True, default="")
     smtp_use_tls = models.BooleanField(default=True)
 
     # Inbound (IMAP) — used in phase-04
     imap_host = models.CharField(max_length=255, blank=True, default="")
     imap_port = models.PositiveIntegerField(default=993)
     imap_username = models.CharField(max_length=255, blank=True, default="")
-    imap_password = models.CharField(max_length=255, blank=True, default="")
+    imap_password = EncryptedCharField(max_length=512, blank=True, default="")
     imap_use_ssl = models.BooleanField(default=True)
     imap_folder = models.CharField(max_length=120, default="INBOX")
 

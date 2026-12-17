@@ -170,6 +170,11 @@ STORAGES = {
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Writable state that must survive container restarts; the Docker image puts
+# it on the /app/data volume. The secrets encryption key (config/crypto.py)
+# is generated here on first boot — keep it out of database-only backups.
+DATA_DIR = Path(config("JACKIL_DATA_DIR", default=str(BASE_DIR / "data")))
+
 # Max upload size for ticket attachments (default 25 MB).
 MAX_ATTACHMENT_SIZE = config("MAX_ATTACHMENT_SIZE", default=25 * 1024 * 1024, cast=int)
 

@@ -28,6 +28,11 @@
   land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you want
   a prefix other than `TKT`.
 
+- **Mailbox passwords are encrypted** in the database. The key is created in
+  `/app/data`, so back up that volume together with the database, or set your
+  own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
+  from `SECRET_KEY`, so keep that unchanged.
+
 ### Added
 
 - `key` on tickets in the API. (#15)
