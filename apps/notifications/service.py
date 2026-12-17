@@ -6,6 +6,8 @@ def notify(recipients, verb, actor=None, ticket=None):
 
     ``recipients`` is one user or any iterable of users; returns the rows made.
     """
+    if recipients is None:  # e.g. the requester's account was deleted
+        return []
     if getattr(recipients, "pk", None) is not None:
         recipients = [recipients]
     created = []

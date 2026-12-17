@@ -91,19 +91,19 @@ class ShellTests(TestCase):
         self.assertEqual(profile["attrs"].get("data-tip"), "Your profile")
         self.assertEqual(accessible_name(profile), "Your profile")
 
-    def test_settings_and_logout_links_have_accessible_names(self):
-        # Issue #74: these two links hold only an SVG, so data-tip alone is
-        # not part of the accessible name.
+    def test_settings_link_and_logout_button_have_accessible_names(self):
+        # Issue #74: these two controls hold only an SVG, so data-tip alone is
+        # not part of the accessible name. Sign-out is a POST form's button.
         admin = User.objects.create_user("root", "root@x.com", "password123", role="admin")
         self.client.force_login(admin)
         html = self.client.get(reverse("tickets:dashboard")).content.decode()
-        links = _by_href(html)
-        for href, tip in (
-            (reverse("console:settings_home"), "Settings"),
-            (reverse("accounts:logout"), "Log out"),
-        ):
-            self.assertEqual(links[href]["attrs"].get("data-tip"), tip, href)
-            self.assertEqual(accessible_name(links[href]), tip, href)
+        settings_link = _by_href(html)[reverse("console:settings_home")]
+        self.assertEqual(settings_link["attrs"].get("data-tip"), "Settings")
+        self.assertEqual(accessible_name(settings_link), "Settings")
+        form = html[html.index(f'action="{reverse("accounts:logout")}"') :]
+        button = re.search(r"<button[^>]*>", form).group(0)
+        self.assertIn('data-tip="Log out"', button)
+        self.assertIn('aria-label="Log out"', button)
 
     def test_nav_icons_are_labelled_when_the_sidebar_is_expanded(self):
         # The collapsed icon-only links get their names from data-tip at

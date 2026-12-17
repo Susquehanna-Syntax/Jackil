@@ -105,6 +105,15 @@ class ManagePanelNotificationTests(TestCase):
         self._manage(ticket, resolve="1")
         self.assertFalse(Notification.objects.exists())
 
+    def test_resolving_a_ticket_whose_requester_is_gone(self):
+        ticket = self._ticket()
+        self.requester.delete()
+        ticket.refresh_from_db()
+        self._manage(ticket, resolve="1")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "resolved")
+        self.assertFalse(Notification.objects.exists())
+
     def test_priority_change_alone_leaves_status_and_notifications_alone(self):
         ticket = self._ticket(status="in_progress")
         Notification.objects.create(

@@ -119,7 +119,8 @@ class TicketDaysTests(TestCase):
     def test_csat_days_without_ratings_are_blank(self):
         ticket = self.closed()
         TicketRating.objects.create(ticket=ticket, score=5, created_at=self.now)
-        values = self.values("csat")
+        with mock.patch("apps.licensing.service.has_feature", return_value=True):
+            values = self.values("csat")
         self.assertEqual(values[-1], 5.0)
         self.assertEqual(values[:-1], [None] * 6, "an empty day must not read as a 0/5 score")
 
