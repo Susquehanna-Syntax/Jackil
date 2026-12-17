@@ -272,6 +272,11 @@ body {
 .sidebar-icon.active:hover { transform: scale(1.06); }
 .sidebar-icon svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+/* Sign-out is a POST form, so its control is a button wearing the icon's chrome. */
+.sidebar-signout { display: flex; align-items: center; margin: 0; }
+button.sidebar-signout { appearance: none; background: none; border: 0; font: inherit; }
+@media (max-width: 720px) { .sidebar-signout { flex: none; } }
+
 .sidebar-spacer { flex: 1; }
 
 .sidebar-avatar {

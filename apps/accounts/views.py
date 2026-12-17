@@ -7,6 +7,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from apps.mfa.totp import has_second_factor
 from apps.mfa.views import begin
@@ -113,6 +114,7 @@ def user_login(request):
 
 
 @login_required
+@require_POST
 def user_logout(request):
     logout(request)
     messages.success(request, "You have been logged out.")
