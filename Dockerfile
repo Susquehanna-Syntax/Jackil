@@ -17,6 +17,10 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY . .
 
+# Marks the image as a release build: apps/licensing/keys.py then ignores
+# JACKIL_LICENSE_PUBLIC_KEY and trusts only the production key.
+RUN touch /app/RELEASE_BUILD
+
 RUN chmod +x /app/entrypoint.sh
 
 EXPOSE 8000

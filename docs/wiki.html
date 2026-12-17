@@ -483,6 +483,7 @@ DEFAULT_FROM_EMAIL=support@acme.com</pre></div>
       </div>
       <div class="prose">
         <p>The container runs <code>gunicorn</code> with three workers on port <code>8000</code>. Its entrypoint applies migrations and collects static files on every start, so an upgrade is a new image and a restart. Static files are served by WhiteNoise from inside the container; uploaded attachments live in <code>/app/media</code> and must be on a volume.</p>
+        <p>A release image carries a <code>/app/RELEASE_BUILD</code> marker, so it trusts only SQSY's own signing key for licences and ignores <code>JACKIL_LICENSE_PUBLIC_KEY</code>. That variable works in a source checkout, where the marker is absent.</p>
         <h3>docker-compose.yml for a server</h3>
       </div>
       <div class="code-block"><span class="code-label">yaml</span><pre>services:
