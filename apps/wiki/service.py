@@ -268,10 +268,18 @@ class TreeNode:
 
 
 def page_tree(space) -> list[TreeNode]:
-    """The space's pages as nested nodes, each level in the editor's order."""
+    """The space's pages as nested nodes, each level in the editor's order.
+
+    A page whose parent lives in another space (left behind by a move before
+    moves carried their branch) is shown as a root here, so it never drops out
+    of every tree.
+    """
+    pages = list(space.pages.all().order_by("order", "title", "pk"))
+    here = {page.pk for page in pages}
     by_parent: dict[int | None, list[Page]] = {}
-    for page in space.pages.all().order_by("order", "title", "pk"):
-        by_parent.setdefault(page.parent_id, []).append(page)
+    for page in pages:
+        parent_id = page.parent_id if page.parent_id in here else None
+        by_parent.setdefault(parent_id, []).append(page)
 
     def build(parent_id, depth, seen):
         nodes = []
@@ -284,6 +292,29 @@ def page_tree(space) -> list[TreeNode]:
         return nodes
 
     return build(None, 0, frozenset())
+
+
+def move_branch(page: Page, from_space_id) -> int:
+    """Move every descendant of ``page`` still in ``from_space_id`` into
+    ``page``'s space. Returns how many moved.
+
+    Only the part of the branch that was in the old space follows: a page that
+    was already somewhere else stays put."""
+    children: dict[int, list[tuple[int, int]]] = {}
+    for pk, parent_id, space_id in Page.objects.values_list("pk", "parent_id", "space_id"):
+        children.setdefault(parent_id, []).append((pk, space_id))
+    moving: list[int] = []
+    frontier = [page.pk]
+    seen = {page.pk}
+    while frontier:
+        current = frontier.pop()
+        for pk, space_id in children.get(current, []):
+            if pk in seen or space_id != from_space_id:
+                continue
+            seen.add(pk)
+            moving.append(pk)
+            frontier.append(pk)
+    return Page.objects.filter(pk__in=moving).update(space_id=page.space_id)
 
 
 def reading_order(nodes: list[TreeNode]) -> list[Page]:

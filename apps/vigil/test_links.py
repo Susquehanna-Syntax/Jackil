@@ -143,6 +143,55 @@ class ResolverTests(TestCase):
 
         self.assertEqual(target.tone, "")
 
+    def test_a_url_that_is_not_an_http_url_or_a_path_is_dropped(self):
+        for url, kept in (
+            ("https://vigil.example.gov/#open/host/42", "https://vigil.example.gov/#open/host/42"),
+            ("http://vigil.example.gov/host/42", "http://vigil.example.gov/host/42"),
+            ("/tickets/1/", "/tickets/1/"),
+            ("  /tickets/1/  ", "/tickets/1/"),
+            ("javascript:alert(1)", ""),
+            ("JavaScript:alert(1)", ""),
+            ("data:text/html;base64,PHNjcmlwdD4=", ""),
+            ("//vigil.example.gov/host/42", ""),
+            ("HTTPS:vigil.example.gov/host/42", ""),
+            ("/https://vigil.example.gov/", "/https://vigil.example.gov/"),
+            ("java\nscript:alert(1)", ""),
+            ("", ""),
+        ):
+            with self.subTest(url=url):
+                item = dict(HOST_ITEM, url=url)
+                fake = FakeClient(items={"42": item})
+                with patch.object(vigil_links, "get_client", return_value=fake):
+                    target = VigilResolver("host").resolve(["42"], self.agent)["42"]
+
+                self.assertEqual(target.url, kept)
+
+    def test_a_search_result_url_is_filtered_the_same_way(self):
+        fake = FakeClient(results=[dict(HOST_ITEM, url="javascript:alert(1)")])
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            targets = VigilResolver("host").search("mail", self.agent, 5)
+
+        self.assertEqual([t.url for t in targets], [""])
+
+    def test_a_wiki_chip_for_a_host_without_a_safe_url_is_not_a_link(self):
+        from apps.wiki.markdown import render
+
+        fake = FakeClient(items={"42": dict(HOST_ITEM, url="javascript:alert(1)")})
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            html = str(render("[[vigil:host:42]]", user=self.agent))
+
+        self.assertIn('<span class="dl-chip tc-mint">mail-01<small>Online</small></span>', html)
+        self.assertNotIn("javascript:", html.lower())
+
+    def test_a_wiki_chip_for_a_host_with_a_usable_url_is_still_a_link(self):
+        from apps.wiki.markdown import render
+
+        fake = FakeClient(items={"42": HOST_ITEM})
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            html = str(render("[[vigil:host:42]]", user=self.agent))
+
+        self.assertIn('href="https://vigil.example.gov/#open/host/42"', html)
+
     def test_from_url_reads_a_vigil_deep_link_for_its_kind_only(self):
         with patch.object(vigil_links, "VigilConnection") as connection:
             connection.get_solo.return_value.base_url = "https://vigil.example.gov"
@@ -212,6 +261,17 @@ class ItemHostTests(TestCase):
         self.assertContains(response, "Open in Vigil")
         self.assertEqual(fake.detail_calls, [("host", "42")])
 
+    def test_item_offers_no_open_in_vigil_link_for_an_unsafe_host_url(self):
+        self.client.force_login(self.agent)
+        item = self.make_item(vigil_host_id="42")
+        fake = FakeClient(host=dict(HOST_ITEM, url="javascript:alert(1)"))
+        with patch.object(vigil_hosts, "get_client", return_value=fake):
+            response = self.client.get(f"/items/{item.pk}/")
+
+        self.assertContains(response, "mail-01")
+        self.assertNotIn("Open in Vigil", response.content.decode())
+        self.assertNotIn("javascript:", response.content.decode().lower())
+
     def test_item_suggests_a_host_by_attribute_and_links_it(self):
         self.client.force_login(self.agent)
         item = self.make_item(attributes={"Host": "mail-01"})
@@ -265,9 +325,36 @@ class ItemHostTests(TestCase):
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Vigil host cleared."), messages)
 
-    def test_link_host_with_vigil_down_still_links_and_says_the_id(self):
+    def test_a_get_does_not_clear_the_linked_host(self):
         self.client.force_login(self.agent)
-        item = self.make_item()
+        item = self.make_item(vigil_host_id="42")
+        with patch.object(vigil_hosts, "get_client", return_value=None):
+            response = self.client.get(f"/items/{item.pk}/vigil-host/")
+
+        self.assertEqual(response.status_code, 405)
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+
+    def test_linking_a_host_vigil_does_not_have_is_refused(self):
+        self.client.force_login(self.agent)
+        # The link can be typed in by hand on the edit form too, so Vigil not
+        # having a host is an answer this view must give.
+        item = self.make_item(vigil_host_id="42")
+        fake = FakeClient(host=None)
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "99"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+        self.assertEqual(fake.detail_calls, [("host", "99")])
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "No Vigil host with that id."), messages)
+
+    def test_a_host_id_that_is_already_linked_survives_vigil_being_down(self):
+        self.client.force_login(self.agent)
+        item = self.make_item(vigil_host_id="42")
         fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
         with patch("apps.items.views.get_client", return_value=fake):
             response = self.client.post(
@@ -278,3 +365,17 @@ class ItemHostTests(TestCase):
         self.assertEqual(item.vigil_host_id, "42")
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Linked to Vigil host 42."), messages)
+
+    def test_linking_a_new_host_needs_vigil_to_answer(self):
+        self.client.force_login(self.agent)
+        item = self.make_item()
+        fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "42"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "")
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "Can't reach Vigil at vigil.example.gov."), messages)

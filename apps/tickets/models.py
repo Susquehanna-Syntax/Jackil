@@ -13,6 +13,17 @@ def new_reply_token():
     return secrets.token_hex(8)
 
 
+STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"]
+PRIORITY_VALUES = ["critical", "high", "medium", "low"]
+
+#: Shown wherever a ticket names someone whose account has been deleted.
+DELETED_USER_LABEL = "Deleted user"
+
+#: Message kinds that only ever come from a named account, so an empty author
+#: means the account is gone rather than "System" or an email sender.
+ACCOUNT_BOUND_KINDS = ["reply", "note"]
+
+
 class Ticket(models.Model):
     PRIORITY_CHOICES = [
         ("critical", "Critical"),
@@ -34,7 +45,11 @@ class Ticket(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     created_by = models.ForeignKey(
-        "accounts.User", on_delete=models.CASCADE, related_name="created_tickets"
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_tickets",
     )
     assigned_to = models.ForeignKey(
         "accounts.User",
@@ -63,8 +78,9 @@ class Ticket(models.Model):
     response_breached = models.BooleanField(default=False)
     resolution_breached = models.BooleanField(default=False)
     # SLA clock pausing (e.g. while Pending). sla_paused_at is set while the
-    # clock is frozen; sla_paused_seconds accumulates across pause cycles so
-    # due dates can be recomputed correctly after a priority change.
+    # clock is frozen; sla_paused_seconds accumulates the *working* seconds
+    # banked across pause cycles, so due dates can be recomputed correctly
+    # after a priority change.
     sla_paused_at = models.DateTimeField(null=True, blank=True)
     sla_paused_seconds = models.PositiveIntegerField(default=0)
     # Goes in the Reply-To address (support+t-<token>@...). Inbound mail is
@@ -75,9 +91,26 @@ class Ticket(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=STATUS_VALUES), name="ticket_status_valid"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(priority__in=PRIORITY_VALUES), name="ticket_priority_valid"
+            ),
+        ]
+        # Meta cannot read Ticket's class attributes, so the allowed values
+        # are the module-level STATUS_VALUES / PRIORITY_VALUES. Keep them in
+        # step with STATUS_CHOICES / PRIORITY_CHOICES (a test checks this).
 
     def __str__(self):
         return f"{self.title} (#{self.pk})"
+
+    def creator_display(self):
+        """Creator's name, or a placeholder once the account is deleted."""
+        if self.created_by_id is None:
+            return DELETED_USER_LABEL
+        return self.created_by.get_full_name() or self.created_by.username
 
     @property
     def tag_list(self):
@@ -151,7 +184,7 @@ class TicketMessage(models.Model):
 
     @property
     def author_display(self):
-        if self.author:
+        if self.author_id:
             return self.author.get_full_name() or self.author.username
         if self.from_email:
             return self.from_email

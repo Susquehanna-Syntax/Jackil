@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.urls import reverse
 
@@ -13,6 +14,12 @@ REPORTS = ("burndown", "velocity", "flow")
 
 
 class ReportsTest(MetricsTest):
+    def setUp(self):
+        super().setUp()
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
+
     def show_cost_to_agents(self):
         CostSettings.objects.filter(pk=1).update(show_cost_totals_to_agents=True)
 

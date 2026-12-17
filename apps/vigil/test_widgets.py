@@ -172,6 +172,14 @@ class VigilWidgetsTests(TestCase):
         self.assertEqual(envelope["shape"], "stat")
         self.assertEqual(envelope["data"]["label"], "This Vigil widget no longer exists.")
 
+    def test_remote_widget_href_that_is_not_a_link_shape_is_dropped(self):
+        self.client_obj.payload = {
+            "shape": "stat",
+            "data": {"value": 3, "label": "Alerts firing", "href": "javascript:alert(1)"},
+        }
+        envelope = remote_widget_data("vigil:stat", {}, self.agent)
+        self.assertEqual(envelope["data"]["href"], "")
+
     def test_bad_remote_payload_becomes_a_message(self):
         for payload in (
             {"shape": "bubble", "data": {}},

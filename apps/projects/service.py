@@ -116,6 +116,64 @@ def _unfreeze(issue) -> None:
     )
 
 
+def rename_category(user, column, category) -> int:
+    """Give one column a new category. See `recategorise_columns`."""
+    return recategorise_columns(user, column.project, {column.pk: category})
+
+
+def recategorise_columns(user, project, wanted) -> int:
+    """Apply new categories to a project's columns, all at once.
+
+    ``wanted`` maps column pk to its new category; columns left out keep
+    theirs. The result must still hold a to-do and a done column, judged on the
+    whole set so two columns can trade places in one save. Issues sitting in a
+    column that enters or leaves done are completed or reopened exactly as if
+    they had been dragged there with `move_issue`, with a "moved" event each.
+    Answers how many issues crossed the done line.
+    """
+    if not is_admin(user):
+        raise PermissionDenied("Only admins can change columns.")
+    valid = {value for value, _ in Column.CATEGORY_CHOICES}
+    with transaction.atomic():
+        columns = list(project.columns.select_for_update().order_by("order", "id"))
+        final = {column.pk: wanted.get(column.pk, column.category) for column in columns}
+        if not set(final.values()) <= valid:
+            raise ValidationError("Unknown column category.")
+        if "todo" not in final.values() or "done" not in final.values():
+            raise ValidationError("A project needs at least one to-do column and one done column.")
+        crossed = 0
+        for column in columns:
+            before, after = column.category, final[column.pk]
+            if before == after:
+                continue
+            Column.objects.filter(pk=column.pk).update(category=after)
+            column.category = after
+            entering_done = after == "done"
+            if not entering_done and before != "done":
+                continue
+            for issue in Issue.objects.filter(column=column).select_for_update().order_by("id"):
+                if entering_done:
+                    if issue.completed_at is None:
+                        issue.completed_at = timezone.now()
+                        issue.save(update_fields=["completed_at"])
+                    cost.freeze_cost(issue)
+                else:
+                    _unfreeze(issue)
+                _record(
+                    issue,
+                    "moved",
+                    user,
+                    {
+                        "from": column.pk,
+                        "to": column.pk,
+                        "from_category": before,
+                        "to_category": after,
+                    },
+                )
+                crossed += 1
+    return crossed
+
+
 def rank_between(issue, siblings, before) -> None:
     """Rank `issue` just above `before` in `siblings`, or last when None.
 

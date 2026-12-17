@@ -1,3 +1,5 @@
+from zoneinfo import available_timezones
+
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -69,7 +71,7 @@ def _enforce_single_default(inbox):
 
 @admin_required
 def sla_settings(request):
-    from apps.sla.models import WEEKDAYS, BusinessSchedule, SLATarget
+    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLATarget
 
     targets = list(SLATarget.objects.all())
     schedule = BusinessSchedule.active()
@@ -93,6 +95,11 @@ def sla_settings(request):
         selected_days = request.POST.getlist("workdays")
         if selected_days:
             schedule.workdays = ",".join(d for d in selected_days if d.isdigit())
+        zone = request.POST.get("timezone", "").strip()
+        if zone in available_timezones():
+            schedule.timezone = zone
+        elif zone:
+            messages.error(request, f"Unknown time zone {zone!r}; kept {schedule.timezone}.")
         schedule.save()
 
         messages.success(request, "SLA policies updated.")
@@ -101,8 +108,10 @@ def sla_settings(request):
     ctx = {
         "targets": targets,
         "schedule": schedule,
+        "sla_check_status": SlaCheckStatus.get_solo(),
         "weekdays": WEEKDAYS,
         "schedule_days": schedule.workday_set(),
+        "timezones": sorted(available_timezones()),
         "section": "sla",
     }
     return render(request, "console/sla_settings.html", ctx)
@@ -292,14 +301,14 @@ def webhook_create(request):
 def webhook_edit(request, pk):
     from apps.api.models import Webhook
 
+    webhook = get_object_or_404(Webhook, pk=pk)
+    return _webhook_form(request, webhook)
+
+
+def _webhook_form(request, webhook):
     from .forms import webhook_form_class
 
     WebhookForm = webhook_form_class()
-    webhook = get_object_or_404(Webhook, pk=pk)
-    return _webhook_form(request, webhook, WebhookForm)
-
-
-def _webhook_form(request, webhook, WebhookForm):
     if request.method == "POST":
         form = WebhookForm(request.POST, instance=webhook)
         if form.is_valid():

@@ -8,6 +8,8 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 
 from apps.dashboards.contract import envelope
+from apps.licensing.gates import business_page
+from apps.reports.csvsafe import safe_row
 
 from . import metrics, permissions
 from .models import CostSettings, Project, Sprint
@@ -74,6 +76,9 @@ def reports_cost_csv(request, key):
     """The cost table as a downloadable file; the same permission rules apply."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
+    gated = business_page(request, "csv_export", what="CSV export")
+    if gated is not None:
+        return gated
     project = get_object_or_404(Project, key=key.upper())
     by = request.GET.get("by", "epic")
     try:
@@ -84,9 +89,9 @@ def reports_cost_csv(request, key):
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{project.key}-cost-{by}.csv"'
     writer = csv.writer(response)
-    writer.writerow(payload["columns"])
+    writer.writerow(safe_row(payload["columns"]))
     for row in payload["rows"]:
-        writer.writerow(row)
+        writer.writerow(safe_row(row))
     return response
 
 
