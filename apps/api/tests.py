@@ -240,6 +240,7 @@ class WebhookQueueTests(TestCase):
             )
         delivery = WebhookDelivery.objects.get()
         with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 200
             deliver(delivery)
         sent = json.loads(mock_open.call_args.args[0].data)["ticket"]
         self.assertEqual(
