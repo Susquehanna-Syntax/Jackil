@@ -265,6 +265,27 @@ class KeyFilePlacementTests(TestCase):
             crypto.encrypt_text("hunter2")
         self.assertTrue((self.data_dir / "encryption_key").exists())
 
+    def test_the_key_file_appears_only_once_it_is_whole(self):
+        path = self.data_dir / "encryption_key"
+        seen = []
+        real_fdopen = crypto.os.fdopen
+
+        def watching_fdopen(fd, *args, **kwargs):
+            handle = real_fdopen(fd, *args, **kwargs)
+            real_write = handle.write
+
+            def write(data):
+                seen.append(path.exists())  # what another worker would see now
+                return real_write(data)
+
+            handle.write = write
+            return handle
+
+        with patch.object(crypto.os, "fdopen", watching_fdopen):
+            crypto._write_key_file(path, Fernet.generate_key())
+        self.assertEqual(seen, [False])
+        self.assertTrue(path.exists())
+
     def test_a_second_worker_gets_the_first_workers_key_whole(self):
         first = Fernet.generate_key()
         crypto._write_key_file(self.data_dir / "encryption_key", first)
