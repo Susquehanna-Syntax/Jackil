@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -5,6 +6,7 @@ from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.portals.models import Portal
 
 
 class ShellTests(TestCase):
@@ -37,6 +39,94 @@ class ShellTests(TestCase):
         self.assertIn("sqsy-theme", html)
         self.assertIn("jackil-sidebar", html)
         self.assertIn("IBM+Plex+Mono", html)
+
+
+class CsrfTokenTagTests(TestCase):
+    """``getCsrf()`` (static/js/jackil-ui.js) read only the csrftoken cookie,
+    which Django writes only in a response that asked for a token.
+    A fetch call never carries one, so an admin whose first page of the session
+    is the Help center — after SAML or Civil sign-in, or after cookies are
+    cleared — sends an empty ``X-CSRFToken`` and Save comes back 403. base.html's
+    meta tag hands out the token on such a response."""
+
+    TOKEN_TAG = re.compile(r'<meta name="csrf-token" content="([a-zA-Z0-9]{64})"')
+    GET_CSRF = re.compile(r"function getCsrf\(\) \{.*?\n\}", re.S)
+
+    def setUp(self):
+        self.admin = User.objects.create_user("csrf-admin", "ca@x.com", "password123", role="admin")
+        self.slug = Portal.objects.get(is_default=True).slug
+
+    def test_the_pin_save_page_carries_a_token_to_a_cookieless_browser(self):
+        """A browser holding only a session cookie — the issue's repro — gets a
+        token from the Help center's page itself."""
+        self.client.force_login(self.admin)
+        bearer = Client(SERVER_NAME="localhost")
+        bearer.cookies["sessionid"] = self.client.cookies["sessionid"]
+
+        resp = bearer.get(reverse("portals:portal", args=[self.slug]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("/pins/", resp.content.decode())
+        self.assertIsNotNone(
+            self.TOKEN_TAG.search(resp.content.decode()), "the page carries no token"
+        )
+
+    def test_another_fetch_only_page_carries_a_token_too(self):
+        """``/wiki/<slug>/`` has no form of its own; the preview POST inside it
+        is a fetch too."""
+        from apps.wiki.models import Page, Space
+
+        space = Space.objects.create(name="Csrf tests")
+        page = Page.objects.create(space=space, title="A page", body="no forms here")
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("wiki:page_detail", args=[page.slug]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNotNone(
+            self.TOKEN_TAG.search(resp.content.decode()), "the page carries no token"
+        )
+
+    def test_the_page_also_leaves_a_cookie_for_later_requests(self):
+        """Rendering the tag asks Django for a token, so the same response sets
+        the csrftoken cookie and later pages can read it as before."""
+        self.client.force_login(self.admin)
+        bearer = Client(SERVER_NAME="localhost")
+        bearer.cookies["sessionid"] = self.client.cookies["sessionid"]
+        resp = bearer.get(reverse("portals:portal", args=[self.slug]))
+        self.assertIsNotNone(self.TOKEN_TAG.search(resp.content.decode()))
+        self.assertIn(settings.CSRF_COOKIE_NAME, resp.cookies)
+
+    def test_get_csrf_falls_back_to_the_meta_tag(self):
+        """The JS half: with no cookie to read, getCsrf() takes the token from
+        base.html's meta tag instead of returning an empty header."""
+        js = (Path(settings.BASE_DIR) / "static/js/jackil-ui.js").read_text()
+        match = self.GET_CSRF.search(js)
+        self.assertIsNotNone(match, "getCsrf() is no longer the function this covers")
+        body = match.group(0)
+        self.assertIn("document.cookie", body, "the cookie is no longer read first")
+        self.assertIn('meta[name="csrf-token"]', body)
+
+    def test_the_save_is_refused_with_no_token_then_accepted_with_the_page_s(self):
+        """Nothing to send gets 403; the token on the page is what turns that
+        into a saved order."""
+        self.client.force_login(self.admin)
+        bearer = Client(SERVER_NAME="localhost", enforce_csrf_checks=True)
+        bearer.cookies["sessionid"] = self.client.cookies["sessionid"]
+        pins = reverse("portals:portal_pins", args=[self.slug])
+
+        refused = bearer.post(
+            pins, data='{"forms": [], "spaces": []}', content_type="application/json"
+        )
+        self.assertEqual(refused.status_code, 403)
+
+        page = bearer.get(reverse("portals:portal", args=[self.slug]))
+        match = self.TOKEN_TAG.search(page.content.decode())
+        self.assertIsNotNone(match, "the page carries no token")
+        accepted = bearer.post(
+            pins,
+            data='{"forms": [], "spaces": []}',
+            content_type="application/json",
+            headers={"x-csrftoken": match.group(1)},
+        )
+        self.assertEqual(accepted.status_code, 200)
 
 
 class StylesheetTokenTests(SimpleTestCase):

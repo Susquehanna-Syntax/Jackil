@@ -113,6 +113,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "sla",
     },
     "csat": {
+        "needs": "csat",
         "title": "Satisfaction",
         "description": "Average satisfaction score per day of rating.",
         "chart": "line",

@@ -1,0 +1,116 @@
+import logging
+import os
+import signal
+import threading
+import time
+
+from django.core.management import call_command
+from django.core.management.base import BaseCommand
+from django.db import close_old_connections, connection
+
+logger = logging.getLogger("jackil.scheduler")
+
+POLL_INBOX_SECONDS_ENV = "JACKIL_POLL_INBOX_SECONDS"
+CHECK_SLA_SECONDS_ENV = "JACKIL_CHECK_SLA_SECONDS"
+WEBHOOK_SECONDS_ENV = "JACKIL_WEBHOOK_SECONDS"
+
+DEFAULT_POLL_INBOX_SECONDS = 60
+DEFAULT_CHECK_SLA_SECONDS = 300
+DEFAULT_WEBHOOK_SECONDS = 15
+
+# SIGTERM has to stop the container inside Docker's grace period, so the loop
+# never sleeps in one piece for longer than this.
+SLEEP_STEP_SECONDS = 5
+
+
+def _env_seconds(name, default):
+    raw = os.environ.get(name, "")
+    return int(raw) if raw.strip().isdigit() else default
+
+
+class Command(BaseCommand):
+    help = "Run poll_inbox, check_sla and deliver_webhooks on an interval until stopped."
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.stopped = False
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--inbox-seconds",
+            type=int,
+            default=_env_seconds(POLL_INBOX_SECONDS_ENV, DEFAULT_POLL_INBOX_SECONDS),
+            help="Seconds between inbox polls.",
+        )
+        parser.add_argument(
+            "--sla-seconds",
+            type=int,
+            default=_env_seconds(CHECK_SLA_SECONDS_ENV, DEFAULT_CHECK_SLA_SECONDS),
+            help="Seconds between SLA checks.",
+        )
+        parser.add_argument(
+            "--webhook-seconds",
+            type=int,
+            default=_env_seconds(WEBHOOK_SECONDS_ENV, DEFAULT_WEBHOOK_SECONDS),
+            help="Seconds between sends of queued webhooks.",
+        )
+        parser.add_argument(
+            "--once",
+            action="store_true",
+            help="Run each job once and exit.",
+        )
+
+    def handle(self, *args, **options):
+        signal.signal(signal.SIGTERM, self._stop)
+        signal.signal(signal.SIGINT, self._stop)
+
+        inbox_interval = options["inbox_seconds"]
+        sla_interval = options["sla_seconds"]
+        webhook_interval = options["webhook_seconds"]
+
+        if options["once"]:
+            for name in ("poll_inbox", "check_sla", "deliver_webhooks"):
+                self._run_job(name)
+            return
+
+        # Webhook receivers are outside Jackil's control: a slow one must not
+        # hold up mail polling or SLA checks, so webhooks get their own thread.
+        webhooks = threading.Thread(
+            target=self._loop,
+            args=({"deliver_webhooks": webhook_interval},),
+            name="jackil-webhooks",
+            daemon=True,
+        )
+        webhooks.start()
+        self._loop({"poll_inbox": inbox_interval, "check_sla": sla_interval})
+        webhooks.join(timeout=SLEEP_STEP_SECONDS * 2)
+
+    def _loop(self, intervals):
+        """Run each job when it falls due, until the scheduler is stopped."""
+        due = dict.fromkeys(intervals, 0.0)
+        try:
+            while not self.stopped:
+                for name, interval in intervals.items():
+                    if time.monotonic() >= due[name]:
+                        self._run_job(name)
+                        due[name] = time.monotonic() + interval
+                self._sleep_until(min(due.values()))
+        finally:
+            connection.close()
+
+    def _stop(self, signum, frame):
+        self.stopped = True
+
+    def _run_job(self, name):
+        close_old_connections()
+        try:
+            call_command(name)
+        except Exception:
+            logger.exception("%s failed; scheduler keeps running", name)
+
+    def _sleep_until(self, deadline):
+        while not self.stopped:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, SLEEP_STEP_SECONDS))

@@ -1,5 +1,7 @@
 """The reports API and the two pages: visibility, ownership, data and CSV."""
 
+from unittest import mock
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -127,6 +129,9 @@ class WidgetCatalogTests(ReportTestCase):
 
 class ReportDataTests(ReportTestCase):
     def setUp(self):
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
         super().setUp()
         self.client = APIClient()
         self.client.force_authenticate(self.agent)

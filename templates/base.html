@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  {# getCsrf() in static/js/jackil-ui.js falls back to this when the page left no csrftoken cookie. #}
+  {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
   <script>
     // Apply the saved theme and sidebar state before first paint.
     // Must match THEMES / setTheme / toggleSidebar in static/js/jackil-ui.js.

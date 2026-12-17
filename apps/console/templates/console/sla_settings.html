@@ -7,6 +7,14 @@
   measured against the business-hours schedule below.
 </p>
 
+<p style="color: var(--text-3); font-size: 13px; margin: 0 0 20px;">
+  {% if sla_check_status.last_run_at %}
+  Last SLA check: {{ sla_check_status.last_run_at|date:"M j, Y H:i" }} — {{ sla_check_status.last_status }}
+  {% else %}
+  SLA checks have not run yet: is the scheduler service running?
+  {% endif %}
+</p>
+
 <form method="post">
   {% csrf_token %}
 
