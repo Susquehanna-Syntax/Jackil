@@ -383,8 +383,14 @@ document.addEventListener('DOMContentLoaded', function() {
                value="{% if ticket.due_at %}{{ ticket.due_at|date:'Y-m-d\TH:i' }}{% endif %}">
       </div>
     </div>
-    <input type="hidden" name="assigned_users" id="assigned_users_input" value="">
+    <input type="hidden" name="assigned_users" id="assigned_users_input" value="{% for u in ticket.assigned_users.all %}{{ u.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
     <div class="modal-footer">
+      {% if ticket.status != "resolved" %}
+      <button class="btn btn-outline" type="submit" name="resolve" value="1">Resolve</button>
+      {% endif %}
+      {% if ticket.status != "closed" %}
+      <button class="btn btn-ghost" type="submit" name="close" value="1">Close</button>
+      {% endif %}
       <button class="btn btn-outline" id="manage_cancel" type="button">Cancel</button>
       <button class="btn btn-mint" type="submit">
         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
@@ -421,6 +427,7 @@ document.addEventListener('DOMContentLoaded', function() {
     selectedIds.add({{ u.pk }});
     {% endfor %}
     updateTags();
+    updateHiddenInput();
     searchInput.value = '';
     JackilModal.open('manage_modal', triggerEl || document.activeElement);
     searchInput.focus();
@@ -532,8 +539,6 @@ document.addEventListener('DOMContentLoaded', function() {
       toggleUser(parseInt(removeBtn.dataset.id));
     }
   });
-
-  updateHiddenInput();
 
   // ── Composer: reply/note tabs + attachment filenames ──
   const composer = document.getElementById('composer');

@@ -1,13 +1,23 @@
 from .models import Notification
 
 
-def notify(recipient, verb, actor=None, ticket=None):
-    """Create a notification, skipping self-notifications and missing recipients."""
-    if recipient is None:
-        return None
-    if actor is not None and actor.pk == recipient.pk:
-        return None
-    return Notification.objects.create(recipient=recipient, actor=actor, verb=verb, ticket=ticket)
+def notify(recipients, verb, actor=None, ticket=None):
+    """Create notifications, skipping self-notifications and missing recipients.
+
+    ``recipients`` is one user or any iterable of users; returns the rows made.
+    """
+    if getattr(recipients, "pk", None) is not None:
+        recipients = [recipients]
+    created = []
+    for recipient in recipients:
+        if recipient is None:
+            continue
+        if actor is not None and actor.pk == recipient.pk:
+            continue
+        created.append(
+            Notification.objects.create(recipient=recipient, actor=actor, verb=verb, ticket=ticket)
+        )
+    return created
 
 
 def notify_ticket_participants(ticket, verb, actor=None, exclude=None):
