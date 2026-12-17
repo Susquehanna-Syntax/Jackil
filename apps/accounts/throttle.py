@@ -93,6 +93,27 @@ def is_blocked(username, ip) -> bool:
     return _in_window().filter(ip=ip).count() >= MAX_FAILURES_PER_IP
 
 
+def begin_attempt(username, ip):
+    """Count this guess before it is tried; returns ``(blocked, attempt)``.
+
+    The row goes in first and the count includes it, so guesses sent at the
+    same moment cannot all slip under the limit together. A refused guess takes
+    its row back out, so a lock still expires. Otherwise the caller keeps the
+    row for a wrong answer, or clears the account's rows for a right one.
+    """
+    attempt = LoginAttempt.objects.create(username=_name_key(username), ip=ip or None)
+    name = attempt.username
+    window = _in_window().filter(pk__lte=attempt.pk)
+    over = bool(name) and window.filter(username__iexact=name).count() > MAX_FAILURES_PER_USERNAME
+    if not over and ip:
+        over = window.filter(ip=ip).count() > MAX_FAILURES_PER_IP
+    if over:
+        attempt.delete()
+        return True, None
+    LoginAttempt.objects.filter(created_at__lt=timezone.now() - KEEP_FOR).delete()
+    return False, attempt
+
+
 def record_failure(username, ip) -> None:
     """Count one failed guess, then drop rows nobody counts any more.
 

@@ -34,7 +34,7 @@ from webauthn.helpers.exceptions import (
     InvalidRegistrationResponse,
 )
 
-from apps.accounts.throttle import client_ip, is_blocked, record_failure
+from apps.accounts.throttle import begin_attempt, client_ip
 
 from . import conf, keys, recovery
 from .models import MfaProfile
@@ -234,13 +234,14 @@ def verify(request):
             # message is the one the per-account code limit already answers
             # with, so a locked step and a wrong code look the same page.
             username, ip = user.get_username(), client_ip(request)
-            if is_blocked(username, ip):
+            blocked, attempt = begin_attempt(username, ip)
+            if blocked:
                 error = TOO_MANY
             else:
                 ok, err = consume_totp(user, code, request)
                 if ok:
+                    attempt.delete()  # a right answer is not a guess
                     return redirect(_finish(request, user, state))
-                record_failure(username, ip)
                 error = err
 
     return render(

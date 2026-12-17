@@ -93,6 +93,22 @@ class PasswordStepThrottleTests(ThrottleTestCase):
         self.assertEqual(flash(locked)[-1], flash(bad)[-1])
         self.assertEqual(page_of(locked), page_of(bad))
 
+    def test_guesses_in_flight_at_once_share_the_limit(self):
+        """Each guess counts before its password is checked, so guesses sent
+        together cannot all pass the check before any of them is recorded."""
+        make("aria")
+        tried = []
+
+        def slow_wrong_guess(request, **credentials):
+            tried.append(1)
+            if len(tried) < MAX_FAILURES_PER_USERNAME + 3:
+                self._post("aria")  # the next guess arrives while this one is checked
+            return None
+
+        with mock.patch("apps.accounts.views.authenticate", side_effect=slow_wrong_guess):
+            self._post("aria")
+        self.assertEqual(len(tried), MAX_FAILURES_PER_USERNAME)
+
     def test_authenticate_not_called_when_blocked(self):
         make("aria")
         self._fail("aria", MAX_FAILURES_PER_USERNAME)

@@ -14,7 +14,7 @@ from apps.mfa.views import begin
 
 from .mfa_policy import required
 from .models import User
-from .throttle import clear_username_failures, client_ip, is_blocked, record_failure
+from .throttle import begin_attempt, clear_username_failures, client_ip
 
 
 class RegisterForm(forms.ModelForm):
@@ -90,7 +90,8 @@ def user_login(request):
             # without touching authenticate(): the guess is refused on the
             # count alone. A locked attempt also writes no row of its own, so
             # the lock-out always expires.
-            if is_blocked(username, ip):
+            blocked, _attempt = begin_attempt(username, ip)
+            if blocked:
                 messages.error(request, "Invalid username or password.")
             else:
                 user = authenticate(
@@ -116,7 +117,6 @@ def user_login(request):
                         request, f"Welcome back, {user.get_full_name() or user.username}!"
                     )
                     return redirect("tickets:dashboard")
-                record_failure(username, ip)
                 messages.error(request, "Invalid username or password.")
     else:
         form = LoginForm()
