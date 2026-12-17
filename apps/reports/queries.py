@@ -81,12 +81,13 @@ def _closed_in(tickets, start, end):
 
 
 def _median_hours(pairs):
-    """Median hours from created_at to *until*, or 0 with no data."""
+    """Median hours from created_at to *until*, or None with no data: a 0
+    would plot as an instant response."""
     hours = [
         (until - created).total_seconds() / 3600 for created, until in pairs if until is not None
     ]
     if not hours:
-        return 0
+        return None
     return round(statistics.median(hours), 1)
 
 
@@ -103,7 +104,11 @@ def ticket_volume(tickets, start, end):
 
 
 def sla_compliance(tickets, start, end):
-    """Share of per-day closures that met their resolution due date."""
+    """Share of per-day closures that met their resolution due date.
+
+    A day with nothing to measure is ``None`` rather than 0: an empty day is
+    not a day of total failure, and every painter drops a missing point.
+    """
     labels = _days(start, end)
     closed = _group_by_day(_closed_in(tickets, start, end), lambda t: t.closed_at)
     values = []
@@ -117,7 +122,7 @@ def sla_compliance(tickets, start, end):
                 total += 1
                 if status == "met":
                     met += 1
-        values.append(round(met * 100 / total, 1) if total else 0)
+        values.append(round(met * 100 / total, 1) if total else None)
     return labels, [("Within SLA (%)", values)]
 
 
@@ -144,7 +149,11 @@ def resolution_time(tickets, start, end):
 
 
 def csat(tickets, start, end):
-    """Mean CSAT score per day of the rating's creation."""
+    """Mean CSAT score per day of the rating's creation.
+
+    A day with no ratings is ``None`` rather than 0: a zero would plot as the
+    worst score on a 1–5 scale.
+    """
     labels = _days(start, end)
     buckets = {}
     for rating in TicketRating.objects.filter(
@@ -156,7 +165,7 @@ def csat(tickets, start, end):
     values = []
     for label in labels:
         scores = buckets.get(label, [])
-        values.append(round(sum(scores) / len(scores), 1) if scores else 0)
+        values.append(round(sum(scores) / len(scores), 1) if scores else None)
     return labels, [("Average score", values)]
 
 

@@ -1,7 +1,8 @@
 """Seed the database with realistic demo data for local development and testing.
 
 Idempotent-ish: running twice creates duplicate tickets but reuses users and
-departments (matched by username / name). Use ``--fresh`` to wipe tickets first.
+departments (matched by username / name). Use ``--fresh`` to wipe the seeded
+tickets and projects first.
 """
 
 import datetime
@@ -16,6 +17,7 @@ from apps.accounts.models import Department, User
 from apps.customfields.models import RequestForm
 from apps.items.models import Item, ItemKind
 from apps.links.models import DynamicLink
+from apps.links.pruning import prune_links
 from apps.links.service import LinkError, add_link
 from apps.portals.models import Portal
 from apps.projects import service as projects_service
@@ -776,6 +778,27 @@ def _pk(obj):
     return None if obj is None else str(obj.pk)
 
 
+#: The projects whose boards this seed builds; --fresh replaces them by key.
+DEMO_PROJECT_KEYS = [key for key, *_ in PROJECTS]
+
+
+def _wipe_demo_work():
+    """Clear the work the demo data appends to: tickets and the demo boards.
+
+    Their links go with them through :mod:`apps.links.cleanup`; the prune after
+    that also clears rows stranded by older runs, from before those receivers
+    existed, which would otherwise stand in for the links this run builds.
+
+    Returns a line for the command's output saying how many stranded links went.
+    """
+    cleared = "Cleared existing demo work."
+    Ticket.objects.all().delete()
+    Project.objects.filter(key__in=DEMO_PROJECT_KEYS).delete()
+    total = sum(prune_links().values())
+    plural = "" if total == 1 else "s"
+    return f"{cleared} And {total} link{plural} with them."
+
+
 #: Request forms the IT Support portal pins on its Help center.
 DEMO_FORMS = [
     ("Hardware or device issue", "A laptop, screen, printer or phone that stopped working."),
@@ -789,12 +812,15 @@ class Command(BaseCommand):
     help = "Seed demo data (departments, users, tickets, comments)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--fresh", action="store_true", help="Delete existing tickets first.")
+        parser.add_argument(
+            "--fresh",
+            action="store_true",
+            help="Delete the seeded tickets, projects and sprints first.",
+        )
 
     def handle(self, *args, **options):
         if options["fresh"]:
-            Ticket.objects.all().delete()
-            self.stdout.write(self.style.WARNING("Cleared existing tickets."))
+            self.stdout.write(self.style.WARNING(_wipe_demo_work()))
 
         # Superuser / admin
         admin, created = User.objects.get_or_create(
@@ -1182,20 +1208,17 @@ class Command(BaseCommand):
         """Dynamic Links, skipping a link whose end is missing."""
 
         def _linked(source, target, relation):
-            """Whether a ticket-end link of this relation already exists.
+            """Whether a link of this kind is stored somewhere in the table.
 
-            Matched by relation and the kinds on each end rather than by pk: a
-            run without ``--fresh`` appends another copy of every ticket, so
-            the ticket on this end is not the row the last run linked. Either
-            direction counts - ``add_link`` will accept a reverse-ordered pair
-            of a different relation.
-
-            A link with no ticket end needs no check here: Item and page pks
-            are stable, so re-seeding those lands on ``add_link``'s own
-            duplicate check and raises ``LinkError``.
+            Matched by kind and relation rather than by id: a run without
+            ``--fresh`` appends another copy of every ticket, so the ticket the
+            last run linked isn't the one this run would pick - which any live
+            ticket stands in for. Objects deleted between runs take their links
+            with them (see :mod:`apps.links.cleanup`), so a match here is always
+            a link between objects that still exist. Either direction counts;
+            ``add_link`` will accept a reverse-ordered pair of a different
+            relation.
             """
-            if "ticket" not in (source[0], target[0]):
-                return False
             forward = DynamicLink.objects.filter(
                 source_type=source[0], target_type=target[0], relation=relation
             )

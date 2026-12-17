@@ -132,6 +132,11 @@ class ReportDataTests(ReportTestCase):
         self.client.force_authenticate(self.agent)
         self.report = self.report([{"kind": "status_mix"}, {"kind": "unknown_kind"}])
 
+    def empty_day_report(self):
+        return Report.objects.create(
+            owner=self.agent, name="Empty days", range_days=7, widgets=[{"kind": "sla_compliance"}]
+        )
+
     def test_report_data_returns_an_envelope(self):
         resp = self.client.get(f"/reports/api/{self.report.id}/data/0/")
         self.assertEqual(resp.status_code, 200)
@@ -139,6 +144,12 @@ class ReportDataTests(ReportTestCase):
         self.assertEqual(body["version"], 1)
         self.assertEqual(body["shape"], "series")
         self.assertEqual(body["data"]["kind"], "bar")
+
+    def test_report_data_carries_an_empty_day_as_json_null(self):
+        report = self.empty_day_report()
+        resp = self.client.get(f"/reports/api/{report.id}/data/0/")
+        values = resp.json()["data"]["series"][0]["values"]
+        self.assertIsNone(values[0])
 
     def test_report_data_404s_a_card_index_that_is_not_there(self):
         resp = self.client.get(f"/reports/api/{self.report.id}/data/9/")

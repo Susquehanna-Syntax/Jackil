@@ -81,6 +81,60 @@ class ReportTestCase(TestCase):
         return report
 
 
+class TicketDaysTests(TestCase):
+    """A day with nothing to measure is blank, not zero — the contract allows
+    ``null`` in a series and every painter already skips those points."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user("days-agent", "da@x.com", "pw", role="agent")
+        self.customer = User.objects.create_user("days-cust", "dc@x.com", "pw", role="customer")
+        self.now = timezone.make_aware(datetime(2026, 10, 15, 9, 0))
+
+    def closed(self):
+        """One ticket that met its deadline; the fixture keeps every other
+        day of the window empty."""
+        due = self.now + timedelta(hours=1)
+        t = Ticket.objects.create(title="Met", status="closed", created_by=self.customer)
+        backdate(t, created_at=self.now - timedelta(days=2), closed_at=self.now)
+        Ticket.objects.filter(pk=t.pk).update(resolution_due=due)
+        return t
+
+    def report(self, kind):
+        report = Report.objects.create(owner=self.agent, name="Days", range_days=7)
+        report.widgets = [{"kind": kind}]
+        report.save()
+        return report
+
+    def values(self, kind, today=None):
+        data = compute(self.report(kind), 0, self.agent, today=today or TODAY)["data"]
+        return data["series"][0]["values"]
+
+    def test_sla_days_without_closures_are_blank(self):
+        self.closed()
+        values = self.values("sla_compliance")
+        self.assertEqual(values[-1], 100.0)
+        self.assertEqual(values[:-1], [None] * 6, "an empty day must not read as 0%")
+
+    def test_csat_days_without_ratings_are_blank(self):
+        ticket = self.closed()
+        TicketRating.objects.create(ticket=ticket, score=5, created_at=self.now)
+        values = self.values("csat")
+        self.assertEqual(values[-1], 5.0)
+        self.assertEqual(values[:-1], [None] * 6, "an empty day must not read as a 0/5 score")
+
+    def test_sla_table_leaves_an_unmeasured_day_blank(self):
+        report = self.report("sla_compliance")
+        report.widgets = [{"kind": "sla_compliance", "chart": "table"}]
+        report.save()
+        rows = compute(report, 0, self.agent, today=TODAY)["data"]["rows"]
+        self.assertEqual(rows[0], [(TODAY - timedelta(days=6)).isoformat(), ""])
+
+    def test_sla_csv_leaves_an_unmeasured_day_blank(self):
+        report = self.report("sla_compliance")
+        lines = list(csv.reader(csv_for(report, 0, self.agent, today=TODAY).splitlines()))
+        self.assertEqual(lines[1][-1], "")
+
+
 class RegistryTests(TestCase):
     def test_registry_entries_have_vigils_keys(self):
         keys = {
@@ -171,7 +225,9 @@ class DaysFamilyTests(ReportTestCase):
         data = compute(report, 0, self.agent, today=TODAY)["data"]
         self.assertEqual(data["series"][0]["name"], "Within SLA (%)")
         self.assertEqual(data["series"][0]["values"][-1], 50.0)
-        self.assertEqual(data["series"][0]["values"][0], 0)
+        # A day with no closures has no share to report, so the point is
+        # missing rather than 0%.
+        self.assertIsNone(data["series"][0]["values"][0])
 
     def test_medians_skip_tickets_without_the_timestamp(self):
         self.dated_ticket(
@@ -190,7 +246,14 @@ class DaysFamilyTests(ReportTestCase):
         Ticket.objects.filter(pk=no_close.pk).update(created_at=self.now, resolution_due=None)
         report = self.report([{"kind": "resolution_time"}])
         data = compute(report, 0, self.agent, today=TODAY)
-        self.assertEqual(data["data"]["series"][0]["values"][-1], 0)
+        # Nothing measurable that day: a missing point, not "0 hours".
+        self.assertIsNone(data["data"]["series"][0]["values"][-1])
+
+    def test_empty_days_have_no_median(self):
+        for kind in ("first_response_time", "resolution_time"):
+            report = self.report([{"kind": kind}])
+            values = compute(report, 0, self.agent, today=TODAY)["data"]["series"][0]["values"]
+            self.assertTrue(all(v is None for v in values), kind)
 
     def test_csat_average_per_day(self):
         rated = self.ticket(title="rated")
@@ -204,7 +267,9 @@ class DaysFamilyTests(ReportTestCase):
         values = compute(report, 0, self.agent, today=TODAY)["data"]["series"][0]["values"]
         self.assertEqual(values[-1], 4.0)
         self.assertEqual(values[-2], 5.0)
-        self.assertEqual(values[0], 0)
+        # A day with no ratings has no average, so the point is missing rather
+        # than a 0 that reads as the worst score on the scale.
+        self.assertIsNone(values[0])
 
 
 class RowsFamilyTests(ReportTestCase):
