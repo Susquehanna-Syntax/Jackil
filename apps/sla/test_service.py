@@ -1,12 +1,15 @@
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.sla.models import BusinessSchedule, SLATarget
 from apps.sla.service import add_working_minutes, apply_sla, mark_first_response
 from apps.tickets.models import Ticket
+
+EASTERN = "America/New_York"
 
 
 def _make_user():
@@ -25,11 +28,15 @@ def _make_ticket(**kwargs):
 
 
 class AddWorkingMinutesTests(TestCase):
+    # A schedule with no zone of its own means the deployment's, so these
+    # UTC-windowed cases pin TIME_ZONE rather than wherever the runner is.
+    @override_settings(TIME_ZONE="UTC")
     def test_add_minutes_24_7(self):
         t = timezone.make_aware(datetime(2025, 1, 6, 10, 0))  # Monday
         result = add_working_minutes(t, 120, None)
         self.assertEqual(result, t + timedelta(hours=2))
 
+    @override_settings(TIME_ZONE="UTC")
     def test_add_minutes_business_hours_same_day(self):
         schedule = BusinessSchedule.objects.create(
             name="Business",
@@ -44,6 +51,7 @@ class AddWorkingMinutesTests(TestCase):
         expected = timezone.make_aware(datetime(2025, 1, 6, 12, 0))
         self.assertEqual(result, expected)
 
+    @override_settings(TIME_ZONE="UTC")
     def test_add_minutes_rolls_to_next_day(self):
         schedule = BusinessSchedule.objects.create(
             name="Business",
@@ -58,6 +66,7 @@ class AddWorkingMinutesTests(TestCase):
         expected = timezone.make_aware(datetime(2025, 1, 7, 10, 0))  # Tuesday 10:00
         self.assertEqual(result, expected)
 
+    @override_settings(TIME_ZONE="UTC")
     def test_add_minutes_skips_weekend(self):
         schedule = BusinessSchedule.objects.create(
             name="Business",
@@ -71,6 +80,113 @@ class AddWorkingMinutesTests(TestCase):
         result = add_working_minutes(start, 120, schedule)
         expected = timezone.make_aware(datetime(2025, 1, 13, 10, 0))  # Monday 10:00
         self.assertEqual(result, expected)
+
+
+def _schedule(name="Business", **kwargs):
+    """A business-hours schedule, inactive unless a test opts in — the row 0002
+    seeds is the active one. ``timezone`` has no default here: the window means
+    nothing without saying whose 09:00 it is."""
+    defaults = dict(
+        mode="business",
+        workday_start=time(9, 0),
+        workday_end=time(17, 0),
+        workdays="0,1,2,3,4",
+        is_active=False,
+    )
+    defaults.update(kwargs)
+    return BusinessSchedule.objects.create(name=name, **defaults)
+
+
+class AddWorkingMinutesZoneTests(TestCase):
+    """The issue's repro: an Eastern desk's "09:00–17:00" applied to UTC
+    timestamps reads as 04:00–12:00 in winter, so a ticket opened in the
+    afternoon waits until the next morning and its due date lands mid-morning.
+
+    These tests exercise the zone itself, so every instant is a fixed UTC one
+    and every expectation is read back in New York — no deployment default can
+    move them."""
+
+    def test_minutes_count_inside_the_local_window_not_the_utc_one(self):
+        schedule = _schedule(timezone=EASTERN)
+        # Monday 18:00 UTC is 13:00 in New York — four working hours left today,
+        # where reading the same instant as UTC would leave none.
+        start = datetime(2025, 1, 6, 18, 0, tzinfo=UTC)
+        result = add_working_minutes(start, 120, schedule)
+        local = result.astimezone(ZoneInfo(EASTERN))
+        self.assertEqual(local.time(), time(15, 0))
+        self.assertEqual(
+            local.date(),
+            start.astimezone(ZoneInfo(EASTERN)).date(),
+            "the clock never waited for the next morning",
+        )
+
+    def test_afternoon_ticket_finishes_earlier_than_the_utc_reading(self):
+        utc_desk = _schedule(name="UTC", timezone="UTC")
+        eastern = _schedule(name="Eastern", timezone=EASTERN)
+        # Monday 21:00 UTC: past the UTC window, so the clock waits for Tuesday
+        # there; in New York it is 16:00 and an hour of work still remains.
+        start = datetime(2025, 1, 6, 21, 0, tzinfo=UTC)
+        self.assertLess(
+            add_working_minutes(start, 30, eastern),
+            add_working_minutes(start, 30, utc_desk),
+        )
+
+    def test_due_time_lands_on_the_local_workday_not_the_utc_one(self):
+        eastern = _schedule(timezone=EASTERN)
+        utc_desk = _schedule(name="UTC", timezone="UTC")
+        # Wednesday 17:00 UTC is noon in New York: five working hours left today
+        # there, none left where the day ended at 17:00 UTC.
+        start = datetime(2025, 1, 8, 17, 0, tzinfo=UTC)
+        result = add_working_minutes(start, 300, eastern)
+        local = result.astimezone(ZoneInfo(EASTERN))
+        self.assertEqual(local.date().isoformat(), "2025-01-08", "same Wednesday")
+        self.assertEqual(local.time(), time(17, 0), "at the local close of business")
+        self.assertLess(result, add_working_minutes(start, 300, utc_desk))
+
+    def test_weekend_is_the_local_weekend(self):
+        schedule = _schedule(timezone=EASTERN)
+        # Saturday 16:00 UTC is Saturday 11:00 in New York, so nothing counts
+        # until Monday 09:00 local — which is 14:00 UTC.
+        start = datetime(2025, 1, 11, 16, 0, tzinfo=UTC)
+        result = add_working_minutes(start, 120, schedule)
+        self.assertEqual(
+            result.astimezone(ZoneInfo(EASTERN)),
+            datetime(2025, 1, 13, 11, 0, tzinfo=ZoneInfo(EASTERN)),
+        )
+
+    def test_spring_forward_week_keeps_the_local_window(self):
+        schedule = _schedule(timezone=EASTERN)
+        # Monday 2025-03-10 is 23 hours long in New York; the window is still
+        # 09:00–17:00 local.
+        start = datetime(2025, 3, 8, 16, 0, tzinfo=UTC)  # Sat 11:00 Eastern
+        result = add_working_minutes(start, 480, schedule)
+        local = result.astimezone(ZoneInfo(EASTERN))
+        self.assertEqual(local.date().isoformat(), "2025-03-10")
+        self.assertEqual(local.time(), time(17, 0))
+
+    def test_fall_back_week_keeps_the_local_window(self):
+        schedule = _schedule(timezone=EASTERN)
+        start = datetime(2025, 10, 25, 16, 0, tzinfo=UTC)  # Sat 12:00 Eastern
+        result = add_working_minutes(start, 480, schedule)
+        local = result.astimezone(ZoneInfo(EASTERN))
+        self.assertEqual(local.date().isoformat(), "2025-10-27")
+        self.assertEqual(local.time(), time(17, 0))
+
+    def test_schedule_without_a_usable_zone_falls_back_to_the_deployment_zone(self):
+        broken = _schedule(name="Typo", timezone="Mars/Olympus_Mons")
+        utc_equivalent = _schedule(name="UTC twin", timezone="UTC")
+        start = datetime(2025, 1, 6, 18, 0, tzinfo=UTC)
+        with override_settings(TIME_ZONE="UTC"):
+            self.assertEqual(
+                add_working_minutes(start, 120, broken),
+                add_working_minutes(start, 120, utc_equivalent),
+            )
+        with override_settings(TIME_ZONE=EASTERN):
+            eastern_equivalent = _schedule(name="ET twin", timezone=EASTERN)
+            self.assertEqual(
+                add_working_minutes(start, 120, broken),
+                add_working_minutes(start, 120, eastern_equivalent),
+            )
 
 
 class ApplySLATests(TestCase):
@@ -90,6 +206,36 @@ class ApplySLATests(TestCase):
         self.assertIsNotNone(ticket.first_response_due)
         self.assertIsNotNone(ticket.resolution_due)
         self.assertGreater(ticket.resolution_due, ticket.first_response_due)
+
+    def test_apply_sla_counts_against_the_active_schedule_zone(self):
+        BusinessSchedule.objects.filter(is_active=True).update(is_active=False)
+        BusinessSchedule.objects.create(
+            name="Active",
+            mode="business",
+            workday_start=time(9, 0),
+            workday_end=time(17, 0),
+            workdays="0,1,2,3,4",
+            timezone=EASTERN,
+            is_active=True,
+        )
+        SLATarget.objects.update_or_create(
+            priority="high",
+            defaults={"response_minutes": 120, "resolution_minutes": 480},
+        )
+        ticket = Ticket(
+            title="Schedule test",
+            priority="high",
+            status="open",
+            # Monday 19:30 UTC is 14:30 in New York, leaving 2.5 hours of the
+            # workday — so a two-hour target still lands on Monday at 16:30
+            # local. Read as UTC, Monday's window closed at 17:00 and this due
+            # date would slide to Tuesday morning.
+            created_at=datetime(2025, 1, 6, 19, 30, tzinfo=UTC),
+        )
+        self.assertTrue(apply_sla(ticket, save=False))
+        local = ticket.first_response_due.astimezone(ZoneInfo(EASTERN))
+        self.assertEqual(local.date().isoformat(), "2025-01-06", "still Monday")
+        self.assertEqual(local.time(), time(16, 30))
 
     def test_apply_sla_no_target_is_noop(self):
         SLATarget.objects.all().delete()
