@@ -25,6 +25,14 @@ CSRF_TRUSTED_ORIGINS = [
 # trusts the proxy's X-Forwarded-Proto. SAML builds its own addresses from the
 # request, so it needs this to advertise https. Opt in only when the proxy
 # always sets (overwrites) that header: a client could forge it otherwise.
+# Sign-in throttling counts guesses per client address. Behind a proxy every
+# request comes from the proxy, so set this when the proxy appends the
+# client's address to X-Forwarded-For (most do).
+TRUST_X_FORWARDED_FOR = config("TRUST_X_FORWARDED_FOR", default=False, cast=bool)
+BEHIND_A_PROXY = TRUST_X_FORWARDED_FOR or config(
+    "TRUST_X_FORWARDED_PROTO", default=False, cast=bool
+)
+
 if config("TRUST_X_FORWARDED_PROTO", default=False, cast=bool):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 

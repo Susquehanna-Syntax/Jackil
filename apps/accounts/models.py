@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
+from django.utils import timezone
 
 
 class JackilUserManager(UserManager):
@@ -47,3 +48,21 @@ class Department(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class LoginAttempt(models.Model):
+    """One failed sign-in guess, counted by ``apps.accounts.throttle``.
+
+    Rows rather than cache keys: the default cache is a per-process LocMem and
+    gunicorn runs three workers, so a cached counter would hand out five
+    guesses per worker instead of five per account.
+    """
+
+    username = models.CharField(max_length=150, blank=True, db_index=True)
+    ip = models.GenericIPAddressField(null=True, blank=True, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self):
+        # Deliberately no username: a model's repr is the thing that ends up in
+        # a log line.
+        return f"failed sign-in from {self.ip or 'an unknown address'}"

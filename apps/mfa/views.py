@@ -34,6 +34,8 @@ from webauthn.helpers.exceptions import (
     InvalidRegistrationResponse,
 )
 
+from apps.accounts.throttle import client_ip, is_blocked, record_failure
+
 from . import conf, keys, recovery
 from .models import MfaProfile
 from .qr import totp_qr_svg
@@ -224,10 +226,22 @@ def verify(request):
             # A key token is handed over by the key button below, never typed.
             error = "Enter the six-digit code from your authenticator app."
         else:
-            ok, err = consume_totp(user, code, request)
-            if ok:
-                return redirect(_finish(request, user, state))
-            error = err
+            # Jackil: apps.accounts.throttle counts guesses for both steps of a
+            # sign-in together, so five bad answers here — typed codes and
+            # recovery codes alike — lock the account and this address for a
+            # quarter of an hour. A locked answer is refused before its code is
+            # looked at and writes no row, so the lock always expires; the
+            # message is the one the per-account code limit already answers
+            # with, so a locked step and a wrong code look the same page.
+            username, ip = user.get_username(), client_ip(request)
+            if is_blocked(username, ip):
+                error = TOO_MANY
+            else:
+                ok, err = consume_totp(user, code, request)
+                if ok:
+                    return redirect(_finish(request, user, state))
+                record_failure(username, ip)
+                error = err
 
     return render(
         request,

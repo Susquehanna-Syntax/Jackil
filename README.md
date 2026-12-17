@@ -161,6 +161,15 @@ send `X-Forwarded-Proto` (SAML needs to know the request was https). The full
 settings reference and a production compose file are in the wiki
 (`docs/wiki.html`, Configuration and Deployment).
 
+Sign-in allows 5 wrong guesses per account and 20 per address in 15 minutes.
+Behind a proxy every request seems to come from the proxy, so with
+`TRUST_X_FORWARDED_PROTO=1` only the per-account limit applies. If your proxy
+adds the client's address to `X-Forwarded-For` (nginx with
+`proxy_add_x_forwarded_for`, Caddy, Traefik), also set
+`TRUST_X_FORWARDED_FOR=1` to bring the per-address limit back. Only set it when
+the proxy is the only way in: anyone who can reach Jackil directly can write
+that header.
+
 ## Background jobs (cron)
 
 `docker compose up` starts a `scheduler` service that runs these jobs on an

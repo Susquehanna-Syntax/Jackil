@@ -33,6 +33,13 @@
   own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
   from `SECRET_KEY`, so keep that unchanged.
 
+- **API keys are stored as hashes.** Existing keys keep working, but the full
+  key can no longer be shown again; lists show its first 8 characters. New keys
+  start with `jk_`.
+- **Sign-in limits wrong guesses**: 5 per account and 20 per address in 15
+  minutes, for passwords and second-factor codes. Behind a proxy only the
+  per-account limit applies unless you set `TRUST_X_FORWARDED_FOR=1`.
+
 ### Added
 
 - `key` on tickets in the API. (#15)

@@ -395,6 +395,7 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
             <tr><td><code>HSTS_SECONDS</code></td><td><code>0</code></td><td>Tells browsers to use https only for this many seconds. Leave it off until https works on every address; a browser that has seen it will refuse http. <code>HSTS_INCLUDE_SUBDOMAINS=1</code> extends it to subdomains.</td></tr>
             <tr><td><code>LOG_LEVEL</code></td><td><code>INFO</code></td><td>How much goes to the container log.</td></tr>
             <tr><td><code>DB_CONN_MAX_AGE</code></td><td><code>60</code></td><td>Seconds a Postgres connection is kept for reuse. <code>0</code> opens one per request.</td></tr>
+            <tr><td><code>TRUST_X_FORWARDED_FOR</code></td><td><code>0</code></td><td>Set <code>1</code> when the proxy adds the client's address to <code>X-Forwarded-For</code>. Sign-in then limits wrong guesses per client address again; without it, behind a proxy, only the per-account limit applies. Only set it when the proxy is the only way in.</td></tr>
             <tr><td><code>TRUST_X_FORWARDED_PROTO</code></td><td><code>0</code></td><td>Set <code>1</code> when a reverse proxy terminates TLS and sends <code>X-Forwarded-Proto: https</code>. Django then treats those requests as https, which SAML sign-in needs. Only set it when the proxy always overwrites that header.</td></tr>
           </tbody>
         </table>

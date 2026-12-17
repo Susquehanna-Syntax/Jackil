@@ -25,7 +25,7 @@ class VigilApiTests(TestCase):
         self.customer = make_user("boa", "customer")
 
     def _auth(self, key=None):
-        return {"HTTP_AUTHORIZATION": f"Api-Key {key or self.key.key}"}
+        return {"HTTP_AUTHORIZATION": f"Api-Key {key or self.key.raw_key}"}
 
 
 class LinksTests(VigilApiTests):
@@ -117,7 +117,7 @@ class LinksTests(VigilApiTests):
         self.assertEqual(self.client.get(f"{LINKS_URL}?type=host&id=h-1").status_code, 401)
         customer_key = ApiKey.objects.create(name="cust", user=self.customer)
         r = self.client.get(
-            f"{LINKS_URL}?type=host&id=h-1", HTTP_AUTHORIZATION=f"Api-Key {customer_key.key}"
+            f"{LINKS_URL}?type=host&id=h-1", HTTP_AUTHORIZATION=f"Api-Key {customer_key.raw_key}"
         )
         self.assertEqual(r.status_code, 403)
         r = self.client.get(f"{LINKS_URL}?type=host&id=h-1", HTTP_AUTHORIZATION="Api-Key bogus")
@@ -169,7 +169,7 @@ class WidgetCatalogTests(VigilApiTests):
     def test_widgets_need_a_staff_key(self):
         self.assertEqual(self.client.get(WIDGETS_URL).status_code, 401)
         customer_key = ApiKey.objects.create(name="cust", user=self.customer)
-        r = self.client.get(WIDGETS_URL, HTTP_AUTHORIZATION=f"Api-Key {customer_key.key}")
+        r = self.client.get(WIDGETS_URL, HTTP_AUTHORIZATION=f"Api-Key {customer_key.raw_key}")
         self.assertEqual(r.status_code, 403)
 
 

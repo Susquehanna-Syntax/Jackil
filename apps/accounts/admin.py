@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 
 from apps.mfa import service as mfa_service
 
-from .models import Department, User
+from .models import Department, LoginAttempt, User
 
 
 @admin.register(User)
@@ -31,3 +31,22 @@ class UserAdmin(admin.ModelAdmin):
 class DepartmentAdmin(admin.ModelAdmin):
     list_display = ["name", "created_at"]
     search_fields = ["name"]
+
+
+@admin.register(LoginAttempt)
+class LoginAttemptAdmin(admin.ModelAdmin):
+    """Who is being locked out, and from where. Read-only: the sign-in path
+    writes these rows, and deleting one by hand would unlock an account."""
+
+    list_display = ["username", "ip", "created_at"]
+    search_fields = ["username", "ip"]
+    ordering = ["-created_at"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
