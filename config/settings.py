@@ -26,6 +26,21 @@ CSRF_TRUSTED_ORIGINS = [
 if config("TRUST_X_FORWARDED_PROTO", default=False, cast=bool):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+
+def secure_cookies_default(debug: bool) -> bool:
+    return not debug
+
+
+# Secure cookies ride HTTPS only; dev (DEBUG) needs plain http to keep
+# working. SECURE_COOKIES=0 is for a server people reach over plain http.
+SESSION_COOKIE_SECURE = config("SECURE_COOKIES", default=secure_cookies_default(DEBUG), cast=bool)
+CSRF_COOKIE_SECURE = config("SECURE_COOKIES", default=secure_cookies_default(DEBUG), cast=bool)
+
+# HSTS is opt-in: seconds=0 keeps it off until the site is known-good on
+# https, so a misconfigured host cannot pin itself out of reach.
+SECURE_HSTS_SECONDS = config("HSTS_SECONDS", default=0, cast=int)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = config("HSTS_INCLUDE_SUBDOMAINS", default=False, cast=bool)
+
 # Database — Postgres in production, SQLite for zero-dependency local dev.
 # Set USE_SQLITE=1 in your .env to develop without a Postgres server.
 USE_SQLITE = config("USE_SQLITE", default=False, cast=bool)
@@ -46,6 +61,9 @@ else:
             "PASSWORD": config("DB_PASSWORD", default="jackil123"),
             "HOST": config("DB_HOST", default="db"),
             "PORT": config("DB_PORT", default="5432"),
+            # Reuse connections across requests; SQLite ignores this and
+            # stays at 0.
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=60, cast=int),
         }
     }
 
@@ -207,6 +225,36 @@ REST_FRAMEWORK = {
 }
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
+
+# ─── Logging ──────────────────────────────────────────────────────────────
+# One console handler to stdout so the container runtime collects logs.
+# Root level comes from LOG_LEVEL (default INFO); django.request stays at
+# WARNING so 404s don't flood it, our apps loggers at INFO.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {
+            "format": "{levelname} {asctime} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "plain",
+        },
+    },
+    "root": {
+        "level": config("LOG_LEVEL", default="INFO"),
+        "handlers": ["console"],
+    },
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "apps": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
+}
 
 
 # Civil SSO (opt-in shared identity for the SQSY family). Unset = off.
