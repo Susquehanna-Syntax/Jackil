@@ -44,6 +44,8 @@ class StylesheetTokenTests(SimpleTestCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.css = (Path(settings.BASE_DIR) / "static/css/style.css").read_text()
+        cls.ui = (Path(settings.BASE_DIR) / "static/js/jackil-ui.js").read_text()
+        cls.base = (Path(settings.BASE_DIR) / "templates/base.html").read_text()
 
     def test_four_themes_present(self):
         self.assertIn(':root[data-theme="light"]', self.css)
@@ -68,3 +70,34 @@ class StylesheetTokenTests(SimpleTestCase):
     def test_expandable_sidebar_rules(self):
         self.assertIn(':root[data-sidebar="expanded"] .sidebar {', self.css)
         self.assertIn(".sidebar-label { display: none; }", self.css)
+
+    def test_classic_light_theme_tokens(self):
+        classic = self.css.split(':root[data-theme="classic"] {')[1].split("}")[0]
+        self.assertIn("--bg: #f4f5f7;", classic)
+        self.assertIn("--s1: #ffffff;", classic)
+        # Text on white needs the deep inks (5.5:1 or better), not Paper's.
+        self.assertIn("--rose-ink: #8c4059;", classic)
+        self.assertIn("--sky-ink: #285c82;", classic)
+        paper = self.css.split(':root[data-theme="light"] {')[1].split("}")[0]
+        self.assertIn("--bg: #ede8bb;", paper)
+
+    def test_classic_is_offered_and_system_resolves_to_it(self):
+        self.assertIn("const THEMES = ['dark', 'classic', 'light', 'river', 'ink'];", self.ui)
+        self.assertIn("classic: 'Light'", self.ui)
+        self.assertIn("'classic' : 'dark';", self.ui)
+        self.assertIn("? 'classic' : 'dark';", " ".join(self.base.split()))
+
+
+class ProfileAppearanceTests(TestCase):
+    def setUp(self):
+        # Session data written by force_login in setUpClass is rolled away with
+        # the class-level transaction, so build the user and log in per test.
+        self.user = User.objects.create_user(
+            "shellagent", "shell@x.com", "password123", role="agent"
+        )
+        self.client = Client(SERVER_NAME="localhost")
+        self.client.force_login(self.user)
+
+    def test_profile_offers_the_light_theme_card(self):
+        html = self.client.get(reverse("accounts:profile")).content.decode()
+        self.assertIn('data-theme-set="classic"', html)
