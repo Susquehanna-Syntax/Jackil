@@ -26,7 +26,7 @@ def _env_seconds(name, default):
 
 
 class Command(BaseCommand):
-    help = "Run poll_inbox and check_sla on an interval until stopped."
+    help = "Run poll_inbox, process_outbox and check_sla on an interval until stopped."
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -64,6 +64,8 @@ class Command(BaseCommand):
             now = time.monotonic()
             if now >= next_inbox:
                 self._run_job("poll_inbox")
+                # Outbound email rides the inbox cadence.
+                self._run_job("process_outbox")
                 next_inbox = time.monotonic() + inbox_interval
             if now >= next_sla:
                 self._run_job("check_sla")

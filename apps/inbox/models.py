@@ -2,6 +2,10 @@ from django.core.mail import get_connection
 from django.db import models
 from django.utils import timezone
 
+# Seconds before a mail server that stops answering is given up on; without it
+# one hung connection would hold up every job in the scheduler.
+SMTP_TIMEOUT = 30
+
 
 class Inbox(models.Model):
     name = models.CharField(max_length=120)
@@ -58,5 +62,43 @@ class Inbox(models.Model):
                 username=self.smtp_username,
                 password=self.smtp_password,
                 use_tls=self.smtp_use_tls,
+                timeout=SMTP_TIMEOUT,
             )
         return get_connection()
+
+
+class OutboundEmail(models.Model):
+    """Outgoing email waiting for SMTP. Rows are enqueued inside the request
+    and delivered by the process_outbox command, so a slow relay never blocks
+    a reply POST."""
+
+    STATUS_CHOICES = [
+        ("queued", "Queued"),
+        ("sent", "Sent"),
+        ("failed", "Failed"),
+        ("dead", "Dead"),
+    ]
+
+    message = models.ForeignKey(
+        "tickets.TicketMessage",
+        on_delete=models.CASCADE,
+        null=True,
+        related_name="outbound",
+    )
+    inbox = models.ForeignKey(Inbox, on_delete=models.SET_NULL, null=True)
+    to_addr = models.EmailField()
+    subject = models.CharField(max_length=255)
+    body = models.TextField()
+    headers = models.JSONField(default=dict)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    last_error = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "next_attempt_at"])]
+
+    def __str__(self):
+        return f"{self.subject} -> {self.to_addr} ({self.status})"
