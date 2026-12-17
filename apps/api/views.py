@@ -22,6 +22,8 @@ class IsStaff(permissions.BasePermission):
 class TicketViewSet(viewsets.ModelViewSet):
     serializer_class = TicketSerializer
     permission_classes = [IsStaff]
+    # No DELETE route: tickets keep their history, so they are never deleted.
+    http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
     def get_queryset(self):
         qs = Ticket.objects.select_related("created_by", "assigned_to", "department")
