@@ -44,7 +44,7 @@ def escalate(request, ticket_pk):
         return redirect("tickets:ticket_detail", pk=ticket.pk)
 
     quote = "\n".join(f"> {line}" for line in ticket.description.splitlines())
-    description = f"Escalated from ticket #{ticket.pk}." + (f"\n\n{quote}" if quote else "")
+    description = f"Escalated from ticket {ticket.display_key}." + (f"\n\n{quote}" if quote else "")
 
     with transaction.atomic():
         issue = service.create_issue(
@@ -53,5 +53,5 @@ def escalate(request, ticket_pk):
         add_link(request.user, ("ticket", str(ticket.pk)), ("card", str(issue.pk)), "fixed_by")
         record_system_event(ticket, request.user, f"Escalated to {issue.key}")
 
-    messages.success(request, f"Created {issue.key} from ticket #{ticket.pk}.")
+    messages.success(request, f"Created {issue.key} from ticket {ticket.display_key}.")
     return redirect(issue_url(issue))

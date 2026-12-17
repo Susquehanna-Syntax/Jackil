@@ -1,7 +1,9 @@
 import os
+import re
 from pathlib import Path
 
 from decouple import config
+from django.core.exceptions import ImproperlyConfigured
 
 from apps.licensing.keys import trusted_public_key
 
@@ -204,6 +206,12 @@ MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int
 
 # Public base URL used when building links in outbound email.
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
+
+# Prefix for readable ticket keys (TKT-1042). Global until 16.5 makes it
+# per organization.
+TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TKT")
+if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", TICKET_KEY_PREFIX):
+    raise ImproperlyConfigured("TICKET_KEY_PREFIX must match ^[A-Z][A-Z0-9]{1,9}$.")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

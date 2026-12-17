@@ -20,6 +20,9 @@ REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
 # is only threaded when it comes from someone already on the ticket.
 PLUS_TOKEN_RE = re.compile(r"\+(\d+)@")
 SUBJECT_TOKEN_RE = re.compile(r"\[#(\d+)\]")
+# "[TKT-1042]" in the subject: the readable key Jackil puts on outbound mail.
+# Sequential like the pk, so it gets the same participant-only trust.
+KEY_TOKEN_RE = re.compile(r"\[([A-Z][A-Z0-9]{1,9})-(\d{1,18})\]")
 MESSAGE_ID_RE = re.compile(r"<[^<>\s]+>")
 # Headers that mark mail no human wrote (RFC 3834, plus the common
 # non-standard ones). Answering such mail is how two help desks end up
@@ -229,6 +232,38 @@ def _is_participant(ticket, addr):
     return ticket.messages.filter(kind="incoming_email", from_email__iexact=addr).exists()
 
 
+def _by_legacy_pk(digits):
+    """The ticket whose pk is *digits*, or None when the number is too big to
+    be one (some backends reject an out-of-range pk instead of finding nothing).
+    """
+    from apps.tickets.models import Ticket
+
+    if len(digits.lstrip("0")) > 18:
+        return None
+    return Ticket.objects.select_related("created_by").filter(pk=int(digits)).first()
+
+
+def _subject_keys(subject):
+    """The ticket keys in *subject*, as (text, key). Only prefixes this install
+    has used count: "[JIRA-12]" is someone else's number, and part of the title."""
+    from apps.tickets.models import TicketKeyCounter
+
+    found = [(m.group(0), m.group(1), m.group(2)) for m in KEY_TOKEN_RE.finditer(subject)]
+    if not found:
+        return []
+    ours = set(TicketKeyCounter.objects.values_list("prefix", flat=True))
+    return [(text, f"{prefix}-{number}") for text, prefix, number in found if prefix in ours]
+
+
+def _strip_subject_tokens(subject):
+    """Drop the "[TKT-1042]" / "[#1042]" markers Jackil puts on outbound
+    subjects, so a message that opens a new ticket is not titled with another
+    ticket's number."""
+    for text, _key in _subject_keys(subject):
+        subject = subject.replace(text, "")
+    return SUBJECT_TOKEN_RE.sub("", subject).strip()
+
+
 def find_ticket(parsed):
     """The ticket this email replies to, or None to open a new one.
 
@@ -237,10 +272,11 @@ def find_ticket(parsed):
        whoever holds it was sent the thread: anyone on CC can reply.
     2. In-Reply-To / References naming a message Jackil sent. Message-IDs are
        random and only reach people who got the email.
-    3. The old pk formats (support+<id>@, "[#<id>]" in the subject), honoured
-       only when the sender is already on that ticket. Anyone else's mail
-       opens a new ticket instead of posting a public reply on someone
-       else's.
+    3. The subject key ("[TKT-1042]") or the old pk formats (support+<id>@,
+       "[#<id>]" in the subject), honoured only when the sender is already on
+       that ticket. Keys and pks are sequential, so they get no more trust
+       than either alone: anyone else's mail opens a new ticket instead of
+       posting a public reply on someone else's.
     """
     from apps.tickets.models import Ticket, TicketMessage
 
@@ -262,9 +298,14 @@ def find_ticket(parsed):
         if sent:
             return sent.ticket
 
+    for _text, key in _subject_keys(parsed["subject"]):
+        ticket = Ticket.objects.select_related("created_by").filter(key=key).first()
+        if ticket and _is_participant(ticket, parsed["from_addr"]):
+            return ticket
+
     m = PLUS_TOKEN_RE.search(parsed["to_headers"]) or SUBJECT_TOKEN_RE.search(parsed["subject"])
     if m:
-        ticket = Ticket.objects.select_related("created_by").filter(pk=int(m.group(1))).first()
+        ticket = _by_legacy_pk(m.group(1))
         if ticket and _is_participant(ticket, parsed["from_addr"]):
             return ticket
     return None
@@ -340,7 +381,7 @@ def ingest_email(raw_bytes, inbox=None):
     with transaction.atomic():
         requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
         if ticket is None:
-            subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
+            subject = _strip_subject_tokens(parsed["subject"]) or "(no subject)"
             ticket = Ticket.objects.create(
                 title=subject[:255],
                 description=parsed["body"],

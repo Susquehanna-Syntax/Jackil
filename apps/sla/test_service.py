@@ -748,3 +748,21 @@ class EscalationTests(TestCase):
             body="Auto-escalated priority high → critical (SLA breach)."
         ).exists()
         self.assertTrue(escal_msg)
+
+
+class CheckSlaCommandTests(TestCase):
+    def test_command_names_the_breaching_ticket_by_key(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        ticket = _make_ticket(title="Late reply")
+        self.assertRegex(ticket.key, r"^TKT-\d+$")
+        ticket.first_response_due = timezone.now() - timedelta(hours=5)
+        ticket.save(update_fields=["first_response_due"])
+
+        out = StringIO()
+        call_command("check_sla", stdout=out)
+        printed = out.getvalue()
+        self.assertIn(f"{ticket.key} Late reply", printed)
+        self.assertNotIn(f"#{ticket.pk} Late reply", printed)

@@ -349,7 +349,7 @@ def _handle_manage(request, ticket):
     )
     if status_changed and not was_resolved and new_status in ("resolved", "closed"):
         _notify_requester_resolution(ticket, actor)
-    messages.success(request, f"Ticket #{ticket.pk} updated.")
+    messages.success(request, f"Ticket {ticket.display_key} updated.")
 
 
 @login_required
@@ -407,7 +407,7 @@ def ticket_create(request):
                 from apps.customfields.service import save_field_values
 
                 save_field_values(ticket, selected_form, request.POST)
-            messages.success(request, f"Ticket #{ticket.pk} created successfully.")
+            messages.success(request, f"Ticket {ticket.display_key} created successfully.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
         else:
             messages.error(request, "Title and description are required.")
@@ -461,7 +461,7 @@ def ticket_edit(request, pk):
             ticket.description = desc
             ticket.save()
 
-        messages.success(request, f"Ticket #{ticket.pk} updated successfully.")
+        messages.success(request, f"Ticket {ticket.display_key} updated successfully.")
         return redirect("tickets:ticket_detail", pk=pk)
 
     return _render_edit_page(ticket, departments, request)
@@ -509,13 +509,13 @@ def ticket_assign(request, pk):
             )
             messages.success(
                 request,
-                f"Ticket #{ticket.pk} assigned to {target.get_full_name() or target.username}.",
+                f"Ticket {ticket.display_key} assigned to {target.get_full_name() or target.username}.",
             )
         else:
             ticket.assigned_to = None
             ticket.save(update_fields=["assigned_to"])
             ticket.assigned_users.clear()
-            messages.success(request, f"Ticket #{ticket.pk} unassigned.")
+            messages.success(request, f"Ticket {ticket.display_key} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
     agents = User.objects.filter(role__in=["admin", "agent"])

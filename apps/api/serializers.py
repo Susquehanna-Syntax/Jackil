@@ -22,6 +22,7 @@ class TicketSerializer(serializers.ModelSerializer):
         model = Ticket
         fields = [
             "id",
+            "key",
             "title",
             "description",
             "status",
@@ -41,6 +42,7 @@ class TicketSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "key",
             "created_by",
             "assigned_to",
             "department",

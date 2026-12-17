@@ -45,7 +45,7 @@
   <div class="kb-article-list">
     {% for t in my_tickets %}
     <a href="{% url 'tickets:ticket_detail' t.pk %}" class="kb-article-row">
-      <div class="kb-article-row-title">#{{ t.pk }} {{ t.title }}</div>
+      <div class="kb-article-row-title">{{ t.display_key }} {{ t.title }}</div>
       <div class="kb-article-row-summary">{{ t.get_status_display }}</div>
     </a>
     {% empty %}

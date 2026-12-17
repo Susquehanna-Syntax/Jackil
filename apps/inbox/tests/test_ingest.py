@@ -233,6 +233,40 @@ class TestReplyThreadingTrust(TestCase):
         parsed = parse_email(_raw(sender="helper@ex.com", subject=f"[#{self.ticket.pk}] Re: x"))
         self.assertEqual(find_ticket(parsed), self.ticket)
 
+    def test_reply_with_key_subject_threads_to_ticket(self):
+        parsed = parse_email(_raw(sender="owner@ex.com", subject=f"[{self.ticket.key}] Re: hi"))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
+    def test_stranger_using_key_in_subject_opens_new_ticket(self):
+        result = ingest_email(
+            _raw(
+                sender="stranger@evil.test",
+                subject=f"[{self.ticket.key}] gotcha",
+                mid="<s3@x>",
+            )
+        )
+        self.assertEqual(result["status"], "created")
+        self.assertNotEqual(result["ticket"].pk, self.ticket.pk)
+        self.assertFalse(self.ticket.messages.exists())
+
+    def test_previous_email_sender_may_use_key_subject(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            kind="incoming_email",
+            body="hi",
+            from_email="Helper@ex.com",
+        )
+        parsed = parse_email(_raw(sender="helper@ex.com", subject=f"[{self.ticket.key}] Re: x"))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
+    def test_unknown_key_in_subject_matches_nothing(self):
+        parsed = parse_email(_raw(sender="owner@ex.com", subject="[TKT-987654] Re: hi"))
+        self.assertIsNone(find_ticket(parsed))
+
+    def test_reply_with_legacy_pk_subject_still_threads(self):
+        parsed = parse_email(_raw(sender="owner@ex.com", subject=f"[#{self.ticket.pk}] Re: hi"))
+        self.assertEqual(find_ticket(parsed), self.ticket)
+
     def test_tickets_get_distinct_tokens(self):
         other = Ticket.objects.create(title="b", description="d", created_by=self.owner)
         self.assertNotEqual(other.reply_token, self.ticket.reply_token)
@@ -339,6 +373,28 @@ class TestIngestEmail(TestCase):
 
     def test_subject_token_stripped_from_title(self):
         result = ingest_email(_raw(sender="a@ex.com", subject="[#99] Re: Problem", body="desc"))
+        self.assertEqual(result["ticket"].title, "Re: Problem")
+
+    def test_key_token_stripped_from_title(self):
+        result = ingest_email(_raw(sender="a@ex.com", subject="[TKT-99] Re: Problem", body="desc"))
+        self.assertEqual(result["ticket"].title, "Re: Problem")
+
+    def test_another_systems_key_stays_in_the_title(self):
+        result = ingest_email(_raw(sender="a@ex.com", subject="[JIRA-12] Printer", body="desc"))
+        self.assertEqual(result["ticket"].title, "[JIRA-12] Printer")
+
+    def test_our_key_is_found_behind_another_systems_key(self):
+        first = ingest_email(_raw(sender="a@ex.com", subject="Printer", body="x", mid="<k1@x>"))
+        key = first["ticket"].key
+        again = ingest_email(
+            _raw(sender="a@ex.com", subject=f"[JIRA-12] Re: [{key}] Printer", mid="<k2@x>")
+        )
+        self.assertEqual(again["ticket"], first["ticket"])
+
+    def test_subject_with_very_long_number_opens_new_ticket(self):
+        subject = f"[#{'7' * 40}] Re: Problem"
+        result = ingest_email(_raw(sender="a@ex.com", subject=subject, body="desc"))
+        self.assertEqual(result["status"], "created")
         self.assertEqual(result["ticket"].title, "Re: Problem")
 
 

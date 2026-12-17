@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Assign #{{ ticket.pk }} — Jackil{% endblock %}
+{% block title %}Assign {{ ticket.display_key }} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
@@ -9,7 +9,7 @@
     &larr; Back to Ticket
   </a>
 
-  <div class="page-title">Assign Ticket #{{ ticket.pk }}</div>
+  <div class="page-title">Assign Ticket {{ ticket.display_key }}</div>
   <div style="font-size: 14px; color: var(--text-2); margin-bottom: 32px;">{{ ticket.title }}</div>
 
   <div style="max-width: 480px;">

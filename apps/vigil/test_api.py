@@ -52,7 +52,7 @@ class LinksTests(VigilApiTests):
         self.assertEqual(link["relation"], "fixes")
         self.assertEqual(link["type"], "ticket")
         self.assertEqual(link["id"], str(self.ticket.pk))
-        self.assertEqual(link["label"], f"#{self.ticket.pk} Printer on fire")
+        self.assertEqual(link["label"], f"{self.ticket.key} Printer on fire")
         self.assertTrue(link["url"].endswith(f"/tickets/{self.ticket.pk}/"))
         self.assertTrue(link["url"].startswith("http"))
 

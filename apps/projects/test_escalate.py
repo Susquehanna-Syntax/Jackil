@@ -31,7 +31,8 @@ class EscalateTests(BacklogTest):
         issue = Issue.objects.get(project=self.project, title="Printer on fire")
         self.assertRedirects(response, reverse("projects:issue_detail", args=[issue.key]))
         self.assertEqual(issue.type, "bug")
-        self.assertTrue(issue.description.startswith(f"Escalated from ticket #{self.ticket.pk}."))
+        self.assertRegex(self.ticket.key, r"^TKT-\d+$")
+        self.assertTrue(issue.description.startswith(f"Escalated from ticket {self.ticket.key}."))
         self.assertIn("> Line two", issue.description)
         self.assertTrue(
             DynamicLink.objects.filter(

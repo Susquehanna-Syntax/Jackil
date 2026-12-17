@@ -34,7 +34,7 @@
     <div class="ticket-list-content">
       <div class="ticket-list-title">{{ ticket.title }}</div>
       <div class="ticket-list-meta">
-        #{{ ticket.pk }} &middot; {{ ticket.created_at|date:"M d, Y" }}
+        {{ ticket.display_key }} &middot; {{ ticket.created_at|date:"M d, Y" }}
       </div>
       <div class="ticket-list-assignees" style="display: flex; gap: 4px; align-items: center; margin-top: 4px;">
         {% for u in ticket.assigned_users.all %}

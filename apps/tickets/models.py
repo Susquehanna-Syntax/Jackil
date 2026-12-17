@@ -88,6 +88,9 @@ class Ticket(models.Model):
     reply_token = models.CharField(
         max_length=32, unique=True, editable=False, default=new_reply_token
     )
+    # Readable customer-facing number (TKT-1042), separate from the pk. URLs
+    # stay pk-based; people and email subjects see this. Allocated in save().
+    key = models.CharField(max_length=32, unique=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["-created_at"]
@@ -104,7 +107,19 @@ class Ticket(models.Model):
         # step with STATUS_CHOICES / PRIORITY_CHOICES (a test checks this).
 
     def __str__(self):
-        return f"{self.title} (#{self.pk})"
+        return f"{self.title} ({self.display_key})"
+
+    def save(self, *args, **kwargs):
+        if not self.key:
+            from .keys import next_ticket_key
+
+            self.key = next_ticket_key()
+        super().save(*args, **kwargs)
+
+    @property
+    def display_key(self):
+        """What the UI and email print instead of the pk."""
+        return self.key or f"#{self.pk}"
 
     def creator_display(self):
         """Creator's name, or a placeholder once the account is deleted."""
@@ -134,6 +149,16 @@ class Ticket(models.Model):
     def color_class(self):
         colors = {"critical": "coral", "high": "rose", "medium": "lavender", "low": "mint"}
         return colors.get(self.priority, "lavender")
+
+
+class TicketKeyCounter(models.Model):
+    """Per-prefix sequence behind Ticket.key, row-locked on allocation."""
+
+    prefix = models.CharField(max_length=10, primary_key=True)
+    next_number = models.PositiveIntegerField(default=1)
+
+    def __str__(self):
+        return self.prefix
 
 
 class TicketMessage(models.Model):

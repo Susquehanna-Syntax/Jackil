@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Edit #{{ ticket.pk }} — Jackil{% endblock %}
+{% block title %}Edit {{ ticket.display_key }} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
@@ -8,7 +8,7 @@
     &larr; Back to Ticket
   </a>
 
-  <div class="page-title">Edit Ticket #{{ ticket.pk }}</div>
+  <div class="page-title">Edit Ticket {{ ticket.display_key }}</div>
   <div style="font-size: 14px; color: var(--text-2); margin-bottom: 32px;">
     {% if user.role == "customer" %}Update the description below.{% else %}Update the ticket details below.{% endif %}
   </div>

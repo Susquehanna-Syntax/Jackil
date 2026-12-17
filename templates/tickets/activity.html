@@ -12,7 +12,7 @@
     <span class="activity-dot"></span>
     <div class="activity-body">
       <div class="activity-text">{{ e.body }}</div>
-      <div class="activity-meta">#{{ e.ticket_id }} · {{ e.ticket.title|truncatechars:44 }} · {% if e.author %}{{ e.author.get_full_name|default:e.author.username }} · {% endif %}{{ e.created_at|timesince }} ago</div>
+      <div class="activity-meta">{{ e.ticket.display_key }} · {{ e.ticket.title|truncatechars:44 }} · {% if e.author %}{{ e.author.get_full_name|default:e.author.username }} · {% endif %}{{ e.created_at|timesince }} ago</div>
     </div>
   </a>
   {% endfor %}

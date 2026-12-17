@@ -75,7 +75,7 @@
     <div class="hc-mine">
       <div class="hc-card">
         {% for t in my_tickets %}
-        <a class="hc-ticket" href="{% url 'tickets:ticket_detail' t.pk %}"><span>#{{ t.pk }} {{ t.title }}</span><span class="pill tc-{% if t.status == 'pending' %}peach{% else %}sky{% endif %}">{{ t.get_status_display }}</span></a>
+        <a class="hc-ticket" href="{% url 'tickets:ticket_detail' t.pk %}"><span>{{ t.display_key }} {{ t.title }}</span><span class="pill tc-{% if t.status == 'pending' %}peach{% else %}sky{% endif %}">{{ t.get_status_display }}</span></a>
         {% empty %}
         <p class="muted-note">You have no open requests.</p>
         {% endfor %}

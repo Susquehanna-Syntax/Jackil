@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load links_tags sla_tags local_time tickets_tags %}
 
-{% block title %}Ticket #{{ ticket.pk }} — Jackil{% endblock %}
+{% block title %}Ticket {{ ticket.display_key }} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
@@ -302,7 +302,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <form method="post" action="{% url 'projects:escalate' ticket.pk %}">
       {% csrf_token %}
       <div class="modal-header">
-        <div class="modal-title">Escalate ticket #{{ ticket.pk }}</div>
+        <div class="modal-title">Escalate ticket {{ ticket.display_key }}</div>
         <button class="modal-close" type="button" data-modal-close>
           <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
@@ -343,7 +343,7 @@ document.addEventListener('DOMContentLoaded', function() {
     {% csrf_token %}
     <input type="hidden" name="action" value="manage">
     <div class="modal-header">
-      <div class="modal-title">Manage Ticket #{{ ticket.pk }}</div>
+      <div class="modal-title">Manage Ticket {{ ticket.display_key }}</div>
       <button class="modal-close" id="manage_close" type="button">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>

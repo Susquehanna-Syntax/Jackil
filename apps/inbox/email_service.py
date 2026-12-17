@@ -23,7 +23,7 @@ def send_ticket_reply(message):
     if inbox is None or not to_addr:
         return False
 
-    subject = f"[#{ticket.id}] {ticket.title}"
+    subject = f"[{ticket.display_key}] {ticket.title}"
     # Thread onto the most recent inbound email if present.
     last_in = (
         ticket.messages.filter(kind="incoming_email")

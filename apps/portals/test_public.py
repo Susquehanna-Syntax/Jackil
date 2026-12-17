@@ -156,11 +156,14 @@ class PortalHomeTests(TestCase):
         self.assertContains(page, "No guides published yet.")
 
     def test_my_tickets_follows_show_my_tickets_and_the_role(self):
-        Ticket.objects.create(title="Leaky tap", description="x", created_by=self.customer)
+        ticket = Ticket.objects.create(title="Leaky tap", description="x", created_by=self.customer)
+        self.assertRegex(ticket.key, r"^TKT-\d+$")
 
         page = self.portal_page(self.customer)
         self.assertContains(page, "Your requests")
         self.assertContains(page, "Leaky tap")
+        self.assertContains(page, f"{ticket.key} Leaky tap")
+        self.assertNotContains(page, f"#{ticket.pk} Leaky tap")
 
         self.portal.show_my_tickets = False
         self.portal.save()

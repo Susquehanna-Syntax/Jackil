@@ -54,10 +54,35 @@ class InboxTests(TestCase):
         result = send_ticket_reply(msg)
         self.assertTrue(result)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn(f"[#{ticket.id}]", mail.outbox[0].subject)
+        self.assertRegex(ticket.key, r"^TKT-\d+$")
+        self.assertEqual(mail.outbox[0].subject, f"[{ticket.key}] Test ticket")
         self.assertEqual(mail.outbox[0].to, [user.email])
         msg.refresh_from_db()
         self.assertEqual(msg.email_status, "sent")
+
+    def test_outbound_subject_threads_back_inbound(self):
+        """The subject we send is one our own inbound parser threads back."""
+        from apps.inbox.ingest import find_ticket, parse_email
+
+        from .test_ingest import _raw
+
+        user = User.objects.create_user(username="roundtrip", email="rt@example.com", password="x")
+        Inbox.objects.create(
+            name="Support",
+            email_address="support@acme.com",
+            is_default=True,
+            active=True,
+        )
+        ticket = Ticket.objects.create(title="Round trip", description="d", created_by=user)
+        msg = TicketMessage.objects.create(
+            ticket=ticket, author=user, kind="reply", body="Done.", is_public=True
+        )
+        self.assertTrue(send_ticket_reply(msg))
+
+        parsed = parse_email(
+            _raw(sender=user.email, subject=mail.outbox[0].subject, mid="<rt-1@example.com>")
+        )
+        self.assertEqual(find_ticket(parsed), ticket)
 
     def test_send_ticket_reply_skips_without_recipient(self):
         Inbox.objects.create(

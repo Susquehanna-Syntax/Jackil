@@ -22,8 +22,15 @@
   marked Secure. If people reach Jackil over plain http, set
   `SECURE_COOKIES=0`.
 
+- **Tickets get readable numbers.** `TKT-1042` replaces `#1042` on screen and
+  in email subjects. An existing ticket keeps its number (`#42` becomes
+  `TKT-42`), links do not change, and replies to old `[#42]` subjects still
+  land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you want
+  a prefix other than `TKT`.
+
 ### Added
 
+- `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
 - The image has no compiler and is checked before it is published. (#10)

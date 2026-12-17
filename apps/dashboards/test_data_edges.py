@@ -203,4 +203,4 @@ class WidgetBoundaryTests(TestCase):
         live = self.ticket(title="Edge open overdue", status="open", resolution_due=now)
         data = widget_data("needs_attention", {"limit": 50}, self.agent)["data"]
         titles = [item["title"] for item in data["items"]]
-        self.assertEqual(titles, [f"#{live.pk} Edge open overdue"])
+        self.assertEqual(titles, [f"{live.key} Edge open overdue"])

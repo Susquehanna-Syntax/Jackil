@@ -98,7 +98,7 @@ class PickerApiTests(TestCase):
 
         self.assertTrue(body["available"])
         self.assertEqual([row["type"] for row in body["results"]], ["ticket"])
-        self.assertEqual(body["results"][0]["label"], f"#{self.printer_ticket.pk} {PRINTER}")
+        self.assertEqual(body["results"][0]["label"], f"{self.printer_ticket.key} {PRINTER}")
 
     def test_empty_query_with_type_returns_recent(self):
         older = Ticket.objects.create(title="Desk phone", description="body", created_by=self.agent)
