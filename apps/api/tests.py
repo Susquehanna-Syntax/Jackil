@@ -361,6 +361,16 @@ class WebhookQueueTests(TestCase):
         self.assertEqual(WebhookDelivery.objects.get().status, "sent")
 
 
+def _back_to_latest():
+    """Every app at its latest migration again: going back to an older api
+    migration also unapplied whatever came after it."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
+
+
 class ApiKeyHashingTests(TransactionTestCase):
     # TransactionTestCase, not TestCase: the migration test below runs a
     # MigrationExecutor, and SQLite schema edits cannot happen inside a
@@ -439,8 +449,7 @@ class ApiKeyHashingTests(TransactionTestCase):
                 )
             MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
         finally:
-            # Leave the schema at the latest migration for the rest of the suite.
-            MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+            _back_to_latest()
         row = ApiKey.objects.get(name="legacy")
         self.assertEqual(row.key_hash, "sha256$" + hashlib.sha256(raw.encode()).hexdigest())
         self.assertEqual(row.prefix, raw[:8])
@@ -474,7 +483,7 @@ class ApiKeyHashingTests(TransactionTestCase):
             except IntegrityError as exc:
                 self.fail(f"replay over existing rows raised {exc!r}")
         finally:
-            MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+            _back_to_latest()
         for n, raw in enumerate(raws):
             row = ApiKey.objects.get(name=f"legacy-{n}")
             self.assertEqual(row.key_hash, "sha256$" + hashlib.sha256(raw.encode()).hexdigest())

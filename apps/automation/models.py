@@ -1,9 +1,14 @@
 from django.db import models
 
+from apps.tenancy.models import default_organization_id
+
 
 class Macro(models.Model):
     """A canned response agents can insert into a reply."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     body = models.TextField()
     created_by = models.ForeignKey(
@@ -32,6 +37,9 @@ class AutomationRule(models.Model):
         ("on_status_change", "Status changed"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     trigger = models.CharField(max_length=20, choices=TRIGGER_CHOICES, default="on_create")
     conditions = models.JSONField(default=list, blank=True)

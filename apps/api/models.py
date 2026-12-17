@@ -5,12 +5,17 @@ import secrets
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+
 # Longest a delivery may sit claimed as ``sending`` before another worker may
 # take it again — the HTTP timeout plus room for a slow connect.
 DELIVERY_TIMEOUT_SECONDS = 600
 
 
 class ApiKey(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     prefix = models.CharField(max_length=12, blank=True, default="")
     key_hash = models.CharField(max_length=80, unique=True)
@@ -53,6 +58,9 @@ class Webhook(models.Model):
         ("ticket.created", "Ticket created"),
         ("ticket.updated", "Ticket updated"),
     ]
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     url = models.URLField(max_length=500)
     event = models.CharField(max_length=30, choices=EVENT_CHOICES, default="ticket.created")

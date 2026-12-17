@@ -40,6 +40,10 @@
   minutes, for passwords and second-factor codes. Behind a proxy only the
   per-account limit applies unless you set `TRUST_X_FORWARDED_FOR=1`.
 
+- **Organizations.** Everything you have moves into one organization called
+  Default during the upgrade; nothing changes on screen yet. The upgrade
+  touches every ticket row once, so on a large install it takes a while.
+
 ### Added
 
 - `key` on tickets in the API. (#15)

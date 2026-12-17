@@ -3,6 +3,8 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from apps.tenancy.models import default_organization_id
+
 
 class Report(models.Model):
     """A named, saved set of report cards over chosen sources and a range."""
@@ -11,6 +13,9 @@ class Report(models.Model):
     RANGES = (7, 14, 30, 90, 180, 365)
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
     owner = models.ForeignKey(

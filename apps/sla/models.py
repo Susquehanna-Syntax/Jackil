@@ -4,6 +4,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+
 WEEKDAYS = [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")]
 
 
@@ -14,6 +16,9 @@ def default_timezone():
 
 class BusinessSchedule(models.Model):
     MODE_CHOICES = [("24_7", "24 / 7"), ("business", "Business hours")]
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, default="Default schedule")
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default="24_7")
     workday_start = models.TimeField(default="09:00")
@@ -56,6 +61,9 @@ class SLATarget(models.Model):
         ("medium", "Medium"),
         ("low", "Low"),
     ]
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, blank=True, default="")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, unique=True)
     response_minutes = models.PositiveIntegerField(default=240)

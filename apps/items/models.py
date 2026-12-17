@@ -3,10 +3,15 @@ from django.db import models
 from django.urls import reverse
 from django.utils.text import slugify
 
+from apps.tenancy.models import default_organization_id
+
 
 class ItemKind(models.Model):
     """A category of Item. Ships with six defaults; admins may add more."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=60, unique=True)
     slug = models.SlugField(max_length=70, unique=True, blank=True)
     #: a pastel name — one of the ``tc-*`` classes in static/css/style.css
@@ -32,6 +37,9 @@ class ItemKind(models.Model):
 class Item(models.Model):
     """One thing work is about — hand-kept, with or without Vigil."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=160)
     kind = models.ForeignKey(ItemKind, on_delete=models.PROTECT, related_name="items")
     owner = models.ForeignKey(

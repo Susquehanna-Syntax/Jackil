@@ -8,6 +8,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+
 #: "NET", "IT2", "SUPPORT24" — a letter, then up to nine letters or digits.
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 
@@ -18,6 +20,9 @@ PARENT_TYPES_FOR_SUBTASK = ("story", "task", "bug")
 class Project(models.Model):
     METHOD_CHOICES = [("scrum", "Scrum"), ("kanban", "Kanban")]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     key = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=160)
     description = models.TextField(blank=True, default="")

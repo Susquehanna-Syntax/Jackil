@@ -79,6 +79,10 @@ else:
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Seed prefix for the default Organization (issue #16). Per-org prefixes are
+# used from phase 16.5 on; this is only the instance-wide default.
+TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TCK")
+
 JACKIL_LICENSE_PUBLIC_KEY = trusted_public_key(BASE_DIR, debug=DEBUG, environ=os.environ)
 
 INSTALLED_APPS = [
@@ -89,6 +93,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "apps.tenancy",
     "apps.accounts",
     "apps.civilsso",
     "apps.saml",

@@ -2,6 +2,8 @@ from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+
 
 class JackilUserManager(UserManager):
     def create_superuser(self, username, email=None, password=None, **extra_fields):
@@ -42,6 +44,9 @@ class User(AbstractUser):
 
 
 class Department(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

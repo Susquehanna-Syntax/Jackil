@@ -3,6 +3,8 @@ import secrets
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+
 
 def new_reply_token():
     """An unguessable per-ticket token for email reply addresses.
@@ -40,6 +42,9 @@ class Ticket(models.Model):
         ("closed", "Closed"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     title = models.CharField(max_length=255)
     description = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
@@ -176,6 +181,9 @@ class TicketMessage(models.Model):
         ("failed", "Failed"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(
         "accounts.User",
@@ -221,6 +229,9 @@ def attachment_upload_path(instance, filename):
 
 
 class Attachment(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="attachments")
     message = models.ForeignKey(
         TicketMessage,
@@ -256,6 +267,9 @@ class Attachment(models.Model):
 class TicketRating(models.Model):
     """Customer satisfaction (CSAT) rating for a resolved ticket."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.OneToOneField(Ticket, on_delete=models.CASCADE, related_name="rating")
     score = models.PositiveSmallIntegerField()  # 1–5
     comment = models.TextField(blank=True, default="")
@@ -271,6 +285,9 @@ class TicketRating(models.Model):
 class SavedView(models.Model):
     """A named, saved ticket-list filter set (an encoded querystring)."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=80)
     owner = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="saved_views")
     query = models.CharField(max_length=500, blank=True)

@@ -2,10 +2,14 @@ from django.core.mail import get_connection
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
 from config.crypto import EncryptedCharField
 
 
 class Inbox(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     email_address = models.EmailField(unique=True)
     is_default = models.BooleanField(default=False)
