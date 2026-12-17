@@ -2,6 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.api.models import Webhook
 from apps.inbox.models import Inbox
 
 
@@ -79,3 +80,52 @@ class InboxFormTests(TestCase):
         )
         inbox.refresh_from_db()
         self.assertEqual(inbox.smtp_password, "secret")
+
+
+class WebhookFormTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("adm", "adm@x.com", "pass", role="admin")
+        self.client.force_login(self.admin)
+
+    def test_get_create_page(self):
+        resp = self.client.get(reverse("console:webhook_create"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "New webhook")
+
+    def test_post_create_page_saves_webhook(self):
+        resp = self.client.post(
+            reverse("console:webhook_create"),
+            {
+                "name": "Notify",
+                "url": "https://example.com/hook",
+                "event": "ticket.created",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(
+            Webhook.objects.filter(name="Notify", url="https://example.com/hook").exists()
+        )
+
+    def test_get_edit_page(self):
+        webhook = Webhook.objects.create(
+            name="Notify", url="https://example.com/hook", event="ticket.updated"
+        )
+        resp = self.client.get(reverse("console:webhook_edit", args=[webhook.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Edit webhook")
+
+    def test_post_edit_page_updates_webhook(self):
+        webhook = Webhook.objects.create(name="Notify", url="https://example.com/hook")
+        resp = self.client.post(
+            reverse("console:webhook_edit", args=[webhook.pk]),
+            {
+                "name": "Renamed",
+                "url": "https://example.com/other",
+                "event": "ticket.updated",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        webhook.refresh_from_db()
+        self.assertEqual(webhook.name, "Renamed")
+        self.assertFalse(webhook.is_active)
