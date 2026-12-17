@@ -1,7 +1,10 @@
+from urllib.parse import urlencode
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -25,6 +28,9 @@ from .services import (
     record_system_event,
 )
 
+# Both ticket lists page at this size; the staff list used to stop at 50.
+TICKETS_PER_PAGE = 50
+
 
 def dashboard(request):
     if not request.user.is_authenticated:
@@ -42,6 +48,25 @@ def dashboard(request):
 def dashboard_auth(request):
     get_token(request)
     return render(request, "dashboards/dashboard.html")
+
+
+def page_link(page, number):
+    """The querystring for *number* on *page*, keeping the current filters.
+
+    ``partial`` is dropped: a pager link is an ordinary navigation, and the
+    live filter only fetches fragments itself.
+    """
+    params = {**dict(page.request.GET.lists()), "page": [str(number)]}
+    params.pop("partial", None)
+    return urlencode(params, doseq=True)
+
+
+def paginate(request, items, page_number, per_page):
+    """One page of *items*, with what the pager template needs attached."""
+    paginator = Paginator(items, per_page)
+    page = paginator.get_page(page_number)
+    page.request = request
+    return page
 
 
 @login_required
@@ -62,7 +87,8 @@ def customer_tickets(request):
         tickets = tickets.filter(Q(title__icontains=search) | Q(description__icontains=search))
 
     ctx = {
-        "tickets": tickets,
+        "tickets": paginate(request, tickets, request.GET.get("page"), TICKETS_PER_PAGE),
+        "total": tickets.count(),
         "status": status,
         "search": search,
     }
@@ -80,8 +106,7 @@ def ticket_list(request):
 
     params = {key: request.GET.get(key, "") for key in ("status", "priority", "assigned", "search")}
     tickets = filter_tickets(tickets, request.GET, request.user)
-
-    tickets = tickets[:50]
+    total = tickets.count()
 
     saved_views = SavedView.objects.filter(
         Q(owner=request.user) | Q(is_shared=True)
@@ -89,7 +114,8 @@ def ticket_list(request):
     current_query = request.GET.urlencode()
 
     ctx = {
-        "tickets": tickets,
+        "tickets": paginate(request, tickets, request.GET.get("page"), TICKETS_PER_PAGE),
+        "total": total,
         **params,
         "saved_views": saved_views,
         "current_query": current_query,
