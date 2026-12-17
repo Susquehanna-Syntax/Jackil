@@ -34,6 +34,11 @@ function _tonePastel(tone) {
   return TONE_PASTEL[tone] || 'grey';
 }
 
+//: An href from a remote widget is used only when it's an http(s) URL or a
+//: single-slash path; anything else renders as the unlinked form. The server
+//: applies the same rule in apps/dashboards/contract.py.
+const WIDGET_SAFE_HREF = /^(https?:\/\/|\/(?!\/))/;
+
 /* ── Renderers ─────────────────────────────────────────────────────────── */
 
 function stat(body, data) {
@@ -49,7 +54,7 @@ function stat(body, data) {
     `<div class="dash-stat-value">${escHtml(data.value)}</div>`
     + `<div class="dash-stat-label">${escHtml(data.label)}</div>`
     + (data.sub ? `<div class="dash-stat-sub">${escHtml(data.sub)}</div>` : '');
-  body.innerHTML = data.href
+  body.innerHTML = WIDGET_SAFE_HREF.test(data.href)
     ? `<a class="${cls}" href="${escAttr(data.href)}">${inner}</a>`
     : `<div class="${cls}">${inner}</div>`;
 }
@@ -74,7 +79,7 @@ function list(body, data) {
       : '';
     const inner = main + right;
     const attrs = ` class="dash-card ${edge}" title="${escAttr(item.title || '')}"`;
-    return item.href
+    return WIDGET_SAFE_HREF.test(item.href)
       ? `<a href="${escAttr(item.href)}"${attrs}>${inner}</a>`
       : `<div${attrs}>${inner}</div>`;
   }).join('');
