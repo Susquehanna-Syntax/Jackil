@@ -54,3 +54,10 @@ def required(user) -> bool:
 
 def trusted_backends() -> tuple[str, ...]:
     return tuple(getattr(settings, "MFA_TRUSTED_BACKENDS", ()))
+
+
+def trusts_idp(name: str) -> bool:
+    """Whether sign-ins from identity provider ``name`` ("civil", "saml") skip
+    our own second factor because the provider enforced one. Off unless an
+    administrator lists the provider in ``MFA_TRUSTED_IDPS``."""
+    return name in tuple(getattr(settings, "MFA_TRUSTED_IDPS", ()))

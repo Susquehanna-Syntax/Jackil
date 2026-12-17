@@ -206,3 +206,8 @@ MFA_RP_NAME = "Jackil"
 MFA_PUBLIC_URL = config("MFA_PUBLIC_URL", default="")
 MFA_REQUIRED = "apps.accounts.mfa_policy.required"
 MFA_LOGIN_TEMPLATE = "accounts/login.html"
+# Identity providers whose own MFA we accept in place of ours ("civil", "saml").
+# Empty by default: SSO staff sign-ins still need Jackil's second factor.
+MFA_TRUSTED_IDPS = tuple(
+    p.strip() for p in config("MFA_TRUSTED_IDPS", default="").split(",") if p.strip()
+)
