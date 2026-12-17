@@ -205,7 +205,7 @@ class TicketApiStatusTest(TestCase):
             f"/api/v1/tickets/{self.ticket.id}/",
             data=json.dumps(payload),
             content_type="application/json",
-            HTTP_AUTHORIZATION=f"Api-Key {self.key.key}",
+            HTTP_AUTHORIZATION=f"Api-Key {self.key.raw_key}",
         )
 
     def test_api_status_change_pauses_the_sla_clock(self):

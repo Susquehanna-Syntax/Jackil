@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import secrets
 
 from django.db import models
@@ -11,11 +12,14 @@ DELIVERY_TIMEOUT_SECONDS = 600
 
 class ApiKey(models.Model):
     name = models.CharField(max_length=120)
-    key = models.CharField(max_length=64, unique=True, db_index=True)
+    prefix = models.CharField(max_length=12, blank=True, default="")
+    key_hash = models.CharField(max_length=80, unique=True)
     user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="api_keys")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+
+    raw_key = None  # set on create only, for one-time display; never persisted
 
     class Meta:
         ordering = ["-created_at"]
@@ -24,17 +28,24 @@ class ApiKey(models.Model):
         return f"{self.name} ({self.masked})"
 
     def save(self, *args, **kwargs):
-        if not self.key:
-            self.key = self.generate_key()
+        if not self.key_hash:
+            raw = self.generate_key()
+            self.raw_key = raw
+            self.prefix = raw[:8]
+            self.key_hash = self.hash_key(raw)
         super().save(*args, **kwargs)
 
     @property
     def masked(self):
-        return f"{self.key[:6]}…{self.key[-4:]}" if self.key else ""
+        return f"{self.prefix}…"
 
     @staticmethod
     def generate_key():
-        return secrets.token_urlsafe(32)
+        return "jk_" + secrets.token_urlsafe(32)
+
+    @staticmethod
+    def hash_key(raw):
+        return "sha256$" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 class Webhook(models.Model):

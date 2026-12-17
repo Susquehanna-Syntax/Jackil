@@ -1,11 +1,13 @@
 import datetime
+import hashlib
 import json
 import urllib.error
 from unittest.mock import patch
 
 from django.core.management import call_command
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -25,7 +27,7 @@ class ApiKeyAuthTests(TestCase):
         )
 
     def _auth(self, key=None):
-        return {"HTTP_AUTHORIZATION": f"Api-Key {key or self.key.key}"}
+        return {"HTTP_AUTHORIZATION": f"Api-Key {key or self.key.raw_key}"}
 
     def test_list_tickets_with_valid_key(self):
         r = self.client.get("/api/v1/tickets/", **self._auth())
@@ -45,7 +47,7 @@ class ApiKeyAuthTests(TestCase):
 
     def test_customer_key_forbidden(self):
         ckey = ApiKey.objects.create(name="c", user=self.customer)
-        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {ckey.key}")
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {ckey.raw_key}")
         self.assertEqual(r.status_code, 403)
 
     def test_create_ticket_via_api(self):
@@ -72,8 +74,10 @@ class ApiKeyAuthTests(TestCase):
         self.assertTrue(ticket.messages.filter(body="hello from api").exists())
 
     def test_key_masked_and_generated(self):
-        self.assertTrue(self.key.key)
+        # After hashing: raw_key is ephemeral, masked shows only the prefix.
+        self.assertTrue(self.key.raw_key)
         self.assertIn("…", self.key.masked)
+        self.assertNotIn(self.key.raw_key, self.key.masked)
 
 
 class TicketDeleteTests(TestCase):
@@ -90,7 +94,7 @@ class TicketDeleteTests(TestCase):
         )
 
     def _delete(self, key=None, user=None):
-        headers = {"HTTP_AUTHORIZATION": f"Api-Key {key.key}"} if key else {}
+        headers = {"HTTP_AUTHORIZATION": f"Api-Key {key.raw_key}"} if key else {}
         if user:
             self.client.force_login(user)
         return self.client.delete(f"/api/v1/tickets/{self.ticket.pk}/", **headers)
@@ -119,7 +123,7 @@ class TicketDeleteTests(TestCase):
             f"/api/v1/tickets/{self.ticket.pk}/",
             data=json.dumps({"status": "closed"}),
             content_type="application/json",
-            HTTP_AUTHORIZATION=f"Api-Key {self.agent_key.key}",
+            HTTP_AUTHORIZATION=f"Api-Key {self.agent_key.raw_key}",
         )
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "closed")
@@ -136,7 +140,7 @@ class ApiHardeningTests(TestCase):
             )
 
     def _auth(self):
-        return {"HTTP_AUTHORIZATION": f"Api-Key {self.key.key}"}
+        return {"HTTP_AUTHORIZATION": f"Api-Key {self.key.raw_key}"}
 
     def test_page_size_query_param_honored(self):
         r = self.client.get("/api/v1/tickets/?page_size=2", **self._auth())
@@ -355,3 +359,125 @@ class WebhookQueueTests(TestCase):
             call_command("deliver_webhooks")
         self.assertTrue(mock_open.called)
         self.assertEqual(WebhookDelivery.objects.get().status, "sent")
+
+
+class ApiKeyHashingTests(TransactionTestCase):
+    # TransactionTestCase, not TestCase: the migration test below runs a
+    # MigrationExecutor, and SQLite schema edits cannot happen inside a
+    # TestCase transaction. All other tests in this class are plain asserts.
+
+    def setUp(self):
+        self.agent = User.objects.create_user("hashagent", "ha@x.com", "p", role="agent")
+        self.admin = User.objects.create_user("hashadmin", "hd@x.com", "p", role="admin")
+
+    def test_raw_key_is_not_stored(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        self.assertNotIn("key", {f.name for f in ApiKey._meta.get_fields()})
+        row = ApiKey.objects.get(pk=key.pk)
+        self.assertEqual(row.key_hash, ApiKey.hash_key(key.raw_key))
+        self.assertNotIn(key.raw_key, row.key_hash)
+
+    def test_valid_key_authenticates_by_hash(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {key.raw_key}")
+        self.assertEqual(r.status_code, 200)
+
+    def test_stored_hash_cannot_be_used_as_key(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {key.key_hash}")
+        self.assertEqual(r.status_code, 401)
+
+    def test_inactive_key_rejected(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        key.is_active = False
+        key.save()
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {key.raw_key}")
+        self.assertEqual(r.status_code, 401)
+
+    def test_masked_shows_prefix_only(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        self.assertEqual(key.masked, f"{key.prefix}…")
+        self.assertNotIn(key.raw_key, key.masked)
+        self.assertNotIn(key.key_hash, key.masked)
+
+    def test_new_keys_have_jk_prefix(self):
+        key = ApiKey.objects.create(name="k", user=self.agent)
+        self.assertTrue(key.raw_key.startswith("jk_"))
+        self.assertEqual(key.prefix, key.raw_key[:8])
+
+    def test_key_shown_once(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("console:key_create"), {"name": "reveal"})
+        raw = self.client.session["new_api_key"]
+        key = ApiKey.objects.get(name="reveal")
+        first = self.client.get(reverse("console:api_home")).content.decode()
+        self.assertIn(raw, first)
+        second = self.client.get(reverse("console:api_home")).content.decode()
+        self.assertNotIn(raw, second)
+        self.assertNotIn(key.key_hash, second)
+        self.assertIn(key.prefix, second)
+
+    def test_migration_hashes_existing_key(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from django.utils import timezone
+
+        # Rewind to the hash-fields state so the legacy raw-key column exists,
+        # insert an old-style row, then replay the hashing and removal steps.
+        # A fresh MigrationExecutor per direction: its loader caches applied
+        # migrations and would otherwise compute the plan from a stale state.
+        ApiKey.objects.all().delete()
+        raw = "legacy-token-1234"
+        try:
+            MigrationExecutor(connection).migrate([("api", "0003_apikey_hash_fields")])
+            with connection.cursor() as c:
+                c.execute(
+                    "INSERT INTO api_apikey"
+                    " (name, key, user_id, is_active, created_at, prefix, key_hash)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, NULL)",
+                    ("legacy", raw, self.agent.pk, True, timezone.now(), ""),
+                )
+            MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+        finally:
+            # Leave the schema at the latest migration for the rest of the suite.
+            MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+        row = ApiKey.objects.get(name="legacy")
+        self.assertEqual(row.key_hash, "sha256$" + hashlib.sha256(raw.encode()).hexdigest())
+        self.assertEqual(row.prefix, raw[:8])
+        # The pre-migration raw key still authenticates afterwards.
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {raw}")
+        self.assertEqual(r.status_code, 200)
+
+    def test_migration_hashes_several_existing_keys(self):
+        from django.db import IntegrityError, connection
+        from django.db.migrations.executor import MigrationExecutor
+        from django.utils import timezone
+
+        # More than one old-style row: every raw value is cleared during the
+        # hashing step, so the replay must tolerate several emptied rows.
+        ApiKey.objects.all().delete()
+        raws = [f"legacy-token-{n}" for n in range(3)]
+        try:
+            MigrationExecutor(connection).migrate([("api", "0003_apikey_hash_fields")])
+            with connection.cursor() as c:
+                c.executemany(
+                    "INSERT INTO api_apikey"
+                    " (name, key, user_id, is_active, created_at, prefix, key_hash)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, NULL)",
+                    [
+                        (f"legacy-{n}", raw, self.agent.pk, True, timezone.now(), "")
+                        for n, raw in enumerate(raws)
+                    ],
+                )
+            try:
+                MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+            except IntegrityError as exc:
+                self.fail(f"replay over existing rows raised {exc!r}")
+        finally:
+            MigrationExecutor(connection).migrate([("api", "0005_remove_apikey_key")])
+        for n, raw in enumerate(raws):
+            row = ApiKey.objects.get(name=f"legacy-{n}")
+            self.assertEqual(row.key_hash, "sha256$" + hashlib.sha256(raw.encode()).hexdigest())
+            self.assertEqual(row.prefix, raw[:8])
+            r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {raw}")
+            self.assertEqual(r.status_code, 200)

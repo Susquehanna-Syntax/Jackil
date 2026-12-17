@@ -277,7 +277,7 @@ def key_create(request):
     if request.method == "POST":
         name = request.POST.get("name", "").strip() or "API key"
         key = ApiKey.objects.create(name=name, user=request.user)
-        request.session["new_api_key"] = key.key
+        request.session["new_api_key"] = key.raw_key
         messages.success(request, "API key created — copy it now, it won't be shown in full again.")
     return redirect("console:api_home")
 
