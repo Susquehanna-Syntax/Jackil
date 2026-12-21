@@ -82,7 +82,7 @@ def _build_message(message, inbox, to_addr):
 
 def _email_for_row(row):
     """The composed email an outbox row stands for, on its inbox connection."""
-    return EmailMultiAlternatives(
+    email = EmailMultiAlternatives(
         subject=row.subject,
         body=row.body,
         from_email=f"{row.inbox.name} <{row.inbox.email_address}>",
@@ -90,6 +90,11 @@ def _email_for_row(row):
         headers=row.headers,
         connection=row.inbox.get_connection(),
     )
+    if row.html_body:
+        email.attach_alternative(row.html_body, "text/html")
+    for name, content, mimetype in row.attachments:
+        email.attach(name, content, mimetype)
+    return email
 
 
 class GraphSendError(Exception):
@@ -139,7 +144,7 @@ def _finish(row, status, email_status):
     updates: the ticket may have been deleted while the email was going out."""
     row.status = status
     OutboundEmail.objects.filter(pk=row.pk).update(
-        status=status, last_error=row.last_error, sent_at=row.sent_at
+        status=status, last_error=row.last_error, sent_at=row.sent_at, attachments=[]
     )
     if row.message_id is not None:
         TicketMessage.objects.filter(pk=row.message_id).update(email_status=email_status)

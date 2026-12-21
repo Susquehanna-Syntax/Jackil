@@ -189,12 +189,13 @@ python manage.py poll_inbox        # fetch inbound email over IMAP
 python manage.py process_outbox    # deliver queued replies, retrying failures
 python manage.py check_sla         # flag SLA breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
+python manage.py send_scheduled_reports  # queue the reports that are due
 python manage.py deliver_webhooks  # POST queued webhooks, off the request
 ```
 
 The intervals default to 60 s for inbox polling (queued replies are sent as
-often), 300 s for SLA checks and 15 s for webhooks; time-based rules run every
-minute. Change the first three with
+often), 300 s for SLA checks and 15 s for webhooks; time-based rules and
+scheduled reports are checked every minute. Change the first three with
 `JACKIL_POLL_INBOX_SECONDS`, `JACKIL_CHECK_SLA_SECONDS` and
 `JACKIL_WEBHOOK_SECONDS`, or the command's `--inbox-seconds`, `--sla-seconds`
 and `--webhook-seconds` flags. Failed replies and webhooks are retried with a

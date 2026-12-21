@@ -17,7 +17,8 @@ WEBHOOK_SECONDS_ENV = "JACKIL_WEBHOOK_SECONDS"
 DEFAULT_POLL_INBOX_SECONDS = 60
 DEFAULT_CHECK_SLA_SECONDS = 300
 DEFAULT_WEBHOOK_SECONDS = 15
-TIMER_RULE_SECONDS = 60
+# Jobs that only look at our own database.
+TIMER_SECONDS = 60
 
 # SIGTERM has to stop the container inside Docker's grace period, so the loop
 # never sleeps in one piece for longer than this.
@@ -31,8 +32,8 @@ def _env_seconds(name, default):
 
 class Command(BaseCommand):
     help = (
-        "Run poll_inbox, process_outbox, check_sla, run_automation_timers and "
-        "deliver_webhooks on an interval until stopped."
+        "Run poll_inbox, process_outbox, check_sla, run_automation_timers, "
+        "send_scheduled_reports and deliver_webhooks on an interval until stopped."
     )
 
     def __init__(self, *args, **kwargs):
@@ -78,6 +79,7 @@ class Command(BaseCommand):
                 "process_outbox",
                 "check_sla",
                 "run_automation_timers",
+                "send_scheduled_reports",
                 "deliver_webhooks",
             ):
                 self._run_job(name)
@@ -99,7 +101,8 @@ class Command(BaseCommand):
             {
                 "poll_inbox": inbox_interval,
                 "check_sla": sla_interval,
-                "run_automation_timers": TIMER_RULE_SECONDS,
+                "run_automation_timers": TIMER_SECONDS,
+                "send_scheduled_reports": TIMER_SECONDS,
             }
         )
         for sender in senders:

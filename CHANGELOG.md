@@ -64,6 +64,9 @@
 - A Content-Security-Policy: the browser runs no script that is not Jackil's
   own. Fonts are served by Jackil instead of Google. If something you rely on is
   blocked, `CSP_ENABLED=0` turns it off. (#28)
+- Reports by email, daily or weekly, with each card attached as CSV, and three
+  new cards: agent performance, backlog age and department breakdown. From
+  cron, add `python manage.py send_scheduled_reports`. (#55)
 - Time-based automation rules: close tickets that have been resolved or pending
   for a while, remind, or flag unassigned ones. The `scheduler` service runs
   them; from cron, add `python manage.py run_automation_timers`. (#51)
