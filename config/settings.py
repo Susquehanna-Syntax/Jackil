@@ -197,6 +197,10 @@ LOGIN_URL = "accounts:login"
 # Self-service sign-up at /accounts/register/. Off by default: staff create
 # accounts, and email requesters get theirs when their first mail arrives.
 ALLOW_REGISTRATION = config("ALLOW_REGISTRATION", default=False, cast=bool)
+
+# Email customers when their ticket is resolved or closed (issue #45). Turn
+# off where status is considered internal; replies are always emailed.
+NOTIFY_STATUS_EMAILS = config("NOTIFY_STATUS_EMAILS", default=True, cast=bool)
 LOGIN_REDIRECT_URL = "tickets:dashboard"
 LOGOUT_REDIRECT_URL = "accounts:login"
 

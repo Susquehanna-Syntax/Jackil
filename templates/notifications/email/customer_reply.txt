@@ -1,0 +1,7 @@
+{% autoescape off %}[{{ ticket.display_key }}] Customer replied: {{ ticket.title }}
+
+{{ author_name }} replied on ticket {{ ticket.display_key }}: {{ ticket.title }}
+
+Open the ticket in Jackil to answer. An answer to this email is added to the
+ticket but is not sent on to the customer.
+{% endautoescape %}

@@ -45,6 +45,10 @@
   The `scheduler` service does this for you. **If you run the jobs from cron,
   add `python manage.py process_outbox`**, every minute; without it no reply
   leaves Jackil.
+- **Customers are emailed when staff resolve or close their ticket**, and
+  assignees when a customer answers. Set `NOTIFY_STATUS_EMAILS=0` to keep
+  status changes to yourselves. Replies posted through the API are now emailed
+  like those on the website, and customers no longer get a copy of their own.
 
 - **Organizations.** Everything you have moves into one organization called
   Default during the upgrade; nothing changes on screen yet. The upgrade

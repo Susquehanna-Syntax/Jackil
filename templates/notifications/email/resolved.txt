@@ -1,0 +1,10 @@
+{% autoescape off %}[{{ ticket.display_key }}] Your ticket has been resolved
+
+Hello,
+
+Your ticket "{{ ticket.title }}" has been marked as resolved. If you still
+need help, just reply to this email and the conversation will continue.
+
+Thank you,
+Support
+{% endautoescape %}

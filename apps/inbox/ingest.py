@@ -443,6 +443,10 @@ def ingest_email(raw_bytes, inbox=None):
             ticket.status = "open"
             ticket.closed_at = None
             ticket.save(update_fields=["status", "closed_at"])
+        if not created_ticket and not automatic:
+            from apps.notifications.email import email_assignees
+
+            email_assignees(ticket, requester)
     return {
         "status": "created" if created_ticket else "appended",
         "ticket": ticket,

@@ -24,6 +24,21 @@ def recipient_for(ticket):
     return ""
 
 
+def inbox_for(ticket):
+    """The inbox mail about this ticket leaves from: the one it came in on, or
+    the default when it has none or that one is switched off."""
+    if ticket.inbox is not None and ticket.inbox.active:
+        return ticket.inbox
+    return Inbox.get_default()
+
+
+def is_own_inbox(address):
+    """Whether an address, plus-tag aside, is one Jackil itself reads. Mail
+    sent there would come straight back in as a ticket reply."""
+    local, _, domain = (address or "").strip().partition("@")
+    return Inbox.objects.filter(email_address__iexact=f"{local.split('+')[0]}@{domain}").exists()
+
+
 def _build_message(message, inbox, to_addr):
     """Compose the reply: threading headers, signature and Message-ID. Opens
     no connection; the outbox worker is the only thing that sends."""
@@ -99,14 +114,12 @@ def _claim(row, now):
 def send_ticket_reply(message):
     """Queue a public reply to the ticket requester for delivery by
     process_outbox. Sets email metadata + email_status='queued' on the
-    message. Returns True if queued, False if skipped (no inbox / no
-    recipient). Never opens an SMTP connection."""
+    message. Returns True if queued, False if skipped (no inbox, no
+    recipient, or the recipient is one of our own inboxes). Never opens an SMTP connection."""
     ticket = message.ticket
-    inbox = ticket.inbox
-    if inbox is None or not inbox.active:
-        inbox = Inbox.get_default()
+    inbox = inbox_for(ticket)
     to_addr = recipient_for(ticket)
-    if inbox is None or not to_addr:
+    if inbox is None or not to_addr or is_own_inbox(to_addr):
         return False
 
     email = _build_message(message, inbox, to_addr)
