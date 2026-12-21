@@ -7,7 +7,8 @@ def can_log_time(user, ticket):
 
 
 def can_edit_entry(user, entry):
-    return entry.user_id == user.id or is_admin(user)
+    """Staff only: someone who became a customer cannot touch billed time."""
+    return can_manage_ticket(user) and (entry.user_id == user.id or is_admin(user))
 
 
 def can_run_timer(user, entry):

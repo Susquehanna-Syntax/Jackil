@@ -261,6 +261,14 @@ class TicketTimeCardTests(ReportFixture):
         self.assertContains(page, reverse("timetracking:ticket-time-delete", args=[mine.pk]))
         self.assertNotContains(page, reverse("timetracking:ticket-time-delete", args=[bens.pk]))
 
+    def test_a_former_agent_cannot_delete_their_old_entries(self):
+        self.ana.role = "customer"
+        self.ana.save()
+        self.client.force_login(self.ana)
+        url = reverse("timetracking:ticket-time-delete", args=[self.entries[0].pk])
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(TimeEntry.objects.filter(pk=self.entries[0].pk).exists())
+
     def test_a_running_timer_is_not_in_the_report(self):
         self.client.force_login(self.cal)
         before = reports.entries_between(START, END).count()
