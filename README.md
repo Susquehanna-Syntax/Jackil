@@ -173,26 +173,29 @@ that header.
 ## Background jobs (cron)
 
 `docker compose up` starts a `scheduler` service that runs these jobs on an
-interval, so out of the box mail is polled, SLA breaches are flagged and
-webhooks are sent with no extra setup. Outside Docker, run the loop yourself:
+interval, so out of the box mail is polled, queued replies are sent, SLA
+breaches are flagged and webhooks are sent with no extra setup. Outside Docker,
+run the loop yourself:
 
 ```bash
-python manage.py run_scheduler   # polls inboxes, checks SLAs, sends webhooks
+python manage.py run_scheduler   # polls inboxes, sends replies, checks SLAs, sends webhooks
 ```
 
 or cron the commands:
 
 ```bash
 python manage.py poll_inbox        # fetch inbound email over IMAP
+python manage.py process_outbox    # deliver queued replies, retrying failures
 python manage.py check_sla         # flag SLA breaches and escalate
 python manage.py deliver_webhooks  # POST queued webhooks, off the request
 ```
 
-The intervals default to 60 s for inbox polling, 300 s for SLA checks and 15 s
-for webhooks. Change them with `JACKIL_POLL_INBOX_SECONDS`,
-`JACKIL_CHECK_SLA_SECONDS` and `JACKIL_WEBHOOK_SECONDS`, or the command's
-`--inbox-seconds`, `--sla-seconds` and `--webhook-seconds` flags. A failed
-webhook is retried with a growing backoff, up to five attempts.
+The intervals default to 60 s for inbox polling (queued replies are sent as
+often), 300 s for SLA checks and 15 s for webhooks. Change them with
+`JACKIL_POLL_INBOX_SECONDS`, `JACKIL_CHECK_SLA_SECONDS` and
+`JACKIL_WEBHOOK_SECONDS`, or the command's `--inbox-seconds`, `--sla-seconds`
+and `--webhook-seconds` flags. Failed replies and webhooks are retried with a
+growing backoff.
 
 ## Project layout
 

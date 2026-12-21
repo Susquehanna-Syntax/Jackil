@@ -389,8 +389,14 @@ def ingest_email(raw_bytes, inbox=None):
                 source="email",
                 requester_email=parsed["from_addr"],
                 status="open",
+                inbox=inbox,
             )
             created_ticket = True
+        elif inbox is not None and ticket.inbox_id is None:
+            # Threaded onto a ticket that never recorded an inbox: adopt this one
+            # so replies leave from where the customer actually reached us.
+            ticket.inbox = inbox
+            ticket.save(update_fields=["inbox"])
 
         message = TicketMessage.objects.create(
             ticket=ticket,

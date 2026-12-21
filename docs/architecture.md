@@ -64,7 +64,9 @@ Permission helpers live in `apps/tickets/permissions.py` (extracted from the
 
 - **Web reply** — agent/customer posts a message on the ticket detail page →
   `TicketMessage` created → if `kind=reply` and the requester is reachable by
-  email, an outbound email is queued/sent via the ticket's inbox.
+  email, an outbound email is queued in the `OutboundEmail` outbox.
+  `manage.py process_outbox` sends due rows over the ticket's inbox SMTP
+  connection with retry/backoff, so no request handler opens SMTP.
 - **Inbound email** — `manage.py poll_inbox` connects to each configured Inbox
   over IMAP, parses new messages, threads them onto the matching ticket (by
   plus-addressed token or subject `[#id]`), creating a new ticket when none

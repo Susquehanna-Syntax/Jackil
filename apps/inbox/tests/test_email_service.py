@@ -5,7 +5,7 @@ from django.db import connection
 from django.test import TestCase, override_settings
 
 from apps.accounts.models import User
-from apps.inbox.email_service import send_ticket_reply
+from apps.inbox.email_service import process_due, send_ticket_reply
 from apps.inbox.models import Inbox
 from apps.tickets.models import Ticket, TicketMessage
 
@@ -74,6 +74,7 @@ class InboxTests(TestCase):
         )
         result = send_ticket_reply(msg)
         self.assertTrue(result)
+        process_due()
         self.assertEqual(len(mail.outbox), 1)
         self.assertRegex(ticket.key, r"^TKT-\d+$")
         self.assertEqual(mail.outbox[0].subject, f"[{ticket.key}] Test ticket")
@@ -99,6 +100,7 @@ class InboxTests(TestCase):
             ticket=ticket, author=user, kind="reply", body="Done.", is_public=True
         )
         self.assertTrue(send_ticket_reply(msg))
+        process_due()
 
         parsed = parse_email(
             _raw(sender=user.email, subject=mail.outbox[0].subject, mid="<rt-1@example.com>")
@@ -162,6 +164,7 @@ class InboxTests(TestCase):
             is_public=True,
         )
         send_ticket_reply(reply_msg)
+        process_due()
         self.assertEqual(len(mail.outbox), 1)
         sent_email = mail.outbox[0]
         self.assertIn("In-Reply-To", sent_email.extra_headers)

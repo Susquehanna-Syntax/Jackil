@@ -29,7 +29,7 @@ def _env_seconds(name, default):
 
 
 class Command(BaseCommand):
-    help = "Run poll_inbox, check_sla and deliver_webhooks on an interval until stopped."
+    help = "Run poll_inbox, process_outbox, check_sla and deliver_webhooks on an interval until stopped."
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -69,21 +69,25 @@ class Command(BaseCommand):
         webhook_interval = options["webhook_seconds"]
 
         if options["once"]:
-            for name in ("poll_inbox", "check_sla", "deliver_webhooks"):
+            for name in ("poll_inbox", "process_outbox", "check_sla", "deliver_webhooks"):
                 self._run_job(name)
             return
 
-        # Webhook receivers are outside Jackil's control: a slow one must not
-        # hold up mail polling or SLA checks, so webhooks get their own thread.
-        webhooks = threading.Thread(
-            target=self._loop,
-            args=({"deliver_webhooks": webhook_interval},),
-            name="jackil-webhooks",
-            daemon=True,
-        )
-        webhooks.start()
+        # Webhook receivers and mail servers are outside Jackil's control: a
+        # slow one must not hold up mail polling or SLA checks, so each sender
+        # gets its own thread. Outbound email rides the inbox cadence.
+        senders = [
+            threading.Thread(target=self._loop, args=(intervals,), name=name, daemon=True)
+            for name, intervals in (
+                ("jackil-webhooks", {"deliver_webhooks": webhook_interval}),
+                ("jackil-outbox", {"process_outbox": inbox_interval}),
+            )
+        ]
+        for sender in senders:
+            sender.start()
         self._loop({"poll_inbox": inbox_interval, "check_sla": sla_interval})
-        webhooks.join(timeout=SLEEP_STEP_SECONDS * 2)
+        for sender in senders:
+            sender.join(timeout=SLEEP_STEP_SECONDS * 2)
 
     def _loop(self, intervals):
         """Run each job when it falls due, until the scheduler is stopped."""

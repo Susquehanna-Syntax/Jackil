@@ -6,6 +6,7 @@ from django.core import mail
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.accounts.models import User
+from apps.inbox.email_service import process_due, send_ticket_reply
 from apps.inbox.ingest import (
     find_ticket,
     get_or_create_requester,
@@ -15,7 +16,7 @@ from apps.inbox.ingest import (
     parse_email,
     strip_quoted_reply,
 )
-from apps.inbox.models import Inbox
+from apps.inbox.models import Inbox, OutboundEmail
 from apps.tickets.models import Attachment, Ticket, TicketMessage
 
 
@@ -980,3 +981,95 @@ class TestIngestBodies(TestCase):
         body = "Log:\n    Traceback (most recent call last):\n      File x"
         result = ingest_email(_raw(body=body, mid="<ind@ex>"))
         self.assertIn("    Traceback", result["message"].body)
+
+
+class TestTicketInbox(TestCase):
+    """The inbox a ticket arrived on is recorded and used for replies (#13)."""
+
+    def _inbox(self, name, addr, default=False):
+        return Inbox.objects.create(name=name, email_address=addr, is_default=default, active=True)
+
+    def test_ingested_ticket_records_its_inbox(self):
+        inbox_a = self._inbox("A", "a@jackil.local")
+        result = ingest_email(_raw(sender="cust@ex.com", subject="Hello"), inbox=inbox_a)
+        self.assertEqual(result["status"], "created")
+        self.assertEqual(result["ticket"].inbox_id, inbox_a.pk)
+
+    def test_reply_sent_from_ticket_inbox_not_default(self):
+        inbox_a = self._inbox("A", "a@jackil.local")
+        self._inbox("B", "b@jackil.local", default=True)
+        result = ingest_email(_raw(sender="cust@ex.com", subject="Hello"), inbox=inbox_a)
+        ticket = result["ticket"]
+
+        msg = TicketMessage.objects.create(
+            ticket=ticket, kind="reply", body="We can help.", is_public=True
+        )
+        self.assertTrue(send_ticket_reply(msg))
+
+        row = OutboundEmail.objects.get(message=msg)
+        self.assertEqual(row.inbox_id, inbox_a.pk)
+        process_due()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("a@jackil.local", mail.outbox[0].from_email)
+        self.assertNotIn("b@jackil.local", mail.outbox[0].from_email)
+
+    def test_ticket_without_inbox_falls_back_to_default(self):
+        self._inbox("B", "b@jackil.local", default=True)
+        user = User.objects.create_user("u2", "u2@ex.com", "x")
+        ticket = Ticket.objects.create(title="No inbox", description="d", created_by=user)
+        self.assertIsNone(ticket.inbox_id)
+
+        msg = TicketMessage.objects.create(ticket=ticket, kind="reply", body="Hi", is_public=True)
+        self.assertTrue(send_ticket_reply(msg))
+
+        row = OutboundEmail.objects.get(message=msg)
+        self.assertEqual(row.inbox.email_address, "b@jackil.local")
+        process_due()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("b@jackil.local", mail.outbox[0].from_email)
+
+    def test_threaded_reply_backfills_missing_inbox(self):
+        inbox_b = self._inbox("B", "b@jackil.local", default=True)
+        user = User.objects.create_user("u3", "u3@ex.com", "x")
+        ticket = Ticket.objects.create(
+            title="Web ticket",
+            description="d",
+            created_by=user,
+            requester_email="u3@ex.com",
+        )
+        self.assertIsNone(ticket.inbox_id)
+
+        to = f"support+t-{ticket.reply_token}@jackil.local"
+        result = ingest_email(_raw(sender="u3@ex.com", to=to, mid="<thr@ex>"), inbox=inbox_b)
+        self.assertEqual(result["status"], "appended")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.inbox_id, inbox_b.pk)
+
+    def test_threaded_reply_keeps_an_already_recorded_inbox(self):
+        inbox_a = self._inbox("A", "a@jackil.local")
+        inbox_c = self._inbox("C", "c@jackil.local", default=True)
+        user = User.objects.create_user("u4", "u4@ex.com", "x")
+        ticket = Ticket.objects.create(
+            title="Already routed",
+            description="d",
+            created_by=user,
+            requester_email="u4@ex.com",
+            inbox=inbox_a,
+        )
+
+        to = f"support+t-{ticket.reply_token}@jackil.local"
+        result = ingest_email(_raw(sender="u4@ex.com", to=to, mid="<keep@ex>"), inbox=inbox_c)
+        self.assertEqual(result["status"], "appended")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.inbox_id, inbox_a.pk)
+
+    def test_reply_skips_a_ticket_inbox_that_was_switched_off(self):
+        inbox_a = self._inbox("A", "a@jackil.local")
+        inbox_b = self._inbox("B", "b@jackil.local", default=True)
+        result = ingest_email(_raw(sender="cust@ex.com", subject="Hello"), inbox=inbox_a)
+        inbox_a.active = False
+        inbox_a.save(update_fields=["active"])
+        ticket = Ticket.objects.get(pk=result["ticket"].pk)
+        msg = TicketMessage.objects.create(ticket=ticket, kind="reply", body="Hi", is_public=True)
+        self.assertTrue(send_ticket_reply(msg))
+        self.assertEqual(OutboundEmail.objects.get(message=msg).inbox_id, inbox_b.pk)

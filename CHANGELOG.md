@@ -40,6 +40,12 @@
   minutes, for passwords and second-factor codes. Behind a proxy only the
   per-account limit applies unless you set `TRUST_X_FORWARDED_FOR=1`.
 
+- **Replies by email go through a queue.** They are sent by the scheduler
+  within a minute, and retried for about 14 hours if the mail server is down.
+  The `scheduler` service does this for you. **If you run the jobs from cron,
+  add `python manage.py process_outbox`**, every minute; without it no reply
+  leaves Jackil.
+
 - **Organizations.** Everything you have moves into one organization called
   Default during the upgrade; nothing changes on screen yet. The upgrade
   touches every ticket row once, so on a large install it takes a while.

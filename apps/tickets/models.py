@@ -73,6 +73,15 @@ class Ticket(models.Model):
     SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
     requester_email = models.EmailField(blank=True, default="")
+    # The inbox this ticket arrived on. Replies leave from it (falling back to
+    # the default inbox when unset, e.g. for web/API tickets).
+    inbox = models.ForeignKey(
+        "inbox.Inbox",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tickets",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)
