@@ -59,6 +59,8 @@
 - `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
+- Each inbox can set the department, priority and assignee of the tickets it
+  opens. (#46)
 - Time-based automation rules: close tickets that have been resolved or pending
   for a while, remind, or flag unassigned ones. The `scheduler` service runs
   them; from cron, add `python manage.py run_automation_timers`. (#51)

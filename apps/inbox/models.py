@@ -10,7 +10,28 @@ from config.crypto import EncryptedCharField
 SMTP_TIMEOUT = 30
 
 
+# Microsoft 365 answers IMAP here. Fixed, so a bearer token never goes to a
+# server left over from the inbox's password days.
+MICROSOFT_IMAP = ("outlook.office365.com", 993)
+# Encrypted tokens: Microsoft's grow with the account's group memberships.
+TOKEN_LENGTH = 16384
+
+
+def _ticket_priority_choices():
+    # Lazy: the tickets app imports this module.
+    from apps.tickets.models import Ticket
+
+    return Ticket.PRIORITY_CHOICES
+
+
 class Inbox(models.Model):
+    AUTH_PASSWORD = "password"
+    AUTH_OAUTH_MICROSOFT = "oauth_microsoft"
+    AUTH_METHOD_CHOICES = [
+        (AUTH_PASSWORD, "Password (SMTP/IMAP)"),
+        (AUTH_OAUTH_MICROSOFT, "Microsoft 365 (OAuth2)"),
+    ]
+
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
@@ -18,6 +39,29 @@ class Inbox(models.Model):
     email_address = models.EmailField(unique=True)
     is_default = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
+    auth_method = models.CharField(
+        max_length=20, choices=AUTH_METHOD_CHOICES, default=AUTH_PASSWORD
+    )
+
+    # Given to tickets opened by email to this inbox (#46).
+    default_department = models.ForeignKey(
+        "accounts.Department",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    default_priority = models.CharField(
+        max_length=20, choices=_ticket_priority_choices, default="medium"
+    )
+    default_assignee = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        limit_choices_to={"role__in": ["admin", "agent"]},
+    )
 
     # Outbound (SMTP)
     smtp_host = models.CharField(max_length=255, blank=True, default="")
@@ -33,6 +77,15 @@ class Inbox(models.Model):
     imap_password = EncryptedCharField(max_length=512, blank=True, default="")
     imap_use_ssl = models.BooleanField(default=True)
     imap_folder = models.CharField(max_length=120, default="INBOX")
+
+    # Microsoft 365 (#46): the account that signed in, its refresh token, and
+    # one access token per service, because Microsoft issues them separately.
+    oauth_account = models.EmailField(blank=True, default="")
+    oauth_refresh_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_imap_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_imap_expires_at = models.DateTimeField(null=True, blank=True)
+    oauth_graph_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_graph_expires_at = models.DateTimeField(null=True, blank=True)
 
     signature = models.TextField(blank=True, default="")
     last_polled_at = models.DateTimeField(null=True, blank=True)
@@ -50,6 +103,15 @@ class Inbox(models.Model):
 
     def __str__(self):
         return f"{self.name} <{self.email_address}>"
+
+    @property
+    def uses_microsoft(self):
+        return self.auth_method == self.AUTH_OAUTH_MICROSOFT
+
+    @property
+    def mailbox(self):
+        """The mailbox to open: a shared one differs from the account that signed in."""
+        return self.imap_username or self.email_address
 
     @classmethod
     def get_default(cls):

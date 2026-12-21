@@ -1,3 +1,7 @@
+import base64
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import timedelta
 from email.utils import make_msgid
 
@@ -7,7 +11,10 @@ from django.utils import timezone
 
 from apps.tickets.models import TicketMessage
 
-from .models import Inbox, OutboundEmail
+from . import oauth
+from .models import SMTP_TIMEOUT, Inbox, OutboundEmail
+
+GRAPH_API = "https://graph.microsoft.com/v1.0"
 
 # Seconds: 1, 5, 30, 120 and 720 minutes, one entry per retry; after the last
 # delay the row goes dead.
@@ -85,6 +92,48 @@ def _email_for_row(row):
     )
 
 
+class GraphSendError(Exception):
+    """Microsoft refused an email. Carries its error code only: the text beside
+    it can quote the request."""
+
+
+def post_mime(url, token, mime):
+    """POST a whole email to Graph and return ``(status, parsed body)``."""
+    request = urllib.request.Request(
+        url,
+        data=base64.b64encode(mime),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "text/plain"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=SMTP_TIMEOUT) as response:
+            return response.status, oauth.parse_json_body(response)
+    except urllib.error.HTTPError as exc:
+        return exc.code, oauth.parse_json_body(exc)
+    except (OSError, ValueError):
+        raise GraphSendError("graph_unreachable") from None
+
+
+def _send_with_graph(inbox, email):
+    """Send as the inbox's mailbox through Microsoft Graph.
+
+    The email goes as MIME: Graph's JSON format takes no header that does not
+    start with "x-", so In-Reply-To and References could not be set."""
+    sender = "me"
+    if inbox.oauth_account and inbox.oauth_account.casefold() != inbox.mailbox.casefold():
+        # A shared mailbox: "me" would send as the person who connected it.
+        sender = f"users/{urllib.parse.quote(inbox.mailbox, safe='@')}"
+    status, payload = post_mime(
+        f"{GRAPH_API}/{sender}/sendMail",
+        oauth.access_token(inbox, oauth.GRAPH),
+        email.message().as_bytes(linesep="\r\n"),
+    )
+    if status >= 400:
+        error = payload.get("error")
+        code = error.get("code") if isinstance(error, dict) else error
+        raise GraphSendError(str(code or f"graph_http_{status}"))
+
+
 def _finish(row, status, email_status):
     """Record a final outcome on the row and its ticket message. Written as
     updates: the ticket may have been deleted while the email was going out."""
@@ -157,7 +206,11 @@ def deliver_outbound(row, now=None):
         _finish(row, "dead", "failed")
         return False
     try:
-        _email_for_row(row).send()
+        email = _email_for_row(row)
+        if row.inbox.uses_microsoft:
+            _send_with_graph(row.inbox, email)
+        else:
+            email.send()
     except Exception as exc:
         row.last_error = str(exc)[:255]
         if row.attempts < MAX_ATTEMPTS:

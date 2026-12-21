@@ -16,10 +16,12 @@ import uuid
 from datetime import timedelta
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
+from apps.inbox import oauth
 from apps.inbox.ingest import ingest_email
-from apps.inbox.models import InboundFailure, Inbox
+from apps.inbox.models import MICROSOFT_IMAP, InboundFailure, Inbox
 
 # Failure records for mail that has since vanished (deleted by hand, say).
 FAILURE_RETENTION = timedelta(days=30)
@@ -28,7 +30,9 @@ _LIST_DELIMITER_RE = re.compile(rb'\([^)]*\)\s+"((?:[^"\\]|\\.)*)"')
 
 def poll_inboxes(out=None, inbox_id=None, force=False):
     """Poll every active inbox with IMAP set up. Returns how many messages were imported."""
-    inboxes = Inbox.objects.filter(active=True).exclude(imap_host="")
+    inboxes = Inbox.objects.filter(active=True).filter(
+        ~Q(imap_host="") | Q(auth_method=Inbox.AUTH_OAUTH_MICROSOFT)
+    )
     if inbox_id:
         inboxes = inboxes.filter(pk=inbox_id)
     return sum(poll_one(inbox, out=out, force=force) for inbox in inboxes)
@@ -60,14 +64,31 @@ def poll_one(inbox, out=None, force=False):
 
 
 def connect(inbox):
+    if inbox.uses_microsoft:
+        return imaplib.IMAP4_SSL(*MICROSOFT_IMAP)
     cls = imaplib.IMAP4_SSL if inbox.imap_use_ssl else imaplib.IMAP4
     return cls(inbox.imap_host, inbox.imap_port)
 
 
+def _sign_in(conn, inbox, token):
+    if token is None:
+        conn.login(inbox.mailbox, inbox.imap_password)
+        return
+
+    def respond(challenge):
+        # The first challenge is empty and wants the token. Another one means
+        # the server refused it: stop, rather than send it again.
+        return None if challenge else oauth.xoauth2_string(inbox.mailbox, token).encode()
+
+    conn.authenticate("XOAUTH2", respond)
+
+
 def _poll(inbox):
+    # Fetched before connecting, so a dead token leaves no connection open.
+    token = oauth.access_token(inbox, oauth.IMAP) if inbox.uses_microsoft else None
     conn = connect(inbox)
     try:
-        conn.login(inbox.imap_username or inbox.email_address, inbox.imap_password)
+        _sign_in(conn, inbox, token)
         typ, data = conn.select(quote_mailbox(inbox.imap_folder))
         if typ != "OK":
             raise imaplib.IMAP4.error(f"cannot open folder {inbox.imap_folder}: {data}")

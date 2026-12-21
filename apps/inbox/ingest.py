@@ -356,6 +356,22 @@ def is_automatic_reply(parsed):
     return _daemon_sender(parsed["from_addr"])
 
 
+def _routing(inbox):
+    """Department, priority and assignee for a ticket opened on this inbox."""
+    if inbox is None:
+        return {}
+    assignee = inbox.default_assignee
+    # Checked now, not when the inbox was saved: someone since demoted or
+    # deactivated must not keep receiving its tickets.
+    if assignee and not (assignee.is_active and assignee.role in ("admin", "agent")):
+        assignee = None
+    return {
+        "department": inbox.default_department,
+        "priority": inbox.default_priority,
+        "assigned_to": assignee,
+    }
+
+
 def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
     from apps.tickets.services import attachment_max_size, record_event
@@ -396,8 +412,18 @@ def ingest_email(raw_bytes, inbox=None):
                 requester_email=parsed["from_addr"],
                 status="open",
                 inbox=inbox,
+                **_routing(inbox),
             )
             created_ticket = True
+            assignee = ticket.assigned_to if inbox else None
+            if assignee is not None and assignee == inbox.default_assignee:
+                from apps.notifications.service import notify
+
+                # assigned_users is what the header and the ticket lists show.
+                ticket.assigned_users.add(assignee)
+                notify(
+                    assignee, f"You were assigned to “{ticket.title}”", actor=None, ticket=ticket
+                )
         elif inbox is not None and ticket.inbox_id is None:
             # Threaded onto a ticket that never recorded an inbox: adopt this one
             # so replies leave from where the customer actually reached us.
