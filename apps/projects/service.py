@@ -239,6 +239,20 @@ def _apply_sprint(issue, user, sprint):
         _record(issue, "sprint_added", user, {"sprint": sprint.id})
 
 
+def follow_parent_sprint(user, issue) -> Issue | None:
+    """Put a sub-task in its parent's sprint. Returns the row only when it moved."""
+    if not is_staff(user):
+        raise PermissionDenied("Only agents and admins can change sprints.")
+    if issue.type != "subtask":
+        return None
+    # A parent is never itself a sub-task, so one hop reaches the sprint to follow.
+    parent_sprint = issue.parent.sprint if issue.parent_id is not None else None
+    if issue.sprint_id == (parent_sprint.pk if parent_sprint else None):
+        return None
+    _apply_sprint(issue, user, parent_sprint)
+    return issue
+
+
 def set_points(user, issue, points) -> Issue:
     """Set story points. Sub-tasks carry none — they roll up into their parent."""
     if not is_staff(user):

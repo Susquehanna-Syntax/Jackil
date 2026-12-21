@@ -3,6 +3,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -386,7 +387,6 @@ def issue_edit(request, ref):
     points_before = issue.story_points
     sprint_before = issue.sprint_id
     assignee_before = issue.assignee_id
-    was_subtask = issue.type == "subtask"
     # The form gets its own copy: validating writes the posted values onto its
     # instance, and the service must see the old points and sprint to record
     # what changed.
@@ -396,10 +396,11 @@ def issue_edit(request, ref):
         data = form.cleaned_data
         for field in ("type", "title", "description", "priority", "labels", "parent"):
             setattr(issue, field, data[field])
-        issue.save()
-        _apply_changes(
-            request, issue, data, points_before, sprint_before, assignee_before, was_subtask
-        )
+        with transaction.atomic():
+            # The row must carry the new type before the service reads
+            # ``issue.type``, and nothing may survive a later failure.
+            issue.save()
+            _apply_changes(request, issue, data, points_before, sprint_before, assignee_before)
         messages.success(request, f"Issue {issue.key} updated.")
         return redirect("projects:issue_detail", ref=(project.key, issue.number))
     return render(
@@ -416,16 +417,19 @@ def issue_edit(request, ref):
     )
 
 
-def _apply_changes(
-    request, issue, data, points_before, sprint_before, assignee_before, was_subtask
-):
+def _apply_changes(request, issue, data, points_before, sprint_before, assignee_before):
     """Points and sprint go through the service so the trail keeps them."""
     sprint = data.get("sprint")
     points = data.get("story_points")
-    if was_subtask:
-        # The form carries neither for a sub-task, so nothing here can change them.
-        sprint = Sprint.objects.filter(pk=sprint_before).first()
-        points = points_before
+    if data["type"] == "subtask":
+        # A sub-task carries no points and follows its parent's sprint, so the
+        # posted values are meaningless here. The type is already saved on this
+        # instance, so points_before is the only place the old value survives.
+        if points_before is not None:
+            issue.story_points = None
+            issue.save(update_fields=["story_points"])
+            service.record_event(request.user, issue, "points", {"from": points_before, "to": None})
+        service.follow_parent_sprint(request.user, issue)
     else:
         if points != points_before:
             service.set_points(request.user, issue, points)
