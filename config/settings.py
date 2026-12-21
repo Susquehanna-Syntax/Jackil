@@ -6,6 +6,7 @@ from decouple import config
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.licensing.keys import trusted_public_key
+from config.env import env, warn_about_old_names
 from config.secrets import load_secret_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,13 +16,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # and SECRET_KEY are generated here on first boot — keep it out of database-only backups.
 DATA_DIR = Path(config("JACKIL_DATA_DIR", default=str(BASE_DIR / "data")))
 
-DEBUG = config("DEBUG", default=False, cast=bool)
-SECRET_KEY = load_secret_key(config("SECRET_KEY", default=""), debug=DEBUG, data_dir=DATA_DIR)
+DEBUG = env("JACKIL_DEBUG", False, bool)
+SECRET_KEY = load_secret_key(env("JACKIL_SECRET_KEY", ""), debug=DEBUG, data_dir=DATA_DIR)
 # Earlier keys, comma-separated: still accepted, never used for anything new.
 SECRET_KEY_FALLBACKS = [
-    key.strip() for key in config("SECRET_KEY_FALLBACKS", default="").split(",") if key.strip()
+    key.strip()
+    for key in config("JACKIL_SECRET_KEY_FALLBACKS", default="").split(",")
+    if key.strip()
 ]
-ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
+warn_about_old_names()
+ALLOWED_HOSTS = env("JACKIL_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 # Origins trusted for unsafe (POST) requests. Required when the app is reached
 # through a reverse proxy or an external hostname, otherwise Django rejects the
@@ -39,11 +43,10 @@ CSRF_TRUSTED_ORIGINS = [
 # request comes from the proxy, so set this when the proxy appends the
 # client's address to X-Forwarded-For (most do).
 TRUST_X_FORWARDED_FOR = config("TRUST_X_FORWARDED_FOR", default=False, cast=bool)
-BEHIND_A_PROXY = TRUST_X_FORWARDED_FOR or config(
-    "TRUST_X_FORWARDED_PROTO", default=False, cast=bool
-)
+TRUST_PROXY = env("JACKIL_TRUST_PROXY", False, bool)
+BEHIND_A_PROXY = TRUST_X_FORWARDED_FOR or TRUST_PROXY
 
-if config("TRUST_X_FORWARDED_PROTO", default=False, cast=bool):
+if TRUST_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
@@ -79,11 +82,11 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": config("DB_NAME", default="jackil"),
-            "USER": config("DB_USER", default="jackil"),
-            "PASSWORD": config("DB_PASSWORD", default="jackil123"),
-            "HOST": config("DB_HOST", default="db"),
-            "PORT": config("DB_PORT", default="5432"),
+            "NAME": env("JACKIL_DB_NAME", "jackil"),
+            "USER": env("JACKIL_DB_USER", "jackil"),
+            "PASSWORD": env("JACKIL_DB_PASSWORD", "jackil123"),
+            "HOST": env("JACKIL_DB_HOST", "db"),
+            "PORT": env("JACKIL_DB_PORT", "5432"),
             # Reuse connections across requests; SQLite ignores this and
             # stays at 0.
             "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=60, cast=int),

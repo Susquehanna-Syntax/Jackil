@@ -49,11 +49,11 @@ def require_secure_secret_key(secret_key: str) -> str:
     if len(secret_key) >= MIN_LENGTH and not secret_key.startswith(INSECURE_PREFIX):
         return secret_key
     raise ImproperlyConfigured(
-        f"SECRET_KEY is shorter than {MIN_LENGTH} characters or a development key. "
+        f"JACKIL_SECRET_KEY is shorter than {MIN_LENGTH} characters or a development key. "
         f"Make a new one with: {NEW_KEY_COMMAND}\n"
-        "If this Jackil already holds data, also set SECRET_KEY_FALLBACKS to the old key: "
+        "If this Jackil already holds data, also set JACKIL_SECRET_KEY_FALLBACKS to the old key: "
         "two-factor sign-in and stored passwords were encrypted with it.\n"
-        "On a development machine, set DEBUG=1 instead."
+        "On a development machine, set JACKIL_DEBUG=1 instead."
     )
 
 
@@ -72,9 +72,9 @@ def load_secret_key(configured: str, *, debug: bool, data_dir: Path) -> str:
     if not path.exists():
         if not can_keep_a_key(data_dir):
             raise ImproperlyConfigured(
-                f"SECRET_KEY is not set, and {data_dir} is not a volume that could keep a "
+                f"JACKIL_SECRET_KEY is not set, and {data_dir} is not a volume that could keep a "
                 f"generated one. Set it to the output of: {NEW_KEY_COMMAND}\n"
-                "On a development machine, set DEBUG=1 instead."
+                "On a development machine, set JACKIL_DEBUG=1 instead."
             )
         try:
             write_key_file(path, secrets.token_urlsafe(64).encode())

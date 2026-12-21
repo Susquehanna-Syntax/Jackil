@@ -9,8 +9,8 @@ services:
     container_name: jackil_web
     env_file: .env
     environment: &database
-      DB_HOST: db
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      JACKIL_DB_HOST: db
+      JACKIL_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
       - "${WEB_PORT:-8000}:8000"
     volumes:
@@ -20,7 +20,7 @@ services:
       - app_data:/app/data
     healthcheck:
       # Any answer below 500 means the app is up; a 400 only says 127.0.0.1 is
-      # not in ALLOWED_HOSTS.
+      # not in JACKIL_ALLOWED_HOSTS.
       test:
         - CMD
         - python
@@ -61,12 +61,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
-      - POSTGRES_DB=${DB_NAME:-jackil}
-      - POSTGRES_USER=${DB_USER:-jackil}
+      # The DB_ names are what an .env from before 2027.1 has.
+      - POSTGRES_DB=${JACKIL_DB_NAME:-${DB_NAME:-jackil}}
+      - POSTGRES_USER=${JACKIL_DB_USER:-${DB_USER:-jackil}}
       # Refuse to start rather than boot an unprotected database.
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-jackil}"]
+      test: ["CMD-SHELL", "pg_isready -U ${JACKIL_DB_USER:-${DB_USER:-jackil}}"]
       interval: 5s
       timeout: 5s
       retries: 5

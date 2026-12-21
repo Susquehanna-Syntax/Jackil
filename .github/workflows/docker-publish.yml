@@ -24,10 +24,10 @@ jobs:
       # CI runs on SQLite — no Postgres service needed (background jobs are
       # management commands, not Celery/Redis). Values here are CI-only.
       # DEBUG is off, so the key must be one a server would accept.
-      SECRET_KEY: ci-test-secret-key-ci-test-secret-key-ci-test-secret-key-0123456789
-      DEBUG: "false"
+      JACKIL_SECRET_KEY: ci-test-secret-key-ci-test-secret-key-ci-test-secret-key-0123456789
+      JACKIL_DEBUG: "false"
       USE_SQLITE: "1"
-      ALLOWED_HOSTS: localhost,127.0.0.1
+      JACKIL_ALLOWED_HOSTS: localhost,127.0.0.1
 
     steps:
       - uses: actions/checkout@v4

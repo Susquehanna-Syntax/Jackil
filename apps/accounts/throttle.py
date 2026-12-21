@@ -9,7 +9,7 @@ guesses per worker, not five per account.
 Deployment note: the per-address limit reads ``REMOTE_ADDR``. Behind a proxy
 every request arrives from the proxy, and one shared counter would let anyone
 lock everybody out with twenty wrong passwords. So behind a proxy
-(``TRUST_X_FORWARDED_PROTO``) there is no per-address limit, only the
+(``JACKIL_TRUST_PROXY``) there is no per-address limit, only the
 per-account one, unless ``TRUST_X_FORWARDED_FOR`` says the proxy appends the
 client's address to ``X-Forwarded-For``. Then the last entry, the one the
 proxy itself wrote, is the address; earlier entries come from the client and

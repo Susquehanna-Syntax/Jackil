@@ -33,7 +33,7 @@ class LoadSecretKeyTests(SimpleTestCase):
     def test_a_server_refuses_a_weak_key_and_says_how_to_keep_its_data(self):
         for weak in ("x" * 49, "django-insecure-" + "a" * 50):
             with self.subTest(key=weak):
-                with self.assertRaisesMessage(ImproperlyConfigured, "SECRET_KEY_FALLBACKS"):
+                with self.assertRaisesMessage(ImproperlyConfigured, "JACKIL_SECRET_KEY_FALLBACKS"):
                     self.load(weak)
         self.assertEqual(self.load(GOOD), GOOD)
         self.assertFalse(self.file.exists())
@@ -59,7 +59,7 @@ class LoadSecretKeyTests(SimpleTestCase):
 
     def test_no_key_is_made_where_it_would_be_lost(self):
         self.keep_keys_here(False)
-        with self.assertRaisesMessage(ImproperlyConfigured, "SECRET_KEY is not set"):
+        with self.assertRaisesMessage(ImproperlyConfigured, "JACKIL_SECRET_KEY is not set"):
             self.load()
         self.assertFalse(self.file.exists())
 

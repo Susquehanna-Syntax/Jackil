@@ -33,12 +33,17 @@
   own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
   from `SECRET_KEY`, so keep that unchanged.
 
-- **`DEBUG` is off by default, and a server refuses a weak `SECRET_KEY`**: one
+- **Debug mode is off by default, and a server refuses a weak `JACKIL_SECRET_KEY`**: one
   under 50 characters or starting with `django-insecure-`. **If yours is short,
-  set a new one and put the old one in `SECRET_KEY_FALLBACKS`**, or two-factor
+  set a new one and put the old one in `JACKIL_SECRET_KEY_FALLBACKS`**, or two-factor
   sign-in and stored passwords stop working; everyone signs in again once. New
-  installs can leave `SECRET_KEY` empty: Jackil makes one and keeps it in the
-  `app_data` volume. Development needs `DEBUG=1`. (#9)
+  installs can leave it empty: Jackil makes one and keeps it in the
+  `app_data` volume. Development needs `JACKIL_DEBUG=1`. (#9)
+
+- **Settings have `JACKIL_` names**: `JACKIL_DEBUG`, `JACKIL_SECRET_KEY`,
+  `JACKIL_ALLOWED_HOSTS`, `JACKIL_TRUST_PROXY` (was `TRUST_X_FORWARDED_PROTO`)
+  and `JACKIL_DB_*`. The old names still work, and Jackil logs which ones to
+  rename. A later release removes them. (#17)
 
 - **API keys are stored as hashes.** Existing keys keep working, but the full
   key can no longer be shown again; lists show its first 8 characters. New keys

@@ -179,7 +179,7 @@ class BundledComposeTests(SimpleTestCase):
     def test_the_compose_file_sets_no_signing_key_for_the_container(self):
         env = compose_environment()
 
-        self.assertIn("DEBUG", env)
+        self.assertIn("JACKIL_DEBUG", env)
         self.assertNotIn(keys.PUBLIC_KEY_ENV_VAR, env)
 
     def test_the_production_files_name_no_signing_key(self):
@@ -194,6 +194,6 @@ class BundledComposeTests(SimpleTestCase):
         env = compose_environment()
 
         self.assertEqual(
-            keys.trusted_public_key(self.base, debug=bool(env["DEBUG"]), environ=env),
+            keys.trusted_public_key(self.base, debug=bool(env["JACKIL_DEBUG"]), environ=env),
             "",
         )

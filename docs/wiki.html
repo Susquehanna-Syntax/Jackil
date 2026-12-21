@@ -365,7 +365,7 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
       </div>
       <div class="callout callout-tip">
         <div class="callout-icon">✓</div>
-        <div><code>docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, use the shipped <code>docker-compose.yml</code>: copy <code>.env.example</code> to <code>.env</code>, set your own <code>SECRET_KEY</code>, <code>ALLOWED_HOSTS</code>, and database credentials there, then <code>docker compose up -d</code>.</div>
+        <div><code>docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo --fresh</code> reloads demo departments, users, and tickets any time you want a clean slate. For a real deployment, use the shipped <code>docker-compose.yml</code>: copy <code>.env.example</code> to <code>.env</code>, set your own <code>JACKIL_SECRET_KEY</code>, <code>JACKIL_ALLOWED_HOSTS</code>, and database credentials there, then <code>docker compose up -d</code>.</div>
       </div>
     </div>
 
@@ -374,17 +374,17 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
       <div class="section-title">Environment <span style="color:var(--sky)">Configuration</span></div>
       <div class="section-desc">Every setting Jackil reads from the environment (or a <code>.env</code> file beside <code>manage.py</code>), with its default.</div>
       <div class="prose">
-        <p>Settings are read with <code>python-decouple</code>: a real environment variable wins over a line in <code>.env</code>, and anything unset falls back to the default below. The defaults are safe for a server: <strong><code>DEBUG</code> defaults to off and <code>SECRET_KEY</code> has no usable default without it</strong> — Jackil refuses to boot rather than sign with a published key. A development run sets both itself, as <code>docker-compose.dev.yml</code> does.</p>
+        <p>Settings are read with <code>python-decouple</code>: a real environment variable wins over a line in <code>.env</code>, and anything unset falls back to the default below. The defaults are safe for a server: <strong><code>JACKIL_DEBUG</code> defaults to off and <code>JACKIL_SECRET_KEY</code> has no usable default without it</strong> — Jackil refuses to boot rather than sign with a published key. A development run sets both itself, as <code>docker-compose.dev.yml</code> does.</p>
         <h3>Core</h3>
       </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>SECRET_KEY</code></td><td><em>none with <code>DEBUG</code> off</em>; the insecure dev key with it on</td><td>Signs sessions, CSRF tokens and password-reset links. With <code>DEBUG</code> off Jackil refuses to boot on a key that is empty, under 50 characters, or starts with <code>django-insecure-</code>. Left empty, Jackil makes one on first start and keeps it at <code>/app/data/secret_key</code>. Keep the value: changing it signs everyone out.</td></tr>
-            <tr><td><code>SECRET_KEY_FALLBACKS</code></td><td><em>empty</em></td><td>Earlier <code>SECRET_KEY</code> values, comma-separated. Set it when you change the key: two-factor sign-in and stored passwords were encrypted with the old one.</td></tr>
-            <tr><td><code>DEBUG</code></td><td><code>False</code></td><td>Django debug mode. On, it shows stack traces and settings to anyone who triggers an error — development only.</td></tr>
-            <tr><td><code>ALLOWED_HOSTS</code></td><td><code>localhost,127.0.0.1</code></td><td>Comma-separated host names Jackil answers to. A request for any other <code>Host</code> gets a 400. Include every name people (and your proxy) use.</td></tr>
+            <tr><td><code>JACKIL_SECRET_KEY</code></td><td><em>none with <code>JACKIL_DEBUG</code> off</em>; the insecure dev key with it on</td><td>Signs sessions, CSRF tokens and password-reset links. With <code>JACKIL_DEBUG</code> off Jackil refuses to boot on a key that is empty, under 50 characters, or starts with <code>django-insecure-</code>. Left empty, Jackil makes one on first start and keeps it at <code>/app/data/secret_key</code>. Keep the value: changing it signs everyone out.</td></tr>
+            <tr><td><code>JACKIL_SECRET_KEY_FALLBACKS</code></td><td><em>empty</em></td><td>Earlier <code>JACKIL_SECRET_KEY</code> values, comma-separated. Set it when you change the key: two-factor sign-in and stored passwords were encrypted with the old one.</td></tr>
+            <tr><td><code>JACKIL_DEBUG</code></td><td><code>False</code></td><td>Django debug mode. On, it shows stack traces and settings to anyone who triggers an error — development only.</td></tr>
+            <tr><td><code>JACKIL_ALLOWED_HOSTS</code></td><td><code>localhost,127.0.0.1</code></td><td>Comma-separated host names Jackil answers to. A request for any other <code>Host</code> gets a 400. Include every name people (and your proxy) use.</td></tr>
             <tr><td><code>CSRF_TRUSTED_ORIGINS</code></td><td><em>empty</em></td><td>Comma-separated origins, <strong>scheme included</strong>, that may POST (sign in, reply, save). Required whenever Jackil is reached on anything but <code>localhost</code>, for example <code>https://help.acme.com</code>. Without it every form fails with <em>Origin checking failed</em>.</td></tr>
             <tr><td><code>SITE_URL</code></td><td><code>http://localhost:8000</code></td><td>The public base URL used to build links in outbound email (ticket links, password resets). Set it to the address customers open.</td></tr>
             <tr><td><code>MFA_PUBLIC_URL</code></td><td><em>empty</em></td><td>The https address people open Jackil at. Security keys and passkeys are bound to it and work only when it is set; TOTP codes work without it.</td></tr>
@@ -392,12 +392,12 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
             <tr><td><code>MAIL_FAILED_FOLDER</code></td><td><code>Jackil/Failed</code></td><td>IMAP folder for mail that could not be imported; created if missing.</td></tr>
             <tr><td><code>MAIL_POLL_LOCK_SECONDS</code></td><td><code>1800</code></td><td>How long one poll holds an inbox, so overlapping cron runs never fetch the same mail. A poll that died stops blocking after this.</td></tr>
             <tr><td><code>MAX_ATTACHMENT_SIZE</code></td><td><code>26214400</code></td><td>Largest ticket attachment in bytes (25 MB). Your reverse proxy's body limit must be at least this.</td></tr>
-            <tr><td><code>SECURE_COOKIES</code></td><td><em>on when <code>DEBUG</code> is off</em></td><td>Sends the session and CSRF cookies over https only. Set <code>0</code> if people reach Jackil over plain http; otherwise nobody can sign in.</td></tr>
+            <tr><td><code>SECURE_COOKIES</code></td><td><em>on when <code>JACKIL_DEBUG</code> is off</em></td><td>Sends the session and CSRF cookies over https only. Set <code>0</code> if people reach Jackil over plain http; otherwise nobody can sign in.</td></tr>
             <tr><td><code>HSTS_SECONDS</code></td><td><code>0</code></td><td>Tells browsers to use https only for this many seconds. Leave it off until https works on every address; a browser that has seen it will refuse http. <code>HSTS_INCLUDE_SUBDOMAINS=1</code> extends it to subdomains.</td></tr>
             <tr><td><code>LOG_LEVEL</code></td><td><code>INFO</code></td><td>How much goes to the container log.</td></tr>
             <tr><td><code>DB_CONN_MAX_AGE</code></td><td><code>60</code></td><td>Seconds a Postgres connection is kept for reuse. <code>0</code> opens one per request.</td></tr>
             <tr><td><code>TRUST_X_FORWARDED_FOR</code></td><td><code>0</code></td><td>Set <code>1</code> when the proxy adds the client's address to <code>X-Forwarded-For</code>. Sign-in then limits wrong guesses per client address again; without it, behind a proxy, only the per-account limit applies. Only set it when the proxy is the only way in.</td></tr>
-            <tr><td><code>TRUST_X_FORWARDED_PROTO</code></td><td><code>0</code></td><td>Set <code>1</code> when a reverse proxy terminates TLS and sends <code>X-Forwarded-Proto: https</code>. Django then treats those requests as https, which SAML sign-in needs. Only set it when the proxy always overwrites that header.</td></tr>
+            <tr><td><code>JACKIL_TRUST_PROXY</code></td><td><code>0</code></td><td>Set <code>1</code> when a reverse proxy terminates TLS and sends <code>X-Forwarded-Proto: https</code>. Django then treats those requests as https, which SAML sign-in needs. Only set it when the proxy always overwrites that header.</td></tr>
           </tbody>
         </table>
       </div>
@@ -409,11 +409,11 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
           <thead><tr><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
           <tbody>
             <tr><td><code>USE_SQLITE</code></td><td><code>0</code></td><td><code>1</code> uses SQLite instead of Postgres. Fine for trying Jackil; use Postgres for anything shared.</td></tr>
-            <tr><td><code>DB_NAME</code></td><td><code>jackil</code></td><td>Postgres database name.</td></tr>
-            <tr><td><code>DB_USER</code></td><td><code>jackil</code></td><td>Postgres role.</td></tr>
-            <tr><td><code>DB_PASSWORD</code></td><td><code>jackil123</code></td><td>Postgres password. Change it: the default is published here.</td></tr>
-            <tr><td><code>DB_HOST</code></td><td><code>db</code></td><td>Postgres host. <code>db</code> is the service name in the bundled compose file.</td></tr>
-            <tr><td><code>DB_PORT</code></td><td><code>5432</code></td><td>Postgres port.</td></tr>
+            <tr><td><code>JACKIL_DB_NAME</code></td><td><code>jackil</code></td><td>Postgres database name.</td></tr>
+            <tr><td><code>JACKIL_DB_USER</code></td><td><code>jackil</code></td><td>Postgres role.</td></tr>
+            <tr><td><code>JACKIL_DB_PASSWORD</code></td><td><code>jackil123</code></td><td>Postgres password. Change it: the default is published here.</td></tr>
+            <tr><td><code>JACKIL_DB_HOST</code></td><td><code>db</code></td><td>Postgres host. <code>db</code> is the service name in the bundled compose file.</td></tr>
+            <tr><td><code>JACKIL_DB_PORT</code></td><td><code>5432</code></td><td>Postgres port.</td></tr>
           </tbody>
         </table>
       </div>
@@ -447,19 +447,19 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
       </div>
       <div class="prose"><h3>A complete production <code>.env</code></h3></div>
       <div class="code-block"><span class="code-label">env</span><pre><span class="hl-comment"># core</span>
-SECRET_KEY=<span class="hl-string">replace-with-50-random-characters</span>
-DEBUG=0
-ALLOWED_HOSTS=help.acme.com
+JACKIL_SECRET_KEY=<span class="hl-string">replace-with-50-random-characters</span>
+JACKIL_DEBUG=0
+JACKIL_ALLOWED_HOSTS=help.acme.com
 CSRF_TRUSTED_ORIGINS=https://help.acme.com
 SITE_URL=https://help.acme.com
 MFA_PUBLIC_URL=https://help.acme.com
-TRUST_X_FORWARDED_PROTO=1
+JACKIL_TRUST_PROXY=1
 
 <span class="hl-comment"># database</span>
-DB_HOST=db
-DB_NAME=jackil
-DB_USER=jackil
-DB_PASSWORD=<span class="hl-string">a-long-random-password</span>
+JACKIL_DB_HOST=db
+JACKIL_DB_NAME=jackil
+JACKIL_DB_USER=jackil
+JACKIL_DB_PASSWORD=<span class="hl-string">a-long-random-password</span>
 
 <span class="hl-comment"># system mail (inboxes carry their own SMTP)</span>
 EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
@@ -513,7 +513,7 @@ DEFAULT_FROM_EMAIL=support@acme.com</pre></div>
     environment:
       POSTGRES_DB: jackil
       POSTGRES_USER: jackil
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${JACKIL_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -529,11 +529,11 @@ volumes:
 docker compose exec web python manage.py createsuperuser</pre></div>
       <div class="callout callout-warn">
         <div class="callout-icon">!</div>
-        <div>The repository ships both: <code>docker-compose.yml</code> is the production default (published image, secrets from <code>.env</code>, no published database port), and <code>docker-compose.dev.yml</code> is for development — it mounts the source tree, runs with <code>DEBUG=1</code> and publishes Postgres on port 5432. The file above is a tighter variant for a server where only a local proxy reaches Jackil.</div>
+        <div>The repository ships both: <code>docker-compose.yml</code> is the production default (published image, secrets from <code>.env</code>, no published database port), and <code>docker-compose.dev.yml</code> is for development — it mounts the source tree, runs with <code>JACKIL_DEBUG=1</code> and publishes Postgres on port 5432. The file above is a tighter variant for a server where only a local proxy reaches Jackil.</div>
       </div>
       <div class="prose">
         <h3>Behind a reverse proxy</h3>
-        <p>Terminate TLS at a proxy and forward to port 8000. Three settings must agree with the address people use: <code>ALLOWED_HOSTS</code> (the bare host name), <code>CSRF_TRUSTED_ORIGINS</code> (with <code>https://</code>) and <code>SITE_URL</code>. Pass the original <code>Host</code> header through, send <code>X-Forwarded-Proto</code>, set <code>TRUST_X_FORWARDED_PROTO=1</code>, and allow request bodies at least as large as <code>MAX_ATTACHMENT_SIZE</code>.</p>
+        <p>Terminate TLS at a proxy and forward to port 8000. Three settings must agree with the address people use: <code>JACKIL_ALLOWED_HOSTS</code> (the bare host name), <code>CSRF_TRUSTED_ORIGINS</code> (with <code>https://</code>) and <code>SITE_URL</code>. Pass the original <code>Host</code> header through, send <code>X-Forwarded-Proto</code>, set <code>JACKIL_TRUST_PROXY=1</code>, and allow request bodies at least as large as <code>MAX_ATTACHMENT_SIZE</code>.</p>
       </div>
       <div class="code-block"><span class="code-label">Caddyfile</span><pre>help.acme.com {
     request_body {
@@ -582,7 +582,7 @@ docker run --rm -v jackil_media:/m -v "$PWD":/b alpine tar czf /b/media-$(date +
 <span class="hl-comment"># restore into an empty database</span>
 docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt; jackil-2026-11-17.dump</pre></div>
       <div class="prose">
-        <p>The volume name is the compose project name plus <code>_media</code>; <code>docker volume ls</code> shows it. Keep the <code>.env</code> with the backups: without the same <code>SECRET_KEY</code> a restored copy works, but everyone has to sign in again.</p>
+        <p>The volume name is the compose project name plus <code>_media</code>; <code>docker volume ls</code> shows it. Keep the <code>.env</code> with the backups: without the same <code>JACKIL_SECRET_KEY</code> a restored copy works, but everyone has to sign in again.</p>
         <h3>Upgrading</h3>
       </div>
       <div class="steps">
@@ -908,7 +908,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       </div>
       <div class="callout callout-warn">
         <div class="callout-icon">!</div>
-        <div>Jackil builds both addresses from the request it receives. Behind a proxy that terminates TLS, set <code>TRUST_X_FORWARDED_PROTO=1</code> and pass <code>X-Forwarded-Proto</code>, or Jackil advertises <code>http://</code> addresses and the identity provider rejects the response.</div>
+        <div>Jackil builds both addresses from the request it receives. Behind a proxy that terminates TLS, set <code>JACKIL_TRUST_PROXY=1</code> and pass <code>X-Forwarded-Proto</code>, or Jackil advertises <code>http://</code> addresses and the identity provider rejects the response.</div>
       </div>
       <div class="prose">
         <h3>Civil (SQSY single sign-on)</h3>
@@ -995,15 +995,15 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
           <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
           <tbody>
             <tr><td><em>Forbidden (403): CSRF verification failed. Origin checking failed ... does not match any trusted origins.</em></td><td>The address in the browser is not in <code>CSRF_TRUSTED_ORIGINS</code>. Add it with its scheme, e.g. <code>https://help.acme.com</code>, and restart.</td></tr>
-            <tr><td><em>Bad Request (400)</em> on every page</td><td>The host name is not in <code>ALLOWED_HOSTS</code>. Add the bare name (no scheme, no port).</td></tr>
+            <tr><td><em>Bad Request (400)</em> on every page</td><td>The host name is not in <code>JACKIL_ALLOWED_HOSTS</code>. Add the bare name (no scheme, no port).</td></tr>
             <tr><td>Links in emails point at <code>localhost:8000</code></td><td><code>SITE_URL</code> is unset. Set it to the public address.</td></tr>
             <tr><td>Replies are not sent; they appear in <code>docker compose logs web</code></td><td>The inbox has no SMTP host and <code>EMAIL_BACKEND</code> is still the console backend. Configure the inbox's SMTP server or the <code>EMAIL_*</code> variables.</td></tr>
             <tr><td>Incoming mail never becomes tickets</td><td><code>poll_inbox</code> is not scheduled, or the inbox's IMAP login fails: Settings, Email shows each inbox's last poll time and status.</td></tr>
             <tr><td>Security keys or passkeys cannot be added</td><td><code>MFA_PUBLIC_URL</code> is unset, or differs from the address in the browser. It must be the exact https origin.</td></tr>
-            <tr><td>SAML sign-in fails after the identity provider redirects back</td><td>Jackil saw the request as http behind a TLS proxy. Set <code>TRUST_X_FORWARDED_PROTO=1</code> and pass <code>X-Forwarded-Proto</code>; check the entity ID and ACS addresses match what the identity provider holds.</td></tr>
+            <tr><td>SAML sign-in fails after the identity provider redirects back</td><td>Jackil saw the request as http behind a TLS proxy. Set <code>JACKIL_TRUST_PROXY=1</code> and pass <code>X-Forwarded-Proto</code>; check the entity ID and ACS addresses match what the identity provider holds.</td></tr>
             <tr><td>Uploads fail with <em>413 Request Entity Too Large</em></td><td>The proxy's body limit is below <code>MAX_ATTACHMENT_SIZE</code>; raise <code>client_max_body_size</code> (nginx) or <code>request_body max_size</code> (Caddy).</td></tr>
-            <tr><td>Pages have no styling</td><td>Static files were not collected. The container does it on start; in a source checkout run <code>collectstatic</code> with <code>DEBUG=0</code>.</td></tr>
-            <tr><td>Everyone is signed out after a restart</td><td><code>SECRET_KEY</code> changed. The container keeps its generated key at <code>/app/data/secret_key</code>, so this means the <code>app_data</code> volume was dropped or the key in <code>.env</code> was edited. Set <code>SECRET_KEY</code> once in <code>.env</code>.</td></tr>
+            <tr><td>Pages have no styling</td><td>Static files were not collected. The container does it on start; in a source checkout run <code>collectstatic</code> with <code>JACKIL_DEBUG=0</code>.</td></tr>
+            <tr><td>Everyone is signed out after a restart</td><td><code>JACKIL_SECRET_KEY</code> changed. The container keeps its generated key at <code>/app/data/secret_key</code>, so this means the <code>app_data</code> volume was dropped or the key in <code>.env</code> was edited. Set <code>JACKIL_SECRET_KEY</code> once in <code>.env</code>.</td></tr>
           </tbody>
         </table>
       </div>

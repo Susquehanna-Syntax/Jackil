@@ -10,11 +10,11 @@ services:
       - .:/app
       - static_volume:/app/staticfiles
     environment:
-      - DEBUG=1
-      - SECRET_KEY=dev-only-not-secret
-      # Jackil reads DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB_PORT (no DATABASE_URL).
-      - DB_HOST=db
-      - ALLOWED_HOSTS=localhost,127.0.0.1
+      - JACKIL_DEBUG=1
+      - JACKIL_SECRET_KEY=dev-only-not-secret
+      # Jackil reads JACKIL_DB_HOST/JACKIL_DB_NAME/JACKIL_DB_USER/JACKIL_DB_PASSWORD/JACKIL_DB_PORT (no DATABASE_URL).
+      - JACKIL_DB_HOST=db
+      - JACKIL_ALLOWED_HOSTS=localhost,127.0.0.1
     depends_on:
       db:
         condition: service_healthy
@@ -33,10 +33,10 @@ services:
     volumes:
       - .:/app
     environment:
-      - DEBUG=1
-      - SECRET_KEY=dev-only-not-secret
-      # Jackil reads DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB_PORT (no DATABASE_URL).
-      - DB_HOST=db
+      - JACKIL_DEBUG=1
+      - JACKIL_SECRET_KEY=dev-only-not-secret
+      # Jackil reads JACKIL_DB_HOST/JACKIL_DB_NAME/JACKIL_DB_USER/JACKIL_DB_PASSWORD/JACKIL_DB_PORT (no DATABASE_URL).
+      - JACKIL_DB_HOST=db
     depends_on:
       web:
         condition: service_started

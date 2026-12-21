@@ -49,12 +49,13 @@ class ProductionComposeTests(unittest.TestCase):
     def test_the_app_and_the_database_share_one_password(self):
         # A second variable that has to match is a start-up failure waiting.
         self.assertNotIn("\nDB_PASSWORD=", ENV_EXAMPLE)
+        self.assertNotIn("\nJACKIL_DB_PASSWORD=", ENV_EXAMPLE)
         web = service_block(PROD, "web")
-        self.assertRegex(web, r"DB_PASSWORD: \$\{POSTGRES_PASSWORD:\?.*\.env\}")
+        self.assertRegex(web, r"JACKIL_DB_PASSWORD: \$\{POSTGRES_PASSWORD:\?.*\.env\}")
         self.assertIn("environment: *database", service_block(PROD, "scheduler"))
 
     def test_the_example_env_is_safe_as_it_stands(self):
-        self.assertRegex(ENV_EXAMPLE, r"(?m)^DEBUG=0$")
+        self.assertRegex(ENV_EXAMPLE, r"(?m)^JACKIL_DEBUG=0$")
         self.assertRegex(ENV_EXAMPLE, r"(?m)^SECURE_COOKIES=1$")
 
     def test_web_healthcheck_reads_the_login_page(self):
@@ -70,9 +71,9 @@ class ProductionComposeTests(unittest.TestCase):
 
     def test_db_healthcheck_follows_the_configured_user(self):
         block = service_block(PROD, "db")
-        self.assertRegex(block, r"POSTGRES_USER=\$\{DB_USER:-jackil\}")
+        self.assertRegex(block, r"POSTGRES_USER=\$\{JACKIL_DB_USER:-\$\{DB_USER:-jackil\}\}")
         # pg_isready must watch the user compose actually created, not a literal.
-        self.assertRegex(block, r"pg_isready -U \$\{DB_USER:-jackil\}")
+        self.assertRegex(block, r"pg_isready -U \$\{JACKIL_DB_USER:-\$\{DB_USER:-jackil\}\}")
 
     def test_media_root_is_persisted(self):
         web = service_block(PROD, "web")
@@ -102,15 +103,21 @@ class DevComposeTests(unittest.TestCase):
         self.assertNotIn("version:", DEV)
         self.assertIn("build: .", DEV)
         self.assertIn(".:/app", DEV)  # the dev source mount
-        self.assertIn("DEBUG=1", DEV)
-        self.assertIn("SECRET_KEY=dev-only-not-secret", DEV)
+        self.assertIn("JACKIL_DEBUG=1", DEV)
+        self.assertIn("JACKIL_SECRET_KEY=dev-only-not-secret", DEV)
         self.assertIn('"127.0.0.1:5432:5432"', DEV)  # its password is public
         self.assertIn('command: ["python", "manage.py", "run_scheduler"]', DEV)
 
 
 class EnvExampleTests(unittest.TestCase):
     def test_lists_the_documented_variables(self):
-        for key in ("JACKIL_TAG", "WEB_PORT", "SECRET_KEY", "ALLOWED_HOSTS", "POSTGRES_PASSWORD"):
+        for key in (
+            "JACKIL_TAG",
+            "WEB_PORT",
+            "JACKIL_SECRET_KEY",
+            "JACKIL_ALLOWED_HOSTS",
+            "POSTGRES_PASSWORD",
+        ):
             self.assertRegex(ENV_EXAMPLE, rf"(?m)^{key}=", key)
         self.assertRegex(ENV_EXAMPLE, r"(?m)^#?\s*CSRF_TRUSTED_ORIGINS=")
 
