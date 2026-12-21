@@ -19,6 +19,7 @@ from apps.ui.live import render_live
 from config.features import feature_enabled
 
 from . import permissions
+from .events import ticket_department_changed
 from .filters import filter_tickets
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Ticket
 from .services import (
@@ -466,12 +467,15 @@ def ticket_edit(request, pk):
             ticket.title = title
             ticket.description = desc
             ticket.tags = request.POST.get("tags", "").strip()
+            old_department = ticket.department_id
             department_id = request.POST.get("department")
-            ticket.department_id = department_id if department_id else None
+            ticket.department_id = int(department_id) if department_id else None
 
             # Saves the instance (so the assignments above go in too), records
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
+            if ticket.department_id != old_department:
+                ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
         else:
             ticket.title = title
             ticket.description = desc

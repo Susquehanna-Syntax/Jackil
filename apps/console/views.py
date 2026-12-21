@@ -1,7 +1,9 @@
 from zoneinfo import available_timezones
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from apps.inbox.models import Inbox
 
@@ -70,10 +72,71 @@ def _enforce_single_default(inbox):
 
 
 @admin_required
-def sla_settings(request):
-    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLATarget
+def sla_policy_list(request):
+    from apps.sla.models import SLAPolicy
 
-    targets = list(SLATarget.objects.all())
+    ctx = {
+        "policies": SLAPolicy.objects.select_related("organization", "department"),
+        "section": "sla",
+    }
+    return render(request, "console/sla_policy_list.html", ctx)
+
+
+@admin_required
+def sla_policy_create(request):
+    return _sla_policy_form(request, None)
+
+
+@admin_required
+def sla_policy_edit(request, pk):
+    from apps.sla.models import SLAPolicy
+
+    return _sla_policy_form(request, get_object_or_404(SLAPolicy, pk=pk))
+
+
+@admin_required
+@require_POST
+def sla_policy_delete(request, pk):
+    from apps.sla.models import SLAPolicy
+
+    policy = get_object_or_404(SLAPolicy, pk=pk)
+    if policy.is_default:
+        messages.error(request, "The default policy cannot be deleted.")
+    else:
+        policy.delete()
+        messages.success(request, f"Policy “{policy.name}” deleted.")
+    return redirect("console:sla_policy_list")
+
+
+def _sla_policy_form(request, policy):
+    from apps.sla.models import SLAPolicy
+
+    from .forms import sla_policy_form_class
+
+    form_class = sla_policy_form_class()
+    if request.method == "POST":
+        form = form_class(request.POST, instance=policy)
+        if form.is_valid():
+            # Read first: saving a new default takes the old one's place.
+            default = SLAPolicy.default()
+            with transaction.atomic():
+                obj = form.save()
+                if policy is None:
+                    obj.copy_targets_from(default)
+            messages.success(request, f"Policy “{obj.name}” saved.")
+            return redirect("console:sla_policy_list")
+    else:
+        form = form_class(instance=policy)
+    ctx = {"form": form, "policy": policy, "section": "sla"}
+    return render(request, "console/sla_policy_form.html", ctx)
+
+
+@admin_required
+def sla_settings(request, pk=None):
+    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLAPolicy
+
+    policy = get_object_or_404(SLAPolicy, pk=pk) if pk else SLAPolicy.default()
+    targets = list(policy.targets.all())
     schedule = BusinessSchedule.active()
     if schedule is None:
         schedule = BusinessSchedule.objects.create(name="Default schedule")
@@ -103,9 +166,12 @@ def sla_settings(request):
         schedule.save()
 
         messages.success(request, "SLA policies updated.")
+        if pk:
+            return redirect("console:sla_policy_targets", pk=policy.pk)
         return redirect("console:sla_settings")
 
     ctx = {
+        "policy": policy,
         "targets": targets,
         "schedule": schedule,
         "sla_check_status": SlaCheckStatus.get_solo(),

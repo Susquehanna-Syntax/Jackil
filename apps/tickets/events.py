@@ -15,3 +15,7 @@ ticket_status_changed = Signal()
 # Emitted after a ticket's priority changes.
 # kwargs: ticket, actor, old_priority, new_priority
 ticket_priority_changed = Signal()
+
+# Emitted after a ticket moves to another department (or to none).
+# kwargs: ticket, actor
+ticket_department_changed = Signal()

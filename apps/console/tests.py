@@ -304,3 +304,118 @@ class TemplateMoveTests(TestCase):
     def test_rule_form_loads_its_script_file(self):
         resp = self.client.get(reverse("console:rule_create"))
         self.assertContains(resp, "js/console-rule-form.js")
+
+
+class SLAPolicyConsoleTests(TestCase):
+    def setUp(self):
+        from apps.sla.models import SLAPolicy
+
+        self.admin = User.objects.create_user("adm", "adm@x.com", "pass", role="admin")
+        self.client.force_login(self.admin)
+        self.default = SLAPolicy.objects.get(is_default=True)
+
+    def _create_policy(self, name, **extra):
+        data = {"name": name, "organization": "", "department": "", "active": "on"}
+        data.update(extra)
+        resp = self.client.post(reverse("console:sla_policy_create"), data)
+        self.assertEqual(resp.status_code, 302)
+        from apps.sla.models import SLAPolicy
+
+        return SLAPolicy.objects.get(name=name)
+
+    def test_policy_list_links_to_targets(self):
+        body = self.client.get(reverse("console:sla_policy_list")).content.decode()
+        self.assertIn("Default", body)
+        self.assertIn(reverse("console:sla_policy_targets", args=[self.default.pk]), body)
+
+    def test_create_policy_seeds_targets(self):
+        from apps.sla.models import SLATarget
+
+        policy = self._create_policy("Acme")
+        self.assertEqual(
+            SLATarget.objects.filter(policy=policy).count(),
+            SLATarget.objects.filter(policy=self.default).count(),
+        )
+
+    def test_setting_default_clears_previous_default(self):
+        from apps.sla.models import SLAPolicy
+
+        policy = self._create_policy("Acme")
+        resp = self.client.post(
+            reverse("console:sla_policy_edit", args=[policy.pk]),
+            {
+                "name": "Acme",
+                "organization": "",
+                "department": "",
+                "is_default": "on",
+                "active": "on",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(SLAPolicy.objects.filter(is_default=True).count(), 1)
+        policy.refresh_from_db()
+        self.assertTrue(policy.is_default)
+        self.default.refresh_from_db()
+        self.assertFalse(self.default.is_default)
+
+    def test_targets_page_edits_only_that_policy(self):
+        from apps.sla.models import SLATarget
+
+        policy = self._create_policy("Acme")
+        resp = self.client.post(
+            reverse("console:sla_policy_targets", args=[policy.pk]),
+            {"response_high": 7, "resolution_high": 9, "mode": "24_7"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(SLATarget.objects.get(policy=policy, priority="high").response_minutes, 7)
+        self.assertEqual(
+            SLATarget.objects.get(policy=self.default, priority="high").response_minutes, 120
+        )
+
+    def test_creating_a_default_policy_seeds_from_previous_default(self):
+        from apps.sla.models import SLATarget
+
+        policy = self._create_policy("Acme", is_default="on")
+        self.default.refresh_from_db()
+        self.assertFalse(self.default.is_default)
+        self.assertTrue(policy.is_default)
+        # The new fallback starts with the same targets the old one had.
+        self.assertEqual(
+            SLATarget.objects.filter(policy=policy).count(),
+            SLATarget.objects.filter(policy=self.default).count(),
+        )
+
+    def test_last_default_cannot_be_unset(self):
+        from apps.sla.models import SLAPolicy
+
+        resp = self.client.post(
+            reverse("console:sla_policy_edit", args=[self.default.pk]),
+            {"name": "Default", "organization": "", "department": "", "active": "on"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.default.refresh_from_db()
+        self.assertTrue(self.default.is_default)
+        self.assertEqual(SLAPolicy.objects.filter(is_default=True).count(), 1)
+
+    def test_department_must_belong_to_selected_organization(self):
+        from apps.accounts.models import Department
+        from apps.sla.models import SLAPolicy
+        from apps.tenancy.models import Organization
+
+        alpha = Organization.objects.create(name="Alpha", slug="alpha", ticket_key_prefix="ALP")
+        beta = Organization.objects.create(name="Beta", slug="beta", ticket_key_prefix="BET")
+        dept = Department.objects.create(name="Beta Desk", organization=beta)
+        resp = self.client.post(
+            reverse("console:sla_policy_create"),
+            {"name": "Mixed", "organization": alpha.pk, "department": dept.pk, "active": "on"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(SLAPolicy.objects.filter(name="Mixed").exists())
+
+    def test_a_policy_can_be_deleted_but_not_the_default(self):
+        from apps.sla.models import SLAPolicy
+
+        policy = self._create_policy("Acme")
+        for pk in (policy.pk, self.default.pk):
+            self.client.post(reverse("console:sla_policy_delete", args=[pk]))
+        self.assertEqual(list(SLAPolicy.objects.all()), [self.default])

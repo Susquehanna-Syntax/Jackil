@@ -35,6 +35,15 @@ urlpatterns = [
 if feature_enabled("sla"):
     urlpatterns += [
         path("sla/", views.sla_settings, name="sla_settings"),
+        path("sla/policies/", views.sla_policy_list, name="sla_policy_list"),
+        path("sla/policies/new/", views.sla_policy_create, name="sla_policy_create"),
+        path("sla/policies/<int:pk>/", views.sla_policy_edit, name="sla_policy_edit"),
+        path("sla/policies/<int:pk>/delete/", views.sla_policy_delete, name="sla_policy_delete"),
+        path(
+            "sla/policies/<int:pk>/targets/",
+            views.sla_settings,
+            name="sla_policy_targets",
+        ),
     ]
 
 if feature_enabled("automation"):

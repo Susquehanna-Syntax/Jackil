@@ -1,0 +1,39 @@
+{% extends "console/settings_base.html" %}
+
+{% block settings_content %}
+<a href="{% url 'console:sla_policy_list' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Back to policies</a>
+
+<div class="section-heading">{% if policy %}Edit policy{% else %}New policy{% endif %}</div>
+
+<form method="post" class="inbox-form">
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+  <div class="message message-error">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <div class="form-card">
+    <div class="form-card-title">Scope</div>
+    <p class="form-card-hint">Leave both blank only for the default policy: any other policy without a scope covers no tickets.</p>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.name %}
+      {% include "console/_field.html" with field=form.organization %}
+      {% include "console/_field.html" with field=form.department %}
+    </div>
+    <div class="form-check-row">
+      {% include "console/_check.html" with field=form.is_default %}
+      {% include "console/_check.html" with field=form.active %}
+    </div>
+  </div>
+
+  <div class="inbox-form-actions">
+    <button type="submit" class="btn btn-mint">
+      <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      Save policy
+    </button>
+    {% if policy %}
+    <a href="{% url 'console:sla_policy_targets' policy.pk %}" class="btn btn-outline">Edit targets</a>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

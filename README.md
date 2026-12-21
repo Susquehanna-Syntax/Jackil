@@ -26,8 +26,9 @@ for a single-page guide covering setup, day-to-day use, and the API.
 - File attachments on messages, with access-controlled downloads
 - Two-way email: per-inbox SMTP/IMAP, `poll_inbox` threads inbound mail onto
   tickets (plus-address token or `[#id]` subject), replies email the requester
-- SLA targets per priority on a business-hours schedule, breach detection and
-  escalation (`check_sla`), due dates
+- SLA policies per organization and department, with targets per priority on a
+  business-hours schedule, breach detection and escalation (`check_sla`), due
+  dates
 - Custom fields and request forms; automation rules and canned-response macros
 - Saved views, global search, in-app notifications
 

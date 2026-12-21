@@ -202,3 +202,32 @@ def requestform_form_class():
                     w.attrs.setdefault("class", "form-input")
 
     return RequestFormForm
+
+
+def sla_policy_form_class():
+    from apps.sla.models import SLAPolicy
+
+    class SLAPolicyForm(forms.ModelForm):
+        class Meta:
+            model = SLAPolicy
+            fields = ["name", "organization", "department", "is_default", "active"]
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            for field in self.fields.values():
+                w = field.widget
+                if isinstance(w, forms.CheckboxInput):
+                    w.attrs.setdefault("class", "form-check")
+                elif isinstance(w, forms.Select):
+                    w.attrs.setdefault("class", "form-select")
+                else:
+                    w.attrs.setdefault("class", "form-input")
+
+        def _get_validation_exclusions(self):
+            # SLAPolicy.save() takes the fallback from the previous policy, so
+            # the one-default index would reject every save made through here.
+            exclusions = super()._get_validation_exclusions()
+            exclusions.add("is_default")
+            return exclusions
+
+    return SLAPolicyForm

@@ -1,0 +1,52 @@
+{% extends "console/settings_base.html" %}
+
+{% block settings_content %}
+<div class="settings-section-head">
+  <div class="section-heading" style="margin-bottom: 0;">SLA Policies</div>
+  <a href="{% url 'console:sla_policy_create' %}" class="btn btn-lav">
+    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Policy
+  </a>
+</div>
+
+<p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
+  A policy holds one target per priority. The most specific active policy wins:
+  organization and department, then organization, then department, then the
+  default policy.
+</p>
+
+{% if policies %}
+<div class="inbox-list">
+  {% for policy in policies %}
+  <div class="inbox-row">
+    <div class="inbox-row-main">
+      <div>
+        <div class="inbox-name">
+          {{ policy.name }}
+          {% if policy.is_default %}<span class="tag tag-open">Default</span>{% endif %}
+          {% if not policy.active %}<span class="tag tag-closed">Inactive</span>{% endif %}
+        </div>
+        <div class="inbox-addr">
+          {{ policy.organization|default:"All organizations" }}
+          {% if policy.department %} / {{ policy.department }}{% endif %}
+          &middot; {{ policy.targets.count }} target{{ policy.targets.count|pluralize }}
+        </div>
+      </div>
+    </div>
+    <div class="inbox-row-meta">
+      <a href="{% url 'console:sla_policy_targets' policy.pk %}" class="btn btn-outline btn-sm">Targets</a>
+      <a href="{% url 'console:sla_policy_edit' policy.pk %}" class="btn btn-outline btn-sm">Edit</a>
+      {% if not policy.is_default %}
+      <form method="post" action="{% url 'console:sla_policy_delete' policy.pk %}" style="display:inline;" data-confirm="Delete this policy and its targets?">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p style="color: var(--text-3); font-size: 13px;">No SLA policies yet.</p>
+{% endif %}
+{% endblock %}

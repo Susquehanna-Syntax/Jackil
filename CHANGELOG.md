@@ -64,6 +64,10 @@
 - A Content-Security-Policy: the browser runs no script that is not Jackil's
   own. Fonts are served by Jackil instead of Google. If something you rely on is
   blocked, `CSP_ENABLED=0` turns it off. (#28)
+- SLA policies: separate targets for an organization, a department or both, with
+  a default policy for everything else. Existing targets become the default
+  policy. Moving an open ticket to another department recalculates its
+  deadlines. (#48)
 - Reports by email, daily or weekly, with each card attached as CSV, and three
   new cards: agent performance, backlog age and department breakdown. From
   cron, add `python manage.py send_scheduled_reports`. (#55)
