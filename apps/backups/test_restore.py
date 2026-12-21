@@ -274,8 +274,51 @@ class PostgresRestoreTests(RestoreMixin, TransactionTestCase):
                 archive.restore_database(work)
         self.assertTrue(Ticket.objects.filter(title="still here").exists())
 
+    def test_a_shell_command_in_the_dump_is_not_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            archive.dump_database(work)
+            real = archive._without_newer_settings
+
+            def tampered(script):
+                out = real(script)
+                text = out.read_text()
+                self.assertIn("\n\\unrestrict ", text)
+                out.write_text(
+                    text.replace("\n\\unrestrict ", f"\n\\! touch {work}/ran\n\\unrestrict ")
+                )
+                return out
+
+            with (
+                patch.object(archive, "_without_newer_settings", tampered),
+                self.assertRaisesRegex(RuntimeError, "restricted"),
+            ):
+                archive.restore_database(work)
+            self.assertFalse((work / "ran").exists())
+
+    def test_the_postgres_tools_do_not_get_our_secrets(self):
+        with (
+            patch.dict("os.environ", {"SECRET_KEY": "s", "AWS_SECRET_ACCESS_KEY": "a"}),
+            patch.object(archive.subprocess, "run") as run,
+        ):
+            run.return_value.returncode = 0
+            archive.dump_database(Path("/nowhere"))
+        env = run.call_args.kwargs["env"]
+        self.assertIn("PGPASSWORD", env)
+        self.assertNotIn("SECRET_KEY", env)
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", env)
+
 
 class PreambleTests(SimpleTestCase):
+    def test_a_script_that_allows_shell_commands_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "dump.sql"
+            script.write_text("--\n\\restrict abc123\n\nSET lock_timeout = 0;\n")
+            archive._require_restricted(script)
+            script.write_text("--\nSET lock_timeout = 0;\n-- \\restrict abc123\n")
+            with self.assertRaisesRegex(RuntimeError, "postgresql-client"):
+                archive._require_restricted(script)
+
     def test_only_the_preamble_loses_the_newer_setting(self):
         line = "SET transaction_timeout = 0;\n"
         with tempfile.TemporaryDirectory() as tmp:

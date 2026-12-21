@@ -79,7 +79,7 @@ def dump_database(into: Path) -> str:
             dst.close()
         return "sqlite"
     dest = into / "database.dump"
-    env = dict(os.environ, PGPASSWORD=str(db.get("PASSWORD") or ""))
+    env = _pg_env(db)
     cmd = [
         "pg_dump",
         "--format=custom",
@@ -220,6 +220,25 @@ def _without_newer_settings(script: Path) -> Path:
     return out
 
 
+def _require_restricted(script: Path) -> None:
+    """psql runs shell commands it finds in a script, and an archive may have
+    been tampered with. pg_restore since August 2025 opens its scripts with
+    \\restrict, which turns those commands off; accept nothing less."""
+    with script.open("rb") as handle:
+        if not re.search(rb"^\\restrict \w+$", handle.read(4096), re.MULTILINE):
+            raise RuntimeError(
+                "this pg_restore is too old to restore safely. Update postgresql-client "
+                "(17.6, 16.10, 15.14 or later)."
+            )
+
+
+def _pg_env(db) -> dict[str, str]:
+    """Only what the PostgreSQL tools need: no Jackil or AWS secrets."""
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TZ")}
+    env.update({k: v for k, v in os.environ.items() if k.startswith(("PG", "LC_"))})
+    return env | {"PGPASSWORD": str(db.get("PASSWORD") or "")}
+
+
 def _run(cmd, env, timeout):
     if shutil.which(cmd[0]) is None:
         raise RuntimeError(
@@ -236,12 +255,13 @@ def _pg_restore(work: Path, db) -> None:
     script = work / "dump.sql"
     reset = work / "reset.sql"
     reset.write_text(PG_RESET)
-    env = dict(os.environ, PGPASSWORD=str(db.get("PASSWORD") or ""))
+    env = _pg_env(db)
     _run(
         ["pg_restore", "--no-owner", "--file", str(script), str(work / "database.dump")],
         env,
         PG_RESTORE_TIMEOUT,
     )
+    _require_restricted(script)
     connection.close()
     cmd = ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction"]
     cmd += ["--host", str(db.get("HOST") or "localhost"), "--port", str(db.get("PORT") or 5432)]

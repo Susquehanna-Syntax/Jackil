@@ -224,7 +224,8 @@ docker compose up -d
 ```
 
 This **replaces** the database and all uploads, then runs the migrations, so a
-backup from an older version can be restored on a newer one. Without `--yes` it
+backup from an older version can be restored on a newer one. Only restore
+archives you trust: one controls everything in the database. Without `--yes` it
 only prints what it would do.
 
 ## Project layout
