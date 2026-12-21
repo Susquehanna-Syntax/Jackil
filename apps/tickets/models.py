@@ -86,6 +86,9 @@ class Ticket(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    # When the ticket entered its current status, set by save(). Timer rules
+    # measure hours_in_status from it; updated_at moves with every edit.
+    status_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
     due_at = models.DateTimeField(null=True, blank=True)
     first_response_due = models.DateTimeField(null=True, blank=True)
     resolution_due = models.DateTimeField(null=True, blank=True)
@@ -129,7 +132,36 @@ class Ticket(models.Model):
             from .keys import next_ticket_key
 
             self.key = next_ticket_key()
+        # Every way a status changes (the status service, a reply reopening the
+        # ticket, the API, the admin) passes through here.
+        update_fields = kwargs.get("update_fields")
+        writes_status = "status" in self.__dict__ and (
+            update_fields is None or "status" in update_fields
+        )
+        if self._state.adding:
+            if self.status_changed_at is None:
+                self.status_changed_at = timezone.now()
+        elif writes_status and self._loaded_status not in (None, self.status):
+            self.status_changed_at = timezone.now()
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "status_changed_at"}
         super().save(*args, **kwargs)
+        if writes_status:
+            self._loaded_status = self.status
+
+    # The status as the database last had it; None when it is not known.
+    _loaded_status = None
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_status = instance.__dict__.get("status")
+        return instance
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        if fields is None or "status" in fields:
+            self._loaded_status = self.__dict__.get("status")
 
     @property
     def display_key(self):

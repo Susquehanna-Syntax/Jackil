@@ -1,5 +1,8 @@
+from datetime import timedelta
 from unittest import mock
+from unittest.mock import patch
 
+from django.core.management import call_command
 from django.db.models import F
 from django.test import TestCase
 from django.utils import timezone
@@ -7,9 +10,11 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.automation import engine
 from apps.automation.engine import apply_actions, rule_matches, run_rules
-from apps.automation.models import AutomationRule
+from apps.automation.models import AssignmentGroup, AutomationFiring, AutomationRule
 from apps.notifications.models import Notification
+from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket, TicketMessage
+from apps.tickets.services import change_status_and_priority
 
 
 class RuleMatchTests(TestCase):
@@ -298,3 +303,389 @@ class RunRulesTests(TestCase):
         run_rules(ticket, "on_reply")
         rule.refresh_from_db()
         self.assertEqual(rule.run_count, 1)
+
+
+class TimerRuleBase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("u", "u@x.com", "p")
+
+    def _ticket_in_status(self, status, hours_in_status):
+        ticket = Ticket.objects.create(
+            title="T", description="d", created_by=self.user, status=status
+        )
+        # update() bypasses auto_now so the backdated timestamp survives.
+        Ticket.objects.filter(pk=ticket.pk).update(
+            status_changed_at=timezone.now() - timedelta(hours=hours_in_status)
+        )
+        ticket.refresh_from_db()
+        return ticket
+
+    def _auto_close_rule(self, status, threshold=24):
+        return AutomationRule.objects.create(
+            name=f"Close stale {status}",
+            trigger="on_timer",
+            conditions=[
+                {"field": "status", "op": "eq", "value": status},
+                {"field": "hours_in_status", "op": "gte", "value": threshold},
+            ],
+            actions=[{"type": "set_status", "value": "closed"}],
+        )
+
+    def _notes(self, ticket):
+        return TicketMessage.objects.filter(ticket=ticket, kind="system")
+
+
+class TimerRuleTests(TimerRuleBase):
+    def test_resolved_ticket_closed_after_threshold(self):
+        self._auto_close_rule("resolved")
+        stale = self._ticket_in_status("resolved", 25)
+        fresh = self._ticket_in_status("resolved", 1)
+        call_command("run_automation_timers")
+        stale.refresh_from_db()
+        fresh.refresh_from_db()
+        self.assertEqual(stale.status, "closed")
+        self.assertEqual(fresh.status, "resolved")
+
+    def test_pending_ticket_auto_closed_after_threshold(self):
+        self._auto_close_rule("pending")
+        ticket = self._ticket_in_status("pending", 25)
+        call_command("run_automation_timers")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "closed")
+
+    def test_one_shot_rule_fires_once(self):
+        AutomationRule.objects.create(
+            name="Note stale resolved",
+            trigger="on_timer",
+            conditions=[{"field": "status", "op": "eq", "value": "resolved"}],
+            actions=[{"type": "add_note", "value": "stale"}],
+        )
+        ticket = self._ticket_in_status("resolved", 30)
+        call_command("run_automation_timers")
+        call_command("run_automation_timers")
+        self.assertEqual(self._notes(ticket).count(), 1)
+        self.assertEqual(AutomationFiring.objects.filter(ticket=ticket).count(), 1)
+
+    def test_repeat_rule_fires_again_after_interval(self):
+        rule = AutomationRule.objects.create(
+            name="Pending reminder",
+            trigger="on_timer",
+            repeat=True,
+            repeat_every_hours=4,
+            conditions=[{"field": "status", "op": "eq", "value": "pending"}],
+            actions=[{"type": "add_note", "value": "still pending"}],
+        )
+        ticket = self._ticket_in_status("pending", 10)
+        call_command("run_automation_timers")
+        call_command("run_automation_timers")  # interval has not elapsed yet
+        self.assertEqual(self._notes(ticket).count(), 1)
+        AutomationFiring.objects.filter(rule=rule, ticket=ticket).update(
+            fired_at=timezone.now() - timedelta(hours=5)
+        )
+        call_command("run_automation_timers")
+        self.assertEqual(self._notes(ticket).count(), 2)
+
+    def test_status_change_sets_status_changed_at(self):
+        ticket = Ticket.objects.create(title="T", description="d", created_by=self.user)
+        # A new ticket's clock starts at creation.
+        self.assertIsNotNone(ticket.status_changed_at)
+        change_status_and_priority(ticket, self.user, status="resolved")
+        ticket.refresh_from_db()
+        self.assertIsNotNone(ticket.status_changed_at)
+        Ticket.objects.filter(pk=ticket.pk).update(
+            status_changed_at=timezone.now() - timedelta(hours=10)
+        )
+        change_status_and_priority(ticket, self.user, status="open")
+        ticket.refresh_from_db()
+        self.assertGreater(ticket.status_changed_at, timezone.now() - timedelta(minutes=5))
+
+
+class TimerRuleEdgeTests(TimerRuleBase):
+    def test_unassigned_alert_fires_on_a_new_ticket(self):
+        AutomationRule.objects.create(
+            name="Unassigned",
+            trigger="on_timer",
+            conditions=[
+                {"field": "assigned", "op": "eq", "value": "false"},
+                {"field": "hours_in_status", "op": "gte", "value": 0},
+            ],
+            actions=[{"type": "add_note", "value": "nobody has this"}],
+        )
+        ticket = Ticket.objects.create(title="New", description="d", created_by=self.user)
+        call_command("run_automation_timers")
+        self.assertEqual(self._notes(ticket).count(), 1)
+
+    def test_a_status_change_outside_the_service_restarts_the_clock(self):
+        ticket = self._ticket_in_status("pending", 100)
+        ticket.status = "open"  # e.g. a customer's email reply reopening it
+        ticket.save(update_fields=["status"])
+        ticket.refresh_from_db()
+        self.assertGreater(ticket.status_changed_at, timezone.now() - timedelta(minutes=5))
+
+    def test_saving_other_fields_keeps_the_clock(self):
+        ticket = self._ticket_in_status("pending", 100)
+        before = ticket.status_changed_at
+        ticket.title = "Renamed"
+        ticket.save()
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status_changed_at, before)
+
+    def test_repeat_without_an_interval_fires_once(self):
+        AutomationRule.objects.create(
+            name="No interval",
+            trigger="on_timer",
+            repeat=True,
+            repeat_every_hours=None,
+            conditions=[{"field": "status", "op": "eq", "value": "pending"}],
+            actions=[{"type": "add_note", "value": "ping"}],
+        )
+        ticket = self._ticket_in_status("pending", 10)
+        call_command("run_automation_timers")
+        call_command("run_automation_timers")
+        self.assertEqual(self._notes(ticket).count(), 1)
+
+    def test_run_count_counts_every_firing(self):
+        rule = AutomationRule.objects.create(
+            name="Count",
+            trigger="on_timer",
+            conditions=[{"field": "status", "op": "eq", "value": "pending"}],
+            actions=[{"type": "add_note", "value": "n"}],
+        )
+        for _ in range(3):
+            self._ticket_in_status("pending", 10)
+        call_command("run_automation_timers")
+        rule.refresh_from_db()
+        self.assertEqual(rule.run_count, 3)
+
+    def test_a_ticket_resolved_again_is_closed_again(self):
+        self._auto_close_rule("resolved")
+        ticket = self._ticket_in_status("resolved", 25)
+        call_command("run_automation_timers")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "closed")
+        change_status_and_priority(ticket, self.user, status="open")
+        change_status_and_priority(ticket, self.user, status="resolved")
+        # The second resolve happened after the first firing, and 25 hours pass.
+        AutomationFiring.objects.update(fired_at=timezone.now() - timedelta(hours=50))
+        Ticket.objects.update(status_changed_at=timezone.now() - timedelta(hours=25))
+        call_command("run_automation_timers")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "closed")
+
+    def test_a_rule_that_changes_the_status_does_not_refire(self):
+        AutomationRule.objects.create(
+            name="Nudge",
+            trigger="on_timer",
+            conditions=[{"field": "assigned", "op": "eq", "value": "false"}],
+            actions=[
+                {"type": "set_status", "value": "pending"},
+                {"type": "add_note", "value": "nudged"},
+            ],
+        )
+        ticket = self._ticket_in_status("open", 10)
+        call_command("run_automation_timers")
+        call_command("run_automation_timers")
+        self.assertEqual(self._notes(ticket).filter(body__contains="nudged").count(), 1)
+
+    def test_a_failing_rule_leaves_nothing_behind_and_others_run(self):
+        for name in ("bad", "good"):
+            AutomationRule.objects.create(
+                name=name,
+                trigger="on_timer",
+                actions=[{"type": "add_note", "value": name}],
+            )
+        ticket = self._ticket_in_status("open", 1)
+        real = apply_actions
+
+        def failing(rule, *args, **kwargs):
+            real(rule, *args, **kwargs)
+            if rule.name == "bad":
+                raise RuntimeError("halfway")
+
+        with (
+            patch("apps.automation.engine.apply_actions", failing),
+            self.assertLogs("apps.automation.engine", "ERROR"),
+        ):
+            call_command("run_automation_timers")
+        self.assertEqual(
+            list(self._notes(ticket).values_list("body", flat=True)), ["Automation note: good"]
+        )
+
+    def test_an_edit_made_during_the_sweep_is_kept(self):
+        self._auto_close_rule("pending")
+        ticket = self._ticket_in_status("pending", 25)
+        real = rule_matches
+        calls = []
+
+        def edit_then_match(rule, swept):
+            calls.append(swept.pk)
+            if len(calls) == 1:  # after the sweep read the row, before it acts
+                Ticket.objects.filter(pk=ticket.pk).update(title="Edited meanwhile")
+            return real(rule, swept)
+
+        with patch("apps.automation.engine.rule_matches", edit_then_match):
+            call_command("run_automation_timers")
+        ticket.refresh_from_db()
+        self.assertEqual((ticket.status, ticket.title), ("closed", "Edited meanwhile"))
+
+    def test_a_reply_during_the_sweep_stops_the_close(self):
+        self._auto_close_rule("pending")
+        ticket = self._ticket_in_status("pending", 25)
+        real = rule_matches
+
+        def reopen_then_match(rule, swept):
+            matched = real(rule, swept)
+            Ticket.objects.filter(pk=ticket.pk).update(status="open")
+            return matched
+
+        with patch("apps.automation.engine.rule_matches", reopen_then_match):
+            call_command("run_automation_timers")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "open")
+
+    def test_reloading_a_ticket_does_not_restart_the_clock(self):
+        ticket = self._ticket_in_status("pending", 100)
+        changed = timezone.now() - timedelta(hours=50)
+        Ticket.objects.filter(pk=ticket.pk).update(status="open", status_changed_at=changed)
+        ticket.refresh_from_db()
+        ticket.save()
+        partial = Ticket.objects.only("title").get(pk=ticket.pk)
+        self.assertEqual(partial.status, "open")  # loads the deferred field
+        partial.save()
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status_changed_at, changed)
+
+
+class AssignmentGroupActionTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user("c", "c@x.com", "p")
+        self.agent1 = User.objects.create_user("a1", "a1@x.com", "p", role="agent")
+        self.agent2 = User.objects.create_user("a2", "a2@x.com", "p", role="agent")
+        self.admin = User.objects.create_user("adm", "adm@x.com", "p", role="admin")
+        self.group = AssignmentGroup.objects.create(name="Tier 1", strategy="round_robin")
+        self.rule = AutomationRule(actions=[{"type": "assign_group", "value": self.group.pk}])
+
+    def _ticket(self, assigned_to=None, status="open"):
+        return Ticket.objects.create(
+            title="T",
+            description="d",
+            created_by=self.customer,
+            assigned_to=assigned_to,
+            status=status,
+        )
+
+    def _event_bodies(self, ticket):
+        return list(
+            TicketMessage.objects.filter(ticket=ticket, kind="system").values_list(
+                "body", flat=True
+            )
+        )
+
+    def test_round_robin_cycles_members(self):
+        self.group.members.set([self.agent1, self.agent2])
+        tickets = [self._ticket() for _ in range(3)]
+        for ticket in tickets:
+            applied = apply_actions(self.rule, ticket)
+            ticket.refresh_from_db()
+            self.assertEqual(applied, ["assign_group"])
+        self.assertEqual(
+            [t.assigned_to_id for t in tickets],
+            [self.agent1.pk, self.agent2.pk, self.agent1.pk],
+        )
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.last_index, 1)
+        self.assertIn("Assigned to a1.", self._event_bodies(tickets[0]))
+        # The header and lists read assigned_users; the history reads events.
+        self.assertEqual(list(tickets[0].assigned_users.all()), [self.agent1])
+        event = tickets[0].events.get(field="assigned_to")
+        self.assertEqual((event.old_value, event.new_value), ("", "a1"))
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.agent1, ticket=tickets[0]).exists()
+        )
+
+    def test_round_robin_includes_admin_members(self):
+        self.group.members.set([self.admin])
+        ticket = self._ticket()
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.admin)
+
+    def test_least_loaded_picks_idle_agent(self):
+        self.group.strategy = "least_loaded"
+        self.group.save()
+        # Membership order must not matter: candidates are ranked by load.
+        self.group.members.set([self.agent2, self.agent1])
+        self._ticket(assigned_to=self.agent1)
+        self._ticket(assigned_to=self.agent1, status="in_progress")
+        self._ticket(assigned_to=self.agent2, status="pending")
+        # Finished work is not load.
+        self._ticket(assigned_to=self.agent1, status="resolved")
+        ticket = self._ticket()
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.agent2)
+        self.assertIn("Assigned to a2.", self._event_bodies(ticket))
+
+    def test_least_loaded_ties_go_to_lowest_pk(self):
+        self.group.strategy = "least_loaded"
+        self.group.save()
+        self.group.members.set([self.agent2, self.agent1])
+        ticket = self._ticket()
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.agent1)
+
+    def test_group_without_members_records_event(self):
+        ticket = self._ticket()
+        self.assertEqual(apply_actions(self.rule, ticket), [])
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.assigned_to)
+        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+        self.assertFalse(Notification.objects.exists())
+
+    def test_customer_member_excluded(self):
+        self.group.members.set([self.customer])
+        ticket = self._ticket()
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.assigned_to)
+        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+        self.group.members.add(self.agent1)
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.agent1)
+
+    def test_inactive_member_excluded(self):
+        self.agent1.is_active = False
+        self.agent1.save(update_fields=["is_active"])
+        self.group.members.set([self.agent1])
+        ticket = self._ticket()
+        apply_actions(self.rule, ticket)
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.assigned_to)
+        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+
+    def test_unknown_group_is_ignored(self):
+        rule = AutomationRule(actions=[{"type": "assign_group", "value": self.group.pk + 100}])
+        ticket = self._ticket()
+        self.assertEqual(apply_actions(rule, ticket), [])
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.assigned_to)
+        self.assertEqual(self._event_bodies(ticket), [])
+
+    def test_assign_action_unchanged(self):
+        rule = AutomationRule(actions=[{"type": "assign", "value": self.agent2.pk}])
+        ticket = self._ticket()
+        apply_actions(rule, ticket)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assigned_to, self.agent2)
+        self.assertEqual(self._event_bodies(ticket), [])
+
+    def test_a_group_of_another_organization_is_ignored(self):
+        self.group.members.set([self.agent1])
+        self.group.organization = Organization.objects.create(name="Other", slug="other")
+        self.group.save()
+        ticket = self._ticket()
+        self.assertEqual(apply_actions(self.rule, ticket), [])
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.assigned_to)

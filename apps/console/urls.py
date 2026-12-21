@@ -46,6 +46,8 @@ if feature_enabled("automation"):
         path("automation/rules/new/", views.rule_create, name="rule_create"),
         path("automation/rules/<int:pk>/", views.rule_edit, name="rule_edit"),
         path("automation/rules/<int:pk>/delete/", views.rule_delete, name="rule_delete"),
+        path("automation/groups/new/", views.group_create, name="group_create"),
+        path("automation/groups/<int:pk>/", views.group_edit, name="group_edit"),
     ]
 
 if feature_enabled("api"):

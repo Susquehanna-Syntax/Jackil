@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 
 from apps.inbox.models import Inbox
 
@@ -82,6 +83,37 @@ def macro_form_class():
                     w.attrs.setdefault("class", "form-input")
 
     return MacroForm
+
+
+def assignment_group_form_class():
+    from apps.accounts.models import User
+    from apps.automation.models import AssignmentGroup
+
+    class AssignmentGroupForm(forms.ModelForm):
+        class Meta:
+            model = AssignmentGroup
+            fields = ["name", "strategy", "members"]
+            widgets = {"members": forms.SelectMultiple(attrs={"size": 8})}
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            # Only users an assignment could land on are worth picking, but
+            # current members stay offered so editing cannot silently drop
+            # one that has gone inactive or changed role.
+            eligible = Q(role__in=["agent", "admin"], is_active=True)
+            if self.instance.pk:
+                eligible |= Q(pk__in=self.instance.members.values("pk"))
+            self.fields["members"].queryset = User.objects.filter(eligible).order_by("username")
+            for field in self.fields.values():
+                w = field.widget
+                if isinstance(w, forms.CheckboxInput):
+                    w.attrs.setdefault("class", "form-check")
+                elif isinstance(w, forms.Select):
+                    w.attrs.setdefault("class", "form-select")
+                else:
+                    w.attrs.setdefault("class", "form-input")
+
+    return AssignmentGroupForm
 
 
 def webhook_form_class():

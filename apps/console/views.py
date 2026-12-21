@@ -122,14 +122,43 @@ def sla_settings(request):
 
 @admin_required
 def automation_home(request):
-    from apps.automation.models import AutomationRule, Macro
+    from apps.automation.models import AssignmentGroup, AutomationRule, Macro
 
     ctx = {
         "rules": AutomationRule.objects.all(),
+        "groups": AssignmentGroup.objects.all(),
         "macros": Macro.objects.all(),
         "section": "automation",
     }
     return render(request, "console/automation_home.html", ctx)
+
+
+@admin_required
+def group_create(request):
+    return _group_form(request, None)
+
+
+@admin_required
+def group_edit(request, pk):
+    from apps.automation.models import AssignmentGroup
+
+    return _group_form(request, get_object_or_404(AssignmentGroup, pk=pk))
+
+
+def _group_form(request, group):
+    from .forms import assignment_group_form_class
+
+    GroupForm = assignment_group_form_class()
+    if request.method == "POST":
+        form = GroupForm(request.POST, instance=group)
+        if form.is_valid():
+            obj = form.save()
+            messages.success(request, f"Assignment group “{obj.name}” saved.")
+            return redirect("console:automation_home")
+    else:
+        form = GroupForm(instance=group)
+    ctx = {"form": form, "group": group, "section": "automation"}
+    return render(request, "console/group_form.html", ctx)
 
 
 @admin_required
@@ -209,7 +238,7 @@ def _parse_rule_post(request):
 
 def _rule_form(request, rule):
     from apps.automation.engine import ACTION_TYPES, CONDITION_FIELDS
-    from apps.automation.models import AutomationRule
+    from apps.automation.models import AssignmentGroup, AutomationRule
 
     if request.method == "POST":
         conditions, actions = _parse_rule_post(request)
@@ -226,6 +255,10 @@ def _rule_form(request, rule):
             rule.order = int(order) if order.isdigit() else 0
             rule.conditions = conditions
             rule.actions = actions
+            every = request.POST.get("repeat_every_hours", "").strip()
+            rule.repeat_every_hours = int(every) if every.isdigit() and int(every) > 0 else None
+            # Repeating needs an interval; without one the rule fires once.
+            rule.repeat = request.POST.get("repeat") == "on" and rule.repeat_every_hours is not None
             rule.save()
             messages.success(request, f"Rule “{rule.name}” saved.")
             return redirect("console:automation_home")
@@ -235,6 +268,7 @@ def _rule_form(request, rule):
         "condition_fields": CONDITION_FIELDS,
         "action_types": ACTION_TYPES,
         "triggers": AutomationRule.TRIGGER_CHOICES,
+        "groups": AssignmentGroup.objects.all(),
         "section": "automation",
     }
     return render(request, "console/rule_form.html", ctx)

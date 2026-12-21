@@ -19,7 +19,13 @@ class RunSchedulerTests(TestCase):
         jobs = [c.args[0] for c in mocked.call_args_list]
         self.assertEqual(
             jobs,
-            ["poll_inbox", "process_outbox", "check_sla", "deliver_webhooks"],
+            [
+                "poll_inbox",
+                "process_outbox",
+                "check_sla",
+                "run_automation_timers",
+                "deliver_webhooks",
+            ],
             f"jobs run: {jobs}",
         )
 
@@ -35,7 +41,13 @@ class RunSchedulerTests(TestCase):
         jobs = [c.args[0] for c in mocked.call_args_list]
         self.assertEqual(
             jobs,
-            ["poll_inbox", "process_outbox", "check_sla", "deliver_webhooks"],
+            [
+                "poll_inbox",
+                "process_outbox",
+                "check_sla",
+                "run_automation_timers",
+                "deliver_webhooks",
+            ],
             f"jobs run: {jobs}",
         )
 
