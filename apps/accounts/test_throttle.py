@@ -41,7 +41,8 @@ def page_of(resp):
     """The rendered page with its CSRF token cut out: the only thing that
     differs between two answers of the same kind."""
     page = re.sub(r'name="csrfmiddlewaretoken" value="[^"]*"', "", resp.content.decode())
-    return re.sub(r'<meta name="csrf-token" content="[^"]*">', "", page)
+    page = re.sub(r'<meta name="csrf-token" content="[^"]*">', "", page)
+    return re.sub(r'<script nonce="[^"]*">', "<script>", page)
 
 
 def flash(resp):

@@ -134,7 +134,7 @@
 
 {% if portal.pk %}
 <form method="post" action="{% url 'console:portal_delete' pk=portal.pk %}"
-      onsubmit="return confirm('Delete this portal?');">
+      data-confirm="Delete this portal?">
   {% csrf_token %}
   <button type="submit" class="btn btn-rose">Delete portal</button>
 </form>

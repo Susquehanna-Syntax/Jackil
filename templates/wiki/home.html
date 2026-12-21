@@ -66,13 +66,4 @@
 </div>
 {% endblock %}
 
-{% block extra_body %}
-<script>
-  // "/" jumps to the wiki search, as on the website docs.
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== '/' || e.target.closest('input, textarea, select, [contenteditable]')) return;
-    const box = document.querySelector('[data-wk-search]');
-    if (box) { e.preventDefault(); box.focus(); }
-  });
-</script>
-{% endblock %}
+{% block extra_body %}{% load static %}<script src="{% static 'js/wiki-home.js' %}" defer></script>{% endblock %}

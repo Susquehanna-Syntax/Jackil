@@ -61,6 +61,9 @@
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
 - Each inbox can set the department, priority and assignee of the tickets it
   opens. (#46)
+- A Content-Security-Policy: the browser runs no script that is not Jackil's
+  own. Fonts are served by Jackil instead of Google. If something you rely on is
+  blocked, `CSP_ENABLED=0` turns it off. (#28)
 - Time-based automation rules: close tickets that have been resolved or pending
   for a while, remind, or flag unassigned ones. The `scheduler` service runs
   them; from cron, add `python manage.py run_automation_timers`. (#51)

@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
-from apps.api.models import Webhook
+from apps.api.models import ApiKey, Webhook
 from apps.inbox.models import Inbox
 
 
@@ -286,3 +286,21 @@ class AssignmentGroupFormTests(TestCase):
         self.assertEqual(offered.count(self.agent.pk), 1)
         page = self.client.get(reverse("console:rule_create"))
         self.assertContains(page, f"{groups[1].pk} = Two")
+
+
+class TemplateMoveTests(TestCase):
+    """Inline scripts and handlers moved out (issue #28)."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user("adm", "adm@x.com", "pass", role="admin")
+        self.client.force_login(self.admin)
+
+    def test_api_home_asks_before_revoking_a_key(self):
+        ApiKey.objects.create(name="k", user=self.admin)
+        resp = self.client.get(reverse("console:api_home"))
+        self.assertContains(resp, 'data-confirm="Revoke this API key?"')
+        self.assertNotContains(resp, "onsubmit")
+
+    def test_rule_form_loads_its_script_file(self):
+        resp = self.client.get(reverse("console:rule_create"))
+        self.assertContains(resp, "js/console-rule-form.js")

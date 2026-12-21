@@ -6,6 +6,11 @@ def features(request):
     return {"enabled_features": enabled_features()}
 
 
+def csp(request):
+    """The per-request CSP nonce set by config.csp; empty when CSP is off."""
+    return {"csp_nonce": getattr(request, "csp_nonce", "")}
+
+
 def business(request):
     """The SQSY Business slugs switched on by the licence; empty on any error."""
     try:

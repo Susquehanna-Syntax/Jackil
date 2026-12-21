@@ -51,6 +51,9 @@ CSRF_COOKIE_SECURE = config("SECURE_COOKIES", default=secure_cookies_default(DEB
 SECURE_HSTS_SECONDS = config("HSTS_SECONDS", default=0, cast=int)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = config("HSTS_INCLUDE_SUBDOMAINS", default=False, cast=bool)
 
+# Content-Security-Policy (config/csp.py). CSP_ENABLED=0 turns it off.
+CSP_ENABLED = config("CSP_ENABLED", default=True, cast=bool)
+
 # Database — Postgres in production, SQLite for zero-dependency local dev.
 # Set USE_SQLITE=1 in your .env to develop without a Postgres server.
 USE_SQLITE = config("USE_SQLITE", default=False, cast=bool)
@@ -128,6 +131,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.csp.ContentSecurityPolicyMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -148,6 +152,7 @@ TEMPLATES = [
                 "config.context_processors.business",
                 "apps.civilsso.context_processors.civil",
                 "apps.saml.context_processors.saml",
+                "config.context_processors.csp",
             ],
         },
     },
