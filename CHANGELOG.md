@@ -33,6 +33,13 @@
   own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
   from `SECRET_KEY`, so keep that unchanged.
 
+- **`DEBUG` is off by default, and a server refuses a weak `SECRET_KEY`**: one
+  under 50 characters or starting with `django-insecure-`. **If yours is short,
+  set a new one and put the old one in `SECRET_KEY_FALLBACKS`**, or two-factor
+  sign-in and stored passwords stop working; everyone signs in again once. New
+  installs can leave `SECRET_KEY` empty: Jackil makes one and keeps it in the
+  `app_data` volume. Development needs `DEBUG=1`. (#9)
+
 - **API keys are stored as hashes.** Existing keys keep working, but the full
   key can no longer be shown again; lists show its first 8 characters. New keys
   start with `jk_`.
@@ -62,6 +69,11 @@
   should check `X-Jackil-Signature` and `X-Jackil-Timestamp` before trusting a
   POST (see the README). The full secret is shown once, when the webhook is
   created or its secret rotated; lists show its last 4 characters.
+
+### Fixed
+
+- Editing a webhook, a custom field or a request form saves again. The Delete
+  button's form ended the page's own form early, so Save did nothing.
 
 ### Added
 

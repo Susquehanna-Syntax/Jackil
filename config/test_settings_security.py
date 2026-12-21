@@ -42,7 +42,9 @@ def import_settings(**env):
     """Import config.settings in a fresh interpreter with the given env."""
     child_env = {k: v for k, v in os.environ.items() if k not in GOVERNED_ENV}
     child_env["USE_SQLITE"] = "1"
-    child_env["SECRET_KEY"] = "test"
+    # A non-DEBUG settings import now demands a real key (config/secrets.py),
+    # and these children clear DEBUG, so "test" would stop the import.
+    child_env["SECRET_KEY"] = "test-" + "k" * 50
     child_env.update({k: str(v) for k, v in env.items()})
     result = subprocess.run(
         [sys.executable, "-c", SNIPPET],

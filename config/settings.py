@@ -6,11 +6,21 @@ from decouple import config
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.licensing.keys import trusted_public_key
+from config.secrets import load_secret_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = config("SECRET_KEY", default="django-insecure-dev-key-change-in-production")
-DEBUG = config("DEBUG", default=True, cast=bool)
+# Writable state that must survive container restarts; the Docker image puts
+# it on the /app/data volume. The secrets encryption key (config/crypto.py)
+# and SECRET_KEY are generated here on first boot — keep it out of database-only backups.
+DATA_DIR = Path(config("JACKIL_DATA_DIR", default=str(BASE_DIR / "data")))
+
+DEBUG = config("DEBUG", default=False, cast=bool)
+SECRET_KEY = load_secret_key(config("SECRET_KEY", default=""), debug=DEBUG, data_dir=DATA_DIR)
+# Earlier keys, comma-separated: still accepted, never used for anything new.
+SECRET_KEY_FALLBACKS = [
+    key.strip() for key in config("SECRET_KEY_FALLBACKS", default="").split(",") if key.strip()
+]
 ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
 
 # Origins trusted for unsafe (POST) requests. Required when the app is reached
@@ -201,11 +211,6 @@ STORAGES = {
 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
-
-# Writable state that must survive container restarts; the Docker image puts
-# it on the /app/data volume. The secrets encryption key (config/crypto.py)
-# is generated here on first boot — keep it out of database-only backups.
-DATA_DIR = Path(config("JACKIL_DATA_DIR", default=str(BASE_DIR / "data")))
 
 # Max upload size for ticket attachments (default 25 MB).
 MAX_ATTACHMENT_SIZE = config("MAX_ATTACHMENT_SIZE", default=25 * 1024 * 1024, cast=int)

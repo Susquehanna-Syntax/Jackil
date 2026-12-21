@@ -128,11 +128,16 @@ no published database port, and it refuses to start without a database
 password. Secrets live in `.env` (gitignored), never in the compose file.
 
 ```bash
-cp .env.example .env   # then edit: SECRET_KEY, POSTGRES_PASSWORD, ALLOWED_HOSTS, ...
+cp .env.example .env   # then edit: POSTGRES_PASSWORD, ALLOWED_HOSTS, ...
 docker compose up -d
 ```
 
-With `DEBUG=0`, sign-in needs https. On a plain http network, set
+Jackil makes its own `SECRET_KEY` on first start and keeps it in the `app_data`
+volume. If you set one, it needs at least 50 characters. When you change it, put
+the old one in `SECRET_KEY_FALLBACKS` so stored passwords and two-factor sign-in
+keep working.
+
+With `DEBUG=0`, the default, sign-in needs https. On a plain http network, set
 `SECURE_COOKIES=0` in `.env`.
 
 Upgrade by setting `JACKIL_TAG` in `.env` and running `docker compose up -d`
@@ -217,8 +222,8 @@ each archive is also copied to S3, using the usual `AWS_*` variables.
 
 Archives hold customer data and password hashes, so store them like the
 database itself. They do **not** hold the encryption key. Keep a copy of
-`/app/data/encryption_key` (or `JACKIL_ENCRYPTION_KEY`) and of `SECRET_KEY`
-somewhere else, and copy the archives off this machine: they sit on the same
+`/app/data/encryption_key` (or `JACKIL_ENCRYPTION_KEY`) and of
+`/app/data/secret_key` (or `SECRET_KEY`) somewhere else, and copy the archives off this machine: they sit on the same
 disk as the data they protect.
 
 To restore, stop Jackil first:

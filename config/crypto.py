@@ -28,12 +28,13 @@ decrypt.
 import base64
 import hashlib
 import os
-import tempfile
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.db import models
+
+from .secrets import can_keep_a_key, write_key_file
 
 PREFIX = "enc1:"
 KEY_FILENAME = "encryption_key"
@@ -42,36 +43,15 @@ _ACTIVE_FERNET = None
 _LEGACY_FERNET = None
 
 
-def _secret_key_derived_key() -> bytes:
+def _secret_key_derived_key(secret_key: str | None = None) -> bytes:
+    secret_key = settings.SECRET_KEY if secret_key is None else secret_key
     return base64.urlsafe_b64encode(
-        hashlib.sha256(b"jackil-secrets:" + settings.SECRET_KEY.encode()).digest()
+        hashlib.sha256(b"jackil-secrets:" + secret_key.encode()).digest()
     )
 
 
 def _key_file_path() -> Path:
     return Path(settings.DATA_DIR) / KEY_FILENAME
-
-
-def _durable(directory: Path) -> bool:
-    """Whether a file written to *directory* survives a new container."""
-    return bool(os.environ.get("JACKIL_DATA_DIR")) or os.path.ismount(directory)
-
-
-def _write_key_file(path: Path, key: bytes) -> None:
-    """Publish *key* at *path* whole, or raise FileExistsError.
-
-    The key is written to a private temporary file first and then linked into
-    place, so another worker never reads a half-written key."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".encryption_key.")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(key)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp, 0o600)  # mkstemp already uses 600; the umask cannot widen it
-        os.link(tmp, path)
-    finally:
-        os.unlink(tmp)
 
 
 def _resolve_active_key() -> bytes:
@@ -81,10 +61,10 @@ def _resolve_active_key() -> bytes:
     path = _key_file_path()
     if path.exists():
         return path.read_bytes().strip()
-    if path.parent.is_dir() and os.access(path.parent, os.W_OK) and _durable(path.parent):
+    if can_keep_a_key(path.parent):
         try:
             key = Fernet.generate_key()
-            _write_key_file(path, key)
+            write_key_file(path, key)
             return key
         except FileExistsError:
             # Another process won the race on first boot; use their key.
@@ -99,10 +79,14 @@ def _active_fernet() -> Fernet:
     return _ACTIVE_FERNET
 
 
-def _legacy_fernet() -> Fernet:
+def _legacy_fernet() -> MultiFernet:
+    """The keys derived from SECRET_KEY and from the ones it replaced."""
     global _LEGACY_FERNET
     if _LEGACY_FERNET is None:
-        _LEGACY_FERNET = Fernet(_secret_key_derived_key())
+        _LEGACY_FERNET = MultiFernet(
+            Fernet(_secret_key_derived_key(key))
+            for key in (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+        )
     return _LEGACY_FERNET
 
 
@@ -124,7 +108,7 @@ def decrypt_text(value: str) -> str:
     """Inverse of ``encrypt_text``; un-prefixed input is legacy plaintext.
 
     Raises ``ValueError`` when ``enc1:`` data matches neither the active key
-    nor the SECRET_KEY-derived one. The message never includes the value.
+    nor one derived from SECRET_KEY or SECRET_KEY_FALLBACKS. The message never includes the value.
     """
     if not value:
         return ""

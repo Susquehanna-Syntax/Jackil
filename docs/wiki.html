@@ -374,15 +374,16 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
       <div class="section-title">Environment <span style="color:var(--sky)">Configuration</span></div>
       <div class="section-desc">Every setting Jackil reads from the environment (or a <code>.env</code> file beside <code>manage.py</code>), with its default.</div>
       <div class="prose">
-        <p>Settings are read with <code>python-decouple</code>: a real environment variable wins over a line in <code>.env</code>, and anything unset falls back to the default below. The defaults are for a laptop, not a server: <strong><code>DEBUG</code> defaults to on and <code>SECRET_KEY</code> to a public development key</strong>, so a production deployment must set both.</p>
+        <p>Settings are read with <code>python-decouple</code>: a real environment variable wins over a line in <code>.env</code>, and anything unset falls back to the default below. The defaults are safe for a server: <strong><code>DEBUG</code> defaults to off and <code>SECRET_KEY</code> has no usable default without it</strong> — Jackil refuses to boot rather than sign with a published key. A development run sets both itself, as <code>docker-compose.dev.yml</code> does.</p>
         <h3>Core</h3>
       </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>SECRET_KEY</code></td><td><code>django-insecure-dev-key-change-in-production</code></td><td>Signs sessions, CSRF tokens and password-reset links. Set a long random value (<code>python -c "import secrets; print(secrets.token_urlsafe(50))"</code>) and keep it: changing it signs everyone out.</td></tr>
-            <tr><td><code>DEBUG</code></td><td><code>True</code></td><td>Django debug mode. Set <code>0</code> in production: on, it shows stack traces and settings to anyone who triggers an error.</td></tr>
+            <tr><td><code>SECRET_KEY</code></td><td><em>none with <code>DEBUG</code> off</em>; the insecure dev key with it on</td><td>Signs sessions, CSRF tokens and password-reset links. With <code>DEBUG</code> off Jackil refuses to boot on a key that is empty, under 50 characters, or starts with <code>django-insecure-</code>. Left empty, Jackil makes one on first start and keeps it at <code>/app/data/secret_key</code>. Keep the value: changing it signs everyone out.</td></tr>
+            <tr><td><code>SECRET_KEY_FALLBACKS</code></td><td><em>empty</em></td><td>Earlier <code>SECRET_KEY</code> values, comma-separated. Set it when you change the key: two-factor sign-in and stored passwords were encrypted with the old one.</td></tr>
+            <tr><td><code>DEBUG</code></td><td><code>False</code></td><td>Django debug mode. On, it shows stack traces and settings to anyone who triggers an error — development only.</td></tr>
             <tr><td><code>ALLOWED_HOSTS</code></td><td><code>localhost,127.0.0.1</code></td><td>Comma-separated host names Jackil answers to. A request for any other <code>Host</code> gets a 400. Include every name people (and your proxy) use.</td></tr>
             <tr><td><code>CSRF_TRUSTED_ORIGINS</code></td><td><em>empty</em></td><td>Comma-separated origins, <strong>scheme included</strong>, that may POST (sign in, reply, save). Required whenever Jackil is reached on anything but <code>localhost</code>, for example <code>https://help.acme.com</code>. Without it every form fails with <em>Origin checking failed</em>.</td></tr>
             <tr><td><code>SITE_URL</code></td><td><code>http://localhost:8000</code></td><td>The public base URL used to build links in outbound email (ticket links, password resets). Set it to the address customers open.</td></tr>
@@ -1002,7 +1003,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
             <tr><td>SAML sign-in fails after the identity provider redirects back</td><td>Jackil saw the request as http behind a TLS proxy. Set <code>TRUST_X_FORWARDED_PROTO=1</code> and pass <code>X-Forwarded-Proto</code>; check the entity ID and ACS addresses match what the identity provider holds.</td></tr>
             <tr><td>Uploads fail with <em>413 Request Entity Too Large</em></td><td>The proxy's body limit is below <code>MAX_ATTACHMENT_SIZE</code>; raise <code>client_max_body_size</code> (nginx) or <code>request_body max_size</code> (Caddy).</td></tr>
             <tr><td>Pages have no styling</td><td>Static files were not collected. The container does it on start; in a source checkout run <code>collectstatic</code> with <code>DEBUG=0</code>.</td></tr>
-            <tr><td>Everyone is signed out after a restart</td><td><code>SECRET_KEY</code> changed, often because it was never set and a new container used another value. Set it once in <code>.env</code>.</td></tr>
+            <tr><td>Everyone is signed out after a restart</td><td><code>SECRET_KEY</code> changed. The container keeps its generated key at <code>/app/data/secret_key</code>, so this means the <code>app_data</code> volume was dropped or the key in <code>.env</code> was edited. Set <code>SECRET_KEY</code> once in <code>.env</code>.</td></tr>
           </tbody>
         </table>
       </div>

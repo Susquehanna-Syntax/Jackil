@@ -2,7 +2,7 @@
 
 The same flows are exercised end-to-end against the running URLconf with:
 
-    USE_SQLITE=1 SECRET_KEY=test python manage.py test apps.projects.test_rates --parallel 1
+    USE_SQLITE=1 DEBUG=1 python manage.py test apps.projects.test_rates --parallel 1
 """
 
 import re

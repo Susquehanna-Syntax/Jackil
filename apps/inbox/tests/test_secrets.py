@@ -18,6 +18,7 @@ from apps.accounts.models import User
 from apps.inbox.admin import InboxAdmin
 from apps.inbox.models import Inbox
 from config import crypto
+from config.secrets import write_key_file
 
 
 class CryptoIsolationMixin:
@@ -31,7 +32,7 @@ class CryptoIsolationMixin:
         override.enable()
         self.addCleanup(override.disable)
         # A temporary directory is not a volume; say it is durable.
-        durable = patch.object(crypto, "_durable", lambda directory: True)
+        durable = patch("config.secrets.durable", lambda directory: True)
         durable.start()
         self.addCleanup(durable.stop)
         crypto.clear_key_cache()
@@ -282,15 +283,15 @@ class KeyFilePlacementTests(TestCase):
             return handle
 
         with patch.object(crypto.os, "fdopen", watching_fdopen):
-            crypto._write_key_file(path, Fernet.generate_key())
+            write_key_file(path, Fernet.generate_key())
         self.assertEqual(seen, [False])
         self.assertTrue(path.exists())
 
     def test_a_second_worker_gets_the_first_workers_key_whole(self):
         first = Fernet.generate_key()
-        crypto._write_key_file(self.data_dir / "encryption_key", first)
+        write_key_file(self.data_dir / "encryption_key", first)
         with self.assertRaises(FileExistsError):
-            crypto._write_key_file(self.data_dir / "encryption_key", Fernet.generate_key())
+            write_key_file(self.data_dir / "encryption_key", Fernet.generate_key())
         self.assertEqual((self.data_dir / "encryption_key").read_bytes(), first)
         self.assertEqual(stat.S_IMODE((self.data_dir / "encryption_key").stat().st_mode), 0o600)
         self.assertEqual(sorted(p.name for p in self.data_dir.iterdir()), ["encryption_key"])

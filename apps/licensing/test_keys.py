@@ -24,6 +24,11 @@ IMAGE_DIR = "/app"
 OPERATOR_KEY = "HDIgZGVtby1rZXktaXMtbm90LXRoZS1zcXN5LW9uZQ=="
 
 
+#: A key the settings import in ``trusted_key_for_tree`` accepts with DEBUG off
+#: (config/secrets.py refuses anything shorter). Not a secret; CI values only.
+TEST_SECRET_KEY = "test-" + "k" * 50
+
+
 def trusted_key_for_tree(base_dir: Path, env: dict[str, str]) -> str:
     """``settings.JACKIL_LICENSE_PUBLIC_KEY``, as a fresh process would build it.
 
@@ -139,19 +144,19 @@ class PublishedImageTests(SimpleTestCase):
         self.assertLess(instructions.index("COPY . ."), instructions.index(marker))
 
     def test_the_image_reports_itself_a_release_build_to_its_environment(self):
-        env = {"SECRET_KEY": "test", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.marked, env), keys.PRODUCTION_PUBLIC_KEY)
 
     def test_an_image_without_the_marker_takes_the_key_it_is_handed(self):
         # What the published image did before it carried the marker.
-        env = {"SECRET_KEY": "test", "DEBUG": "0", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, "DEBUG": "0", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.unmarked, env), OPERATOR_KEY)
 
     def test_the_marker_outranks_a_debug_build(self):
         # So compose's DEBUG=1 cannot reopen the environment key in an image.
-        env = {"SECRET_KEY": "test", "DEBUG": "1", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, "DEBUG": "1", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.marked, env), keys.PRODUCTION_PUBLIC_KEY)
 
