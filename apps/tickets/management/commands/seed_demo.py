@@ -23,7 +23,7 @@ from apps.links.service import LinkError, add_link
 from apps.portals.models import Portal
 from apps.projects import service as projects_service
 from apps.projects.models import Issue, IssueEvent, PersonRate, Project, Sprint
-from apps.tickets.models import Ticket
+from apps.tickets.models import Tag, Ticket
 from apps.wiki.models import Page, Space
 from apps.wiki.service import save_version
 
@@ -918,8 +918,9 @@ class Command(BaseCommand):
                 created_by=random.choice(customers),
                 assigned_to=random.choice(agents) if status != "open" else None,
                 department=random.choice(dept_list),
-                tags=random.choice(["", "vpn", "access", "hardware", "urgent,network"]),
             )
+            tags = random.choice(["", "vpn", "access", "hardware", "urgent,network"])
+            ticket.tags.set(Tag.from_text(tags))
             if status in ("resolved", "closed"):
                 ticket.closed_at = timezone.now()
                 ticket.save()

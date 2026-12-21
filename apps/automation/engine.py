@@ -5,7 +5,7 @@ lifecycle, they just don't match / don't apply.
 
 Each action goes through the same code the human-facing paths use, so a rule
 cannot leave a ticket in a state an agent could not have produced: status
-changes carry their ``closed_at`` and signals, tags stay readable, an assignment
+changes carry their ``closed_at`` and signals, an assignment
 lands where the UI reads assignees.
 """
 
@@ -52,6 +52,20 @@ def _get_field(ticket, field):
     return getattr(ticket, field, "")
 
 
+def _check_tags(ticket, op, value):
+    """Compare tags as a set: their order and spacing mean nothing."""
+    from apps.tickets.models import tag_names
+
+    tags, wanted = set(ticket.tag_list), set(tag_names(value))
+    if op == "eq":
+        return tags == wanted
+    if op == "ne":
+        return tags != wanted
+    if op == "contains":
+        return all(any(part in tag for tag in tags) for part in wanted)
+    return False
+
+
 def _check_condition(ticket, cond):
     try:
         field = cond["field"]
@@ -59,6 +73,8 @@ def _check_condition(ticket, cond):
         value = cond.get("value", "")
     except (TypeError, KeyError):
         return False
+    if field == "tags":
+        return _check_tags(ticket, op, value)
     actual = _get_field(ticket, field)
     if op in ("gte", "lt"):
         try:
@@ -81,23 +97,6 @@ def rule_matches(rule, ticket):
     """All conditions must pass (an empty condition list always matches)."""
     conds = rule.conditions if isinstance(rule.conditions, list) else []
     return all(_check_condition(ticket, c) for c in conds)
-
-
-def _split_tags(raw):
-    """One tag per comma-separated part of *raw*. ``Ticket.tags`` is a
-    comma-joined string, so a value containing a comma can only ever be read
-    back as the parts it already splits into (#15)."""
-    return [tag.strip() for tag in str(raw).split(",") if tag.strip()]
-
-
-def _add_tags(ticket, value):
-    """Merge *value* into the ticket's tags, one tag per comma-separated part."""
-    tags = _split_tags(ticket.tags or "")
-    additions = [tag for tag in _split_tags(value) if tag not in tags]
-    if not additions:
-        return False
-    ticket.tags = ", ".join([*tags, *additions])
-    return True
 
 
 def _set_status(ticket, actor, value):
@@ -180,6 +179,7 @@ def _assign_from_group(ticket, group_pk, actor):
 def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
+    from apps.tickets.models import Tag
     from apps.tickets.services import record_event, record_system_event
 
     actions = rule.actions if isinstance(rule.actions, list) else []
@@ -202,8 +202,7 @@ def apply_actions(rule, ticket, actor=None):
             if _set_status(ticket, actor, value):
                 applied.append(atype)
         elif atype == "add_tag" and value:
-            if _add_tags(ticket, value):
-                changed_fields.append("tags")
+            ticket.tags.add(*Tag.from_text(value))
             applied.append(atype)
         elif atype == "assign" and value:
             from apps.accounts.models import User

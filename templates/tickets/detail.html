@@ -222,7 +222,7 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if user.role != "customer" and ticket.tags %}
+  {% if user.role != "customer" and ticket.tag_list %}
   <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px;">
     {% for tag in ticket.tag_list %}
     <span style="font-size: 11px; color: var(--text-3); background: var(--s2); padding: 3px 10px; border-radius: 14px;">{{ tag }}</span>

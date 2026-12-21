@@ -6,6 +6,15 @@ encoded querystring to a queryset without going through an HTTP request.
 
 from django.db.models import Q
 
+from .models import Ticket
+
+
+def tag_matches(search):
+    """Tickets with a tag containing *search*. A subquery, not a join, so a
+    ticket with two matching tags is still one row."""
+    tagged = Ticket.tags.through.objects.filter(tag__name__icontains=search)
+    return Q(pk__in=tagged.values("ticket_id"))
+
 
 def filter_tickets(qs, params, user):
     """Apply the ticket list's query-string filters to *qs*.
@@ -28,8 +37,6 @@ def filter_tickets(qs, params, user):
         qs = qs.filter(assigned_to__isnull=True, assigned_users__isnull=True).distinct()
     if search:
         qs = qs.filter(
-            Q(title__icontains=search)
-            | Q(description__icontains=search)
-            | Q(tags__icontains=search)
+            Q(title__icontains=search) | Q(description__icontains=search) | tag_matches(search)
         )
     return qs

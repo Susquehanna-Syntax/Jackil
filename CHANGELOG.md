@@ -45,6 +45,10 @@
   and `JACKIL_DB_*`. The old names still work, and Jackil logs which ones to
   rename. A later release removes them. (#17)
 
+- **Ticket tags are lowercase and listed alphabetically**: `VPN` and `vpn` are
+  now the same tag. The upgrade converts the tags you have. The API still reads
+  and writes them as one comma-separated string. (#15)
+
 - **API keys are stored as hashes.** Existing keys keep working, but the full
   key can no longer be shown again; lists show its first 8 characters. New keys
   start with `jk_`.

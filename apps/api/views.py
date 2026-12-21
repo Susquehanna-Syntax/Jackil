@@ -26,7 +26,9 @@ class TicketViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
     def get_queryset(self):
-        qs = Ticket.objects.select_related("created_by", "assigned_to", "department")
+        qs = Ticket.objects.select_related(
+            "created_by", "assigned_to", "department"
+        ).prefetch_related("tags")
         status_param = self.request.query_params.get("status")
         priority = self.request.query_params.get("priority")
         if status_param:

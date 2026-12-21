@@ -23,8 +23,8 @@ from config.features import feature_enabled
 
 from . import permissions
 from .events import ticket_department_changed
-from .filters import filter_tickets
-from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Ticket
+from .filters import filter_tickets, tag_matches
+from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
 from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
@@ -449,7 +449,6 @@ def ticket_create(request):
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         description = request.POST.get("description", "").strip()
-        tags = request.POST.get("tags", "").strip()
         department_id = None
         try:
             department_id = _posted_department(request, departments)
@@ -488,8 +487,9 @@ def ticket_create(request):
                     created_by=request.user,
                     department_id=department_id,
                     organization=request.organization or Organization.default(),
-                    tags="" if permissions.is_customer(request.user) else tags,
                 )
+                if permissions.is_staff(request.user):
+                    ticket.tags.set(Tag.from_text(request.POST.get("tags")))
                 if selected_form is not None:
                     from apps.customfields.service import save_cleaned_values
 
@@ -544,7 +544,8 @@ def ticket_edit(request, pk):
 
             ticket.title = title
             ticket.description = desc
-            ticket.tags = request.POST.get("tags", "").strip()
+            # Before the save below, whose signals run rules that read the tags.
+            ticket.tags.set(Tag.from_text(request.POST.get("tags")))
             old_department = ticket.department_id
             ticket.department_id = department_id
 
@@ -724,7 +725,8 @@ def ticket_export(request):
         ]
     )
     tickets = Ticket.objects.for_org(request.organization)
-    for t in tickets.select_related("created_by", "assigned_to", "department"):
+    tickets = tickets.select_related("created_by", "assigned_to", "department")
+    for t in tickets.prefetch_related("tags"):
         writer.writerow(
             [
                 safe(t.id),
@@ -740,7 +742,7 @@ def ticket_export(request):
                     else ""
                 ),
                 safe(t.department.name if t.department_id else ""),
-                safe(t.tags),
+                safe(t.tag_text),
                 t.created_at.strftime("%Y-%m-%d %H:%M") if t.created_at else "",
                 t.resolution_due.strftime("%Y-%m-%d %H:%M") if t.resolution_due else "",
                 t.closed_at.strftime("%Y-%m-%d %H:%M") if t.closed_at else "",
@@ -786,7 +788,7 @@ def global_search(request):
         tickets = tq.filter(
             Q(title__icontains=query)
             | Q(description__icontains=query)
-            | Q(tags__icontains=query)
+            | tag_matches(query)
             | message_match
         ).distinct()[:25]
 

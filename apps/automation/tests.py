@@ -13,7 +13,7 @@ from apps.automation.engine import apply_actions, rule_matches, run_rules
 from apps.automation.models import AssignmentGroup, AutomationFiring, AutomationRule
 from apps.notifications.models import Notification
 from apps.tenancy.models import Organization
-from apps.tickets.models import Ticket, TicketMessage
+from apps.tickets.models import Tag, Ticket, TicketMessage
 from apps.tickets.services import change_status_and_priority
 
 
@@ -107,7 +107,7 @@ class ApplyActionTests(TestCase):
         applied = apply_actions(rule, self.ticket)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.priority, "critical")
-        self.assertIn("escalated", self.ticket.tags)
+        self.assertIn("escalated", self.ticket.tag_list)
         self.assertEqual(set(applied), {"set_priority", "add_tag"})
 
     def test_add_note_records_system_event(self):
@@ -223,8 +223,7 @@ class RunCountTests(TestCase):
 
 
 class AddTagActionTests(TestCase):
-    """``tags`` is a comma-joined string (#15), so a value carrying a comma
-    cannot be stored whole — it would read back as two tags."""
+    """A rule's value is comma-separated, like the tags box on a ticket."""
 
     def setUp(self):
         self.user = User.objects.create_user("u", "u@x.com", "p")
@@ -246,7 +245,7 @@ class AddTagActionTests(TestCase):
         self.assertEqual(self.ticket.tag_list, ["a", "b"])
 
     def test_existing_tags_survive_a_new_one(self):
-        self.ticket.tags = "billing"
+        self.ticket.tags.add(Tag.objects.create(name="billing"))
         self.ticket.save()
         apply_actions(self._rule("urgent"), self.ticket)
         self.ticket.refresh_from_db()

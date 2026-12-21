@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Attachment, Ticket, TicketEvent, TicketMessage
+from .models import Attachment, Tag, Ticket, TicketEvent, TicketMessage
 from .services import record_event
 
 
@@ -99,3 +99,8 @@ class TicketEventAdmin(admin.ModelAdmin):
 class AttachmentAdmin(admin.ModelAdmin):
     list_display = ["ticket", "message", "original_name", "size_display", "created_at"]
     list_filter = ["content_type"]
+
+
+@admin.register(Tag)
+class TagAdmin(admin.ModelAdmin):
+    search_fields = ["name"]

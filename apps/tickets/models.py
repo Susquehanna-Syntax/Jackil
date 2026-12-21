@@ -2,6 +2,7 @@ import secrets
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.tenancy.managers import TenantManager
@@ -26,6 +27,38 @@ DELETED_USER_LABEL = "Deleted user"
 #: Message kinds that only ever come from a named account, so an empty author
 #: means the account is gone rather than "System" or an email sender.
 ACCOUNT_BOUND_KINDS = ["reply", "note"]
+
+
+def tag_names(text):
+    """The tag names in comma-separated *text*: lowercase, each one once."""
+    names = (part.strip().lower()[: Tag.MAX_LENGTH].strip() for part in str(text or "").split(","))
+    return list(dict.fromkeys(name for name in names if name))
+
+
+class Tag(models.Model):
+    """A word tickets are grouped by. Always lowercase, so VPN and vpn are one."""
+
+    MAX_LENGTH = 255
+
+    name = models.CharField(max_length=MAX_LENGTH)
+
+    class Meta:
+        ordering = ["name"]  # noqa: RUF012
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(Lower("name"), name="tag_name_unique_ci"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.name = self.name.strip().lower()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def from_text(cls, text):
+        """The tags named in comma-separated *text*, created if they are new."""
+        return [cls.objects.get_or_create(name=name)[0] for name in tag_names(text)]
 
 
 class Ticket(models.Model):
@@ -71,7 +104,7 @@ class Ticket(models.Model):
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
-    tags = models.TextField(blank=True, default="")
+    tags = models.ManyToManyField(Tag, blank=True)
     SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
     requester_email = models.EmailField(blank=True, default="")
@@ -180,9 +213,12 @@ class Ticket(models.Model):
 
     @property
     def tag_list(self):
-        if self.tags:
-            return [t.strip() for t in self.tags.split(",")]
-        return []
+        return [tag.name for tag in self.tags.all()] if self.pk else []
+
+    @property
+    def tag_text(self):
+        """The tags as people type them: comma-separated."""
+        return ", ".join(self.tag_list)
 
     @property
     def progress(self):
