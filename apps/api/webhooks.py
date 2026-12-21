@@ -10,6 +10,8 @@ it with retries, so a slow or dead receiver cannot stall ticket creation,
 status changes or email ingest.
 """
 
+import hashlib
+import hmac
 import json
 import time
 import urllib.error
@@ -56,30 +58,51 @@ def enqueue_webhooks(event, ticket):
 def _queue(event, ticket):
     from .models import Webhook, WebhookDelivery
 
-    hooks = list(Webhook.objects.filter(is_active=True, event=event))
+    # Only the ids: reading the secret here would make every new ticket fail
+    # if it could not be decrypted.
+    hooks = list(Webhook.objects.filter(is_active=True, event=event).values_list("pk", flat=True))
     if not hooks:
         return 0
     body = json.dumps(_payload(event, ticket))
     WebhookDelivery.objects.bulk_create(
         [
-            WebhookDelivery(webhook_id=hook.pk, event=event, ticket_id=ticket.pk, payload=body)
+            WebhookDelivery(webhook_id=hook, event=event, ticket_id=ticket.pk, payload=body)
             for hook in hooks
         ]
     )
     return len(hooks)
 
 
+def sign(secret, timestamp, body: bytes) -> str:
+    """``sha256=<hexdigest>`` HMAC of ``"<timestamp>." + body`` (issue #42).
+
+    The timestamp is inside the signed message, so a captured POST cannot be
+    replayed once it falls outside the receiver's tolerance window.
+    """
+    message = f"{timestamp}.".encode() + body
+    return "sha256=" + hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+
+
 def send(delivery, timeout=WEBHOOK_TIMEOUT):
     """POST one claimed delivery. Returns the HTTP status; raises on failure."""
     from .models import Webhook
 
-    url = Webhook.objects.filter(pk=delivery.webhook_id).values_list("url", flat=True).first()
-    if not url:
+    hook = Webhook.objects.filter(pk=delivery.webhook_id).first()
+    if not hook:
         raise urllib.error.URLError("webhook removed")
+    # Signed over exactly these bytes, so any change in transit fails verification.
+    body = delivery.payload.encode()
+    timestamp = str(int(time.time()))
     req = urllib.request.Request(
-        url,
-        data=delivery.payload.encode(),
-        headers={"Content-Type": "application/json", "X-Jackil-Event": delivery.event},
+        hook.url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Jackil-Event": delivery.event,
+            "X-Jackil-Timestamp": timestamp,
+            "X-Jackil-Signature": sign(hook.secret, timestamp, body),
+            "X-Jackil-Delivery": str(delivery.uid),
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:

@@ -1,11 +1,13 @@
 import datetime
 import hashlib
 import secrets
+import uuid
 
 from django.db import models
 from django.utils import timezone
 
 from apps.tenancy.models import default_organization_id
+from config.crypto import EncryptedCharField
 
 # Longest a delivery may sit claimed as ``sending`` before another worker may
 # take it again — the HTTP timeout plus room for a slow connect.
@@ -64,6 +66,8 @@ class Webhook(models.Model):
     name = models.CharField(max_length=120)
     url = models.URLField(max_length=500)
     event = models.CharField(max_length=30, choices=EVENT_CHOICES, default="ticket.created")
+    # Issue #42: HMAC key for signed deliveries, encrypted at rest (issue #12).
+    secret = EncryptedCharField(max_length=512, blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_fired_at = models.DateTimeField(null=True, blank=True)
@@ -74,6 +78,24 @@ class Webhook(models.Model):
 
     def __str__(self):
         return f"{self.name} → {self.url}"
+
+    def save(self, *args, **kwargs):
+        # A deferred secret stays unread: it may not decrypt (see secret_hint).
+        if not self.__dict__.get("secret", True):
+            self.secret = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)
+
+    @property
+    def secret_hint(self):
+        """The last 4 characters, which are safe to show.
+
+        Empty when the secret cannot be decrypted, as after a restore without
+        the encryption key; rotating it repairs the webhook.
+        """
+        try:
+            return self.secret[-4:]
+        except ValueError:
+            return ""
 
 
 def _retry_in(attempts, now=None):
@@ -103,6 +125,9 @@ class WebhookDelivery(models.Model):
     webhook = models.ForeignKey(
         Webhook, on_delete=models.CASCADE, related_name="deliveries", null=True, blank=True
     )
+    #: Sent as X-Jackil-Delivery. Every retry repeats it, so a receiver that
+    #: got the first attempt can drop the second.
+    uid = models.UUIDField(default=uuid.uuid4, editable=False)
     event = models.CharField(max_length=30)
     ticket_id = models.BigIntegerField(null=True, blank=True)
     payload = models.TextField()

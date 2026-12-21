@@ -1,11 +1,15 @@
 import datetime
 import hashlib
+import hmac
 import json
+import secrets
+import time
 import urllib.error
+import uuid
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.db import transaction
+from django.db import connection, transaction
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -13,6 +17,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.api.models import ApiKey, Webhook, WebhookDelivery
 from apps.api.webhooks import deliver, deliver_due
+from apps.tenancy.models import default_organization_id
 from apps.tickets.events import ticket_status_changed
 from apps.tickets.models import Ticket
 
@@ -490,3 +495,214 @@ class ApiKeyHashingTests(TransactionTestCase):
             self.assertEqual(row.prefix, raw[:8])
             r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION=f"Api-Key {raw}")
             self.assertEqual(r.status_code, 200)
+
+
+class WebhookSigningTests(TransactionTestCase):
+    # Issue #42: every delivery is signed so a receiver can reject forged or
+    # replayed POSTs. TransactionTestCase because the migration test below runs
+    # a MigrationExecutor, and SQLite schema edits cannot happen inside a
+    # TestCase transaction. No on_commit wrapping either, so creating a ticket
+    # queues its delivery at once.
+
+    def setUp(self):
+        self.customer = User.objects.create_user("scust", "sc@x.com", "p", role="customer")
+        self.admin = User.objects.create_user("sadmin", "sa@x.com", "p", role="admin")
+        self.hook = Webhook.objects.create(
+            name="signed", url="https://example.com/signed", event="ticket.created"
+        )
+
+    def _sent_request(self, title="Signed", hook=None):
+        """Queue and send one delivery for ``hook``, return the captured request."""
+        hook = hook or self.hook
+        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__.return_value.status = 200
+            Ticket.objects.create(title=title, description="d", created_by=self.customer)
+            deliver_due()
+        self.assertTrue(mock_open.called)
+        return mock_open.call_args.args[0]
+
+    @staticmethod
+    def _headers(request):
+        # urllib normalizes header case, so compare on lowercase names.
+        return {name.lower(): value for name, value in request.header_items()}
+
+    def _verify(self, secret, timestamp, body):
+        return (
+            "sha256="
+            + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+        )
+
+    def test_signature_matches_documented_formula(self):
+        request = self._sent_request()
+        headers = self._headers(request)
+        expected = self._verify(self.hook.secret, headers["x-jackil-timestamp"], request.data)
+        self.assertEqual(headers["x-jackil-signature"], expected)
+        self.assertTrue(headers["x-jackil-signature"].startswith("sha256="))
+
+    def test_signed_headers_travel_with_the_event(self):
+        request = self._sent_request()
+        headers = self._headers(request)
+        self.assertEqual(headers["x-jackil-event"], "ticket.created")
+        self.assertEqual(headers["content-type"], "application/json")
+        self.assertEqual(
+            sorted(k for k in headers if k.startswith("x-jackil")),
+            ["x-jackil-delivery", "x-jackil-event", "x-jackil-signature", "x-jackil-timestamp"],
+        )
+
+    def test_timestamp_header_numeric(self):
+        headers = self._headers(self._sent_request())
+        timestamp = headers["x-jackil-timestamp"]
+        self.assertTrue(timestamp.isdigit())
+        self.assertLess(abs(int(time.time()) - int(timestamp)), 60)
+
+    def test_delivery_header_is_uuid(self):
+        first = self._headers(self._sent_request(title="One"))["x-jackil-delivery"]
+        second = self._headers(self._sent_request(title="Two"))["x-jackil-delivery"]
+        self.assertEqual(uuid.UUID(first).version, 4)
+        self.assertNotEqual(first, second)
+
+    def test_a_retry_repeats_the_id_and_body_with_a_fresh_signature(self):
+        with patch("apps.api.webhooks.urllib.request.urlopen", side_effect=OSError("down")) as post:
+            Ticket.objects.create(title="Retry", description="d", created_by=self.customer)
+            with patch("apps.api.webhooks.time.time", return_value=1_000):
+                deliver_due()
+            WebhookDelivery.objects.update(next_attempt_at=timezone.now())
+            with patch("apps.api.webhooks.time.time", return_value=2_000):
+                deliver_due()
+        first, second = (call.args[0] for call in post.call_args_list)
+        one, two = self._headers(first), self._headers(second)
+        self.assertEqual(first.data, second.data)
+        self.assertEqual(one["x-jackil-delivery"], two["x-jackil-delivery"])
+        self.assertEqual((one["x-jackil-timestamp"], two["x-jackil-timestamp"]), ("1000", "2000"))
+        self.assertNotEqual(one["x-jackil-signature"], two["x-jackil-signature"])
+
+    def test_an_unreadable_secret_breaks_neither_tickets_nor_the_console(self):
+        # What a database restored without its encryption key looks like.
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE api_webhook SET secret = 'enc1:garbage'")
+        Ticket.objects.create(title="Still works", description="d", created_by=self.customer)
+        with patch("apps.api.webhooks.urllib.request.urlopen") as post:
+            deliver_due()
+        post.assert_not_called()
+        self.assertEqual(WebhookDelivery.objects.get().status, "retry")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("console:api_home")), "unreadable")
+        edit = reverse("console:webhook_edit", args=[self.hook.pk])
+        self.assertContains(self.client.get(edit), "cannot be decrypted")
+        self.client.post(edit, {"name": "renamed", "url": self.hook.url, "event": self.hook.event})
+        self.client.post(reverse("console:webhook_rotate_secret", args=[self.hook.pk]))
+        self.hook.refresh_from_db()
+        self.assertEqual((self.hook.name, len(self.hook.secret)), ("renamed", 43))
+
+    def test_body_is_the_signed_bytes(self):
+        request = self._sent_request()
+        headers = self._headers(request)
+        signed = f"{headers['x-jackil-timestamp']}.".encode() + request.data
+        self.assertTrue(
+            hmac.compare_digest(
+                headers["x-jackil-signature"],
+                "sha256=" + hmac.new(self.hook.secret.encode(), signed, hashlib.sha256).hexdigest(),
+            )
+        )
+        # A receiver that recomputes over a changed body must reject the delivery.
+        forged = signed.replace(b"Signed", b"Forged", 1)
+        self.assertNotEqual(forged, signed)
+        self.assertFalse(
+            hmac.compare_digest(
+                headers["x-jackil-signature"],
+                "sha256=" + hmac.new(self.hook.secret.encode(), forged, hashlib.sha256).hexdigest(),
+            )
+        )
+
+    def test_timestamp_is_inside_the_receiver_window(self):
+        # The documented receiver rejects anything older than 300 s, so a
+        # delivery must arrive well inside that window as plain Unix seconds.
+        timestamp = self._headers(self._sent_request())["x-jackil-timestamp"]
+        self.assertLessEqual(abs(int(time.time()) - int(timestamp)), 300)
+
+    def test_new_webhook_gets_secret_and_hint(self):
+        hook = Webhook.objects.create(name="fresh", url="https://example.com/fresh")
+        self.assertEqual(len(hook.secret), len(secrets.token_urlsafe(32)))
+        self.assertEqual(hook.secret_hint, hook.secret[-4:])
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT secret FROM api_webhook WHERE id = %s", [hook.pk])
+            stored = cursor.fetchone()[0]
+        self.assertTrue(stored.startswith("enc1:"))
+        self.assertNotIn(hook.secret, stored)
+
+    def test_secret_shown_once_after_create(self):
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse("console:webhook_create"),
+            {
+                "name": "reveal",
+                "url": "https://example.com/reveal",
+                "event": "ticket.created",
+                "is_active": "on",
+            },
+        )
+        secret = self.client.session["new_webhook_secret"]
+        hook = Webhook.objects.get(name="reveal")
+        self.assertEqual(secret, hook.secret)
+        first = self.client.get(reverse("console:api_home")).content.decode()
+        self.assertIn(secret, first)
+        second = self.client.get(reverse("console:api_home")).content.decode()
+        self.assertNotIn(secret, second)
+        self.assertIn(hook.secret_hint, second)
+        self.assertNotIn(secret[:-4], second)
+
+    def test_rotate_secret_changes_signature(self):
+        self.client.force_login(self.admin)
+        old_secret = self.hook.secret
+        old_signature = self._headers(self._sent_request(title="Before"))["x-jackil-signature"]
+        self.client.post(reverse("console:webhook_rotate_secret", args=[self.hook.pk]))
+        self.hook.refresh_from_db()
+        self.assertNotEqual(self.hook.secret, old_secret)
+        self.assertEqual(self.client.session["new_webhook_secret"], self.hook.secret)
+        request = self._sent_request(title="After")
+        headers = self._headers(request)
+        self.assertNotEqual(headers["x-jackil-signature"], old_signature)
+        self.assertEqual(
+            headers["x-jackil-signature"],
+            self._verify(self.hook.secret, headers["x-jackil-timestamp"], request.data),
+        )
+
+    def test_migration_gives_existing_webhooks_a_secret(self):
+        from django.db.migrations.executor import MigrationExecutor
+
+        # Rewind past the secret column, insert a pre-#42.1 row the way the old
+        # schema allowed, then replay the migration that hands out secrets.
+        organization_id = default_organization_id()
+        Webhook.objects.all().delete()
+        try:
+            MigrationExecutor(connection).migrate([("api", "0007_organization_required")])
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO api_webhook"
+                    " (name, url, event, is_active, created_at, last_fired_at, last_status,"
+                    " organization_id)"
+                    " VALUES (%s, %s, %s, %s, %s, NULL, %s, %s)",
+                    [
+                        (
+                            f"legacy-{n}",
+                            f"https://example.com/legacy-{n}",
+                            "ticket.created",
+                            True,
+                            timezone.now(),
+                            "",
+                            organization_id,
+                        )
+                        for n in range(2)
+                    ],
+                )
+            MigrationExecutor(connection).migrate([("api", "0008_webhook_secret")])
+        finally:
+            _back_to_latest()
+        secrets_by_name = {
+            hook.name: hook.secret for hook in Webhook.objects.filter(name__startswith="legacy-")
+        }
+        self.assertEqual(len(secrets_by_name), 2)
+        for secret in secrets_by_name.values():
+            self.assertTrue(secret)
+            self.assertEqual(len(secret), len(secrets.token_urlsafe(32)))
+        self.assertEqual(len(set(secrets_by_name.values())), 2)

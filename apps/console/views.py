@@ -363,8 +363,9 @@ def api_home(request):
 
     ctx = {
         "keys": ApiKey.objects.select_related("user"),
-        "webhooks": Webhook.objects.all(),
+        "webhooks": Webhook.objects.defer("secret"),
         "new_key": request.session.pop("new_api_key", None),
+        "new_secret": request.session.pop("new_webhook_secret", None),
         "section": "api",
     }
     return render(request, "console/api_home.html", ctx)
@@ -401,7 +402,7 @@ def webhook_create(request):
 def webhook_edit(request, pk):
     from apps.api.models import Webhook
 
-    webhook = get_object_or_404(Webhook, pk=pk)
+    webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
     return _webhook_form(request, webhook)
 
 
@@ -412,14 +413,36 @@ def _webhook_form(request, webhook):
     if request.method == "POST":
         form = WebhookForm(request.POST, instance=webhook)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Webhook saved.")
+            created = form.instance.pk is None
+            saved = form.save()
+            if created:
+                # Issue #42: the signing secret is shown once, like an API key.
+                request.session["new_webhook_secret"] = saved.secret
+                messages.success(
+                    request, "Webhook created — copy the signing secret now, it is shown once."
+                )
+            else:
+                messages.success(request, "Webhook saved.")
             return redirect("console:api_home")
     else:
         form = WebhookForm(instance=webhook)
     return render(
         request, "console/webhook_form.html", {"form": form, "webhook": webhook, "section": "api"}
     )
+
+
+@admin_required
+def webhook_rotate_secret(request, pk):
+    """Replace the signing secret and show the new one once (issue #42)."""
+    from apps.api.models import Webhook
+
+    if request.method == "POST":
+        webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
+        webhook.secret = ""  # Webhook.save() mints the replacement token_urlsafe(32)
+        webhook.save()
+        request.session["new_webhook_secret"] = webhook.secret
+        messages.success(request, "Signing secret rotated — copy it now, it is shown once.")
+    return redirect("console:api_home")
 
 
 @admin_required

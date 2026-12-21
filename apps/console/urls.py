@@ -66,6 +66,11 @@ if feature_enabled("api"):
         path("api/keys/<int:pk>/delete/", views.key_delete, name="key_delete"),
         path("api/webhooks/new/", views.webhook_create, name="webhook_create"),
         path("api/webhooks/<int:pk>/", views.webhook_edit, name="webhook_edit"),
+        path(
+            "api/webhooks/<int:pk>/rotate-secret/",
+            views.webhook_rotate_secret,
+            name="webhook_rotate_secret",
+        ),
         path("api/webhooks/<int:pk>/delete/", views.webhook_delete, name="webhook_delete"),
     ]
 

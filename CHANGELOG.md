@@ -57,8 +57,17 @@
   They see one organization's tickets at a time; a customer only ever sees their
   own. Add people to an organization in the admin. (#16)
 
+- **Webhook deliveries are signed.** Each webhook has a secret, encrypted in the
+  database, and the migration gives one to every existing webhook. Receivers
+  should check `X-Jackil-Signature` and `X-Jackil-Timestamp` before trusting a
+  POST (see the README). The full secret is shown once, when the webhook is
+  created or its secret rotated; lists show its last 4 characters.
+
 ### Added
 
+- `X-Jackil-Timestamp`, `X-Jackil-Signature` and `X-Jackil-Delivery` on webhook
+  POSTs, a per-webhook signing secret with rotation in the console, and receiver
+  verification steps in the README. (#42)
 - `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)

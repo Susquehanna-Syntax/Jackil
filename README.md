@@ -234,6 +234,44 @@ backup from an older version can be restored on a newer one. Only restore
 archives you trust: one controls everything in the database. Without `--yes` it
 only prints what it would do.
 
+## Verifying webhook deliveries
+
+Every delivery is signed with the webhook's secret, shown once in the console
+when the webhook is created and again when its secret is rotated (Console →
+API & Webhooks → the webhook). Besides `Content-Type` and `X-Jackil-Event`, the
+POST carries:
+
+- `X-Jackil-Timestamp` — Unix seconds at send time.
+- `X-Jackil-Signature` — `sha256=<hex>`, the HMAC-SHA256 of `"<timestamp>." + body`.
+- `X-Jackil-Delivery` — a UUID for the delivery, to drop duplicates.
+
+Check all of it before acting on a payload:
+
+1. Reject the POST unless `abs(now - timestamp) <= 300`, so a captured request
+   cannot be replayed after five minutes.
+2. Recompute the HMAC over `timestamp + "." + body`, with `body` the raw request
+   bytes — re-encoding the JSON changes the signature.
+3. Compare digests with `hmac.compare_digest`, never `==`.
+4. Drop a repeated `X-Jackil-Delivery`: a retry carries the same id and body with
+   a new timestamp and signature.
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def verify(secret, headers, body):  # body: raw request bytes
+    timestamp = headers["X-Jackil-Timestamp"]
+    if abs(int(time.time()) - int(timestamp)) > 300:
+        return False
+    expected = (
+        "sha256="
+        + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+    )
+    return hmac.compare_digest(headers["X-Jackil-Signature"], expected)
+```
+
 ## Project layout
 
 ```
