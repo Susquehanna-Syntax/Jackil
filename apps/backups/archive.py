@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -220,16 +221,19 @@ def _without_newer_settings(script: Path) -> Path:
     return out
 
 
-def _require_restricted(script: Path) -> None:
+def _require_restricted(script: Path, key: str) -> None:
     """psql runs shell commands it finds in a script, and an archive may have
-    been tampered with. pg_restore since August 2025 opens its scripts with
-    \\restrict, which turns those commands off; accept nothing less."""
+    been tampered with. ``\\restrict <key>`` turns those commands off until the
+    same key comes back. The key is ours and random, so an archive cannot forge
+    the line; it has to come before anything psql would act on."""
     with script.open("rb") as handle:
-        if not re.search(rb"^\\restrict \w+$", handle.read(4096), re.MULTILINE):
-            raise RuntimeError(
-                "this pg_restore is too old to restore safely. Update postgresql-client "
-                "(17.6, 16.10, 15.14 or later)."
-            )
+        for line in handle:
+            if not line.strip() or line.startswith(b"--"):
+                continue
+            if line.rstrip(b"\r\n") == b"\\restrict " + key.encode():
+                return
+            break
+    raise RuntimeError("the restore script does not start with our \\restrict line")
 
 
 def _pg_env(db) -> dict[str, str]:
@@ -256,12 +260,22 @@ def _pg_restore(work: Path, db) -> None:
     reset = work / "reset.sql"
     reset.write_text(PG_RESET)
     env = _pg_env(db)
+    key = secrets.token_hex(32)
     _run(
-        ["pg_restore", "--no-owner", "--file", str(script), str(work / "database.dump")],
+        [
+            "pg_restore",
+            "--no-owner",
+            # Refused by versions before 17.6, 16.10 and 15.14, which cannot
+            # restore a tampered dump safely.
+            f"--restrict-key={key}",
+            "--file",
+            str(script),
+            str(work / "database.dump"),
+        ],
         env,
         PG_RESTORE_TIMEOUT,
     )
-    _require_restricted(script)
+    _require_restricted(script, key)
     connection.close()
     cmd = ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction"]
     cmd += ["--host", str(db.get("HOST") or "localhost"), "--port", str(db.get("PORT") or 5432)]

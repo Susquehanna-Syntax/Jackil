@@ -311,13 +311,22 @@ class PostgresRestoreTests(RestoreMixin, TransactionTestCase):
 
 class PreambleTests(SimpleTestCase):
     def test_a_script_that_allows_shell_commands_is_refused(self):
+        good = "--\n-- PostgreSQL database dump\n--\n\n\\restrict ourkey\n\nSET x = 0;\n"
+        refused = {
+            "no marker": "--\nSET x = 0;\n-- \\restrict ourkey\n",
+            "forged with another key": good.replace("ourkey", "forged"),
+            "command before the marker": "--\n\\! touch /tmp/ran\n\\restrict ourkey\n",
+            "command before a forged marker": "\\! id\n\\restrict forged\n",
+            "empty": "",
+        }
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "dump.sql"
-            script.write_text("--\n\\restrict abc123\n\nSET lock_timeout = 0;\n")
-            archive._require_restricted(script)
-            script.write_text("--\nSET lock_timeout = 0;\n-- \\restrict abc123\n")
-            with self.assertRaisesRegex(RuntimeError, "postgresql-client"):
-                archive._require_restricted(script)
+            script.write_text(good)
+            archive._require_restricted(script, "ourkey")
+            for name, text in refused.items():
+                script.write_text(text)
+                with self.subTest(name), self.assertRaisesRegex(RuntimeError, "restrict"):
+                    archive._require_restricted(script, "ourkey")
 
     def test_only_the_preamble_loses_the_newer_setting(self):
         line = "SET transaction_timeout = 0;\n"
