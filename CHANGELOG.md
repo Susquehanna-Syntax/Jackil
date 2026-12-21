@@ -64,6 +64,8 @@
 - A Content-Security-Policy: the browser runs no script that is not Jackil's
   own. Fonts are served by Jackil instead of Google. If something you rely on is
   blocked, `CSP_ENABLED=0` turns it off. (#28)
+- Ticket, portal and dashboard pages are marked for translation. No other
+  language ships yet. (#58)
 - Time tracking on tickets: log time by hand or with a timer, with a billing rate
   per person (set in the Django admin) and a time report by agent, department,
   organization or billable. CSV export is part of SQSY Business. (#47)

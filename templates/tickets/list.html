@@ -1,24 +1,24 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
-{% block title %}All Tickets — Jackil{% endblock %}
+{% block title %}{% translate "All Tickets" %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="page-header fade-in d1">
   <div>
-    <div class="page-title">All Tickets</div>
-    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;" data-live-count>{{ total }} ticket{{ total|pluralize }}</div>
+    <div class="page-title">{% translate "All Tickets" %}</div>
+    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;" data-live-count>{% blocktranslate count counter=total %}{{ counter }} ticket{% plural %}{{ counter }} tickets{% endblocktranslate %}</div>
   </div>
   <div style="display:flex; gap:8px;">
     {% if 'audit_log' in business_features %}
-    <a href="{% url 'tickets:activity_log' %}" class="btn btn-outline">Activity</a>
+    <a href="{% url 'tickets:activity_log' %}" class="btn btn-outline">{% translate "Activity" %}</a>
     {% endif %}
     {% if 'csv_export' in business_features %}
-    <a href="{% url 'tickets:ticket_export' %}" class="btn btn-outline">Export CSV</a>
+    <a href="{% url 'tickets:ticket_export' %}" class="btn btn-outline">{% translate "Export CSV" %}</a>
     {% endif %}
     <a href="{% url 'tickets:ticket_create' %}" class="btn btn-lav">
       <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      New Ticket
+      {% translate "New Ticket" %}
     </a>
   </div>
 </div>
@@ -26,29 +26,29 @@
 <form method="get" class="filter-bar fade-in d2" data-live-filter>
   <input type="text" class="form-input" placeholder="Search tickets..." value="{{ search }}" name="search" id="search_input">
   <select class="form-select" name="status" id="status_filter">
-    <option value="">All Status</option>
-    <option value="open" {% if status == "open" %}selected{% endif %}>Open</option>
-    <option value="in_progress" {% if status == "in_progress" %}selected{% endif %}>In Progress</option>
-    <option value="pending" {% if status == "pending" %}selected{% endif %}>Pending</option>
-    <option value="resolved" {% if status == "resolved" %}selected{% endif %}>Resolved</option>
-    <option value="closed" {% if status == "closed" %}selected{% endif %}>Closed</option>
+    <option value="">{% translate "All Status" %}</option>
+    <option value="open" {% if status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
+    <option value="in_progress" {% if status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
+    <option value="pending" {% if status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
+    <option value="resolved" {% if status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
+    <option value="closed" {% if status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
   </select>
   <select class="form-select" name="priority" id="priority_filter">
-    <option value="">All Priority</option>
-    <option value="critical" {% if priority == "critical" %}selected{% endif %}>Critical</option>
-    <option value="high" {% if priority == "high" %}selected{% endif %}>High</option>
-    <option value="medium" {% if priority == "medium" %}selected{% endif %}>Medium</option>
-    <option value="low" {% if priority == "low" %}selected{% endif %}>Low</option>
+    <option value="">{% translate "All Priority" %}</option>
+    <option value="critical" {% if priority == "critical" %}selected{% endif %}>{% translate "Critical" %}</option>
+    <option value="high" {% if priority == "high" %}selected{% endif %}>{% translate "High" %}</option>
+    <option value="medium" {% if priority == "medium" %}selected{% endif %}>{% translate "Medium" %}</option>
+    <option value="low" {% if priority == "low" %}selected{% endif %}>{% translate "Low" %}</option>
   </select>
   <select class="form-select" name="assigned" id="assigned_filter">
-    <option value="">All Assignments</option>
-    <option value="mine" {% if assigned == "mine" %}selected{% endif %}>Assigned to Me</option>
-    <option value="unassigned" {% if assigned == "unassigned" %}selected{% endif %}>Unassigned</option>
+    <option value="">{% translate "All Assignments" %}</option>
+    <option value="mine" {% if assigned == "mine" %}selected{% endif %}>{% translate "Assigned to Me" %}</option>
+    <option value="unassigned" {% if assigned == "unassigned" %}selected{% endif %}>{% translate "Unassigned" %}</option>
   </select>
 </form>
 
 <div class="saved-views-bar fade-in d2" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:20px;">
-  <span style="font-size:12px; color:var(--text-3); font-weight:600; letter-spacing:0.3px;">Saved views</span>
+  <span style="font-size:12px; color:var(--text-3); font-weight:600; letter-spacing:0.3px;">{% translate "Saved views" %}</span>
   {% for view in saved_views %}
     <span style="display:inline-flex; align-items:center; gap:4px;">
       <a href="?{{ view.query }}" class="tag" style="text-decoration:none; cursor:pointer;">{{ view.name }}{% if view.is_shared %} <span style="color:var(--lavender-ink);">★</span>{% endif %}</a>
@@ -60,14 +60,14 @@
       {% endif %}
     </span>
   {% empty %}
-    <span style="font-size:12px; color:var(--text-3);">none yet</span>
+    <span style="font-size:12px; color:var(--text-3);">{% translate "none yet" %}</span>
   {% endfor %}
   <form method="post" action="{% url 'tickets:saved_view_create' %}" style="display:inline-flex; gap:6px; align-items:center; margin-left:auto;">
     {% csrf_token %}
     <input type="hidden" name="query" value="{{ current_query }}" data-live-query>
     <input type="text" name="name" class="form-input" placeholder="Name this view…" required style="height:34px; font-size:13px; max-width:180px;">
-    <label style="font-size:12px; color:var(--text-2); display:inline-flex; gap:4px; align-items:center; white-space:nowrap;"><input type="checkbox" name="is_shared"> Share</label>
-    <button type="submit" class="btn btn-outline" style="height:34px;">Save view</button>
+    <label style="font-size:12px; color:var(--text-2); display:inline-flex; gap:4px; align-items:center; white-space:nowrap;"><input type="checkbox" name="is_shared"> {% translate "Share" %}</label>
+    <button type="submit" class="btn btn-outline" style="height:34px;">{% translate "Save view" %}</button>
   </form>
 </div>
 

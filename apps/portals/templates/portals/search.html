@@ -1,7 +1,8 @@
 {% extends "portals/base.html" %}
+{% load i18n %}
 
 {% block portal_body %}
-<div class="section-heading pt-results">{{ total }} result{{ total|pluralize }} for “{{ query }}”</div>
+<div class="section-heading pt-results">{% blocktranslate trimmed with query=query count counter=total %}{{ counter }} result for “{{ query }}”{% plural %}{{ counter }} results for “{{ query }}”{% endblocktranslate %}</div>
 <div class="kb-article-list">
   {% for page in results %}
   {% if page.is_published_to_help_center %}
@@ -12,13 +13,13 @@
   {% endif %}
     <div class="kb-article-row-title">{{ page.title }}</div>
     <div class="kb-article-row-summary">{{ page.summary|default:page.body|truncatewords:24 }}</div>
-    <span class="kb-chip">{% if page.is_published_to_help_center %}{{ page.space.name }}{% else %}Internal · {{ page.space.name }}{% endif %}</span>
+    <span class="kb-chip">{% if page.is_published_to_help_center %}{{ page.space.name }}{% else %}{% translate "Internal" %} · {{ page.space.name }}{% endif %}</span>
   </a>
   {% empty %}
   <div class="empty-state">
     <div class="empty-state-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
-    <h3>No results</h3>
-    <p>Try a different search, or <a href="{% url 'tickets:ticket_create' %}" style="color: var(--lavender-ink);">open a ticket</a>.</p>
+    <h3>{% translate "No results" %}</h3>
+    <p>{% url 'tickets:ticket_create' as ticket_new_url %}{% blocktranslate trimmed %}Try a different search, or <a href="{{ ticket_new_url }}" style="color: var(--lavender-ink);">open a ticket</a>.{% endblocktranslate %}</p>
   </div>
   {% endfor %}
 </div>
