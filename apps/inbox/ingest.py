@@ -366,6 +366,10 @@ def ingest_email(raw_bytes, inbox=None):
     mid = parsed["message_id"]
     if mid and TicketMessage.objects.filter(message_id=mid).exists():
         return {"status": "duplicate", "ticket": None, "message": None}
+    if "@" not in parsed["from_addr"]:
+        # Nobody to answer, and a blank address would match any account that
+        # has none.
+        return {"status": "no_sender", "ticket": None, "message": None}
 
     ticket = find_ticket(parsed)
     automatic = is_automatic_reply(parsed)

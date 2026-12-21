@@ -283,3 +283,22 @@ class EventEmailTests(TestCase):
         self.assertContains(self.client.get(url), "Delivery failed")
         self.client.force_login(self.requester)
         self.assertNotContains(self.client.get(url), "Delivery failed")
+
+    def test_mail_without_a_sender_is_not_taken_in(self):
+        User.objects.create_user("noaddress", "", "pw", role="admin")
+        raw = _raw(to=self.inbox.reply_to_address(self.ticket), mid="<e1@ex>")
+        for sender in (b"", b"From: \r\n", b"From: Someone\r\n"):
+            headers = raw.replace(b"From: a@ex.com\n", sender)
+            self.assertNotIn(b"a@ex.com", headers)
+            result = ingest_email(headers, self.inbox)
+            self.assertEqual(result["status"], "no_sender", sender)
+        self.assertEqual(self.ticket.messages.count(), 0)
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_an_emailed_message_carries_no_staff_badge(self):
+        ingest_email(_raw(sender="agent1@example.com", mid="<b1@ex>"), self.inbox)
+        ticket = Ticket.objects.latest("pk")
+        self.client.force_login(self.agent)
+        page = self.client.get(reverse("tickets:ticket_detail", args=[ticket.pk]))
+        self.assertContains(page, "Email in")
+        self.assertNotContains(page, 'msg-role-agent">')

@@ -120,7 +120,7 @@
           {% if m.kind == "outgoing_email" %}<span class="msg-badge msg-badge-email">↑ Email out</span>
             {% if m.email_status == "failed" %}<span class="msg-badge msg-badge-failed">Delivery failed</span>{% endif %}{% endif %}
           {% if m.kind == "reply" and m.email_status == "failed" and user.role != "customer" %}<span class="msg-badge msg-badge-failed">Delivery failed</span>{% endif %}
-          {% if m.author.role == "agent" %}<span class="msg-role msg-role-agent">Support</span>{% elif m.author.role == "admin" %}<span class="msg-role msg-role-admin">Admin</span>{% endif %}
+          {% if m.kind == "incoming_email" %}{# From is easily forged: no staff badge #}{% elif m.author.role == "agent" %}<span class="msg-role msg-role-agent">Support</span>{% elif m.author.role == "admin" %}<span class="msg-role msg-role-admin">Admin</span>{% endif %}
         </span>
         <span class="msg-time">{% local_time m.created_at %}</span>
       </div>
