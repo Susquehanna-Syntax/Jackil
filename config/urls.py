@@ -15,6 +15,7 @@ urlpatterns = [
     path("", include("apps.saml.urls")),
     path("", include("apps.tickets.urls", namespace="tickets")),
     path("accounts/", include("apps.accounts.urls", namespace="accounts")),
+    path("", include("apps.tenancy.urls", namespace="tenancy")),
     path("settings/", include("apps.console.urls", namespace="console")),
     path("help/", include("apps.wiki.help_urls", namespace="help")),
     path("portal/", include("apps.portals.urls", namespace="portals")),

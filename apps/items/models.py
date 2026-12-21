@@ -3,7 +3,7 @@ from django.db import models
 from django.urls import reverse
 from django.utils.text import slugify
 
-from apps.tenancy.models import default_organization_id
+from apps.tenancy.models import OrganizationChild, default_organization_id
 
 
 class ItemKind(models.Model):
@@ -34,8 +34,11 @@ class ItemKind(models.Model):
         super().save(*args, **kwargs)
 
 
-class Item(models.Model):
+class Item(OrganizationChild, models.Model):
     """One thing work is about — hand-kept, with or without Vigil."""
+
+    # Children of a kind: a new Item inherits its kind's organization.
+    organization_parent_field = "kind"
 
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id

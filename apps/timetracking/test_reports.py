@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Department, User
-from apps.tenancy.models import Organization
+from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tickets.models import Ticket
 from apps.timetracking import reports
 from apps.timetracking.models import BillingRate, TimeEntry
@@ -42,6 +42,9 @@ class ReportFixture(TestCase):
         self.ana = User.objects.create_user(username="ana", password="pass", role="agent")
         self.ben = User.objects.create_user(username="ben", password="pass", role="agent")
         self.cal = User.objects.create_user(username="cal", password="pass", role="agent")
+        # Ana and Ben also work for Acme; Cal only in the default organization.
+        for agent in (self.ana, self.ben):
+            OrganizationMembership.objects.create(user=agent, organization=self.org)
         BillingRate.objects.create(
             user=self.ana, hourly_rate=Decimal("50.00"), effective_from=date(2026, 1, 1)
         )
@@ -89,7 +92,7 @@ class ReportFixture(TestCase):
 class TotalsTests(ReportFixture):
     def test_totals_by_agent(self):
         self.assertEqual(
-            reports.totals(START, END, "agent"),
+            reports.totals(START, END, "agent", Organization.objects.all()),
             [
                 {"group": "ana", "minutes": 120, "amount": Decimal("75.00")},
                 {"group": "ben", "minutes": 90, "amount": Decimal("60.00")},
@@ -99,7 +102,7 @@ class TotalsTests(ReportFixture):
 
     def test_totals_by_department(self):
         self.assertEqual(
-            reports.totals(START, END, "department"),
+            reports.totals(START, END, "department", Organization.objects.all()),
             [
                 {"group": "Facilities", "minutes": 120, "amount": Decimal("85.00")},
                 {"group": "IT Support", "minutes": 90, "amount": Decimal("50.00")},
@@ -110,7 +113,7 @@ class TotalsTests(ReportFixture):
 
     def test_totals_by_billable(self):
         self.assertEqual(
-            reports.totals(START, END, "billable"),
+            reports.totals(START, END, "billable", Organization.objects.all()),
             [
                 {"group": False, "minutes": 30, "amount": Decimal("0.00")},
                 {"group": True, "minutes": 195, "amount": Decimal("135.00")},
@@ -119,7 +122,7 @@ class TotalsTests(ReportFixture):
 
     def test_totals_by_organization(self):
         self.assertEqual(
-            reports.totals(START, END, "organization"),
+            reports.totals(START, END, "organization", Organization.objects.all()),
             [
                 {"group": "Acme", "minutes": 120, "amount": Decimal("85.00")},
                 {"group": "Default", "minutes": 105, "amount": Decimal("50.00")},
@@ -140,7 +143,11 @@ class TotalsAmountAgreementTests(ReportFixture):
             minutes=93,
             hourly_rate=Decimal("12.10"),
         )
-        ben = next(row for row in reports.totals(START, END, "agent") if row["group"] == "ben")
+        ben = next(
+            row
+            for row in reports.totals(START, END, "agent", Organization.objects.all())
+            if row["group"] == "ben"
+        )
         self.assertEqual(ben["amount"], Decimal("60.00") + entry.amount)
 
     def test_totals_amount_matches_entry_amount_negative_rate(self):
@@ -151,7 +158,11 @@ class TotalsAmountAgreementTests(ReportFixture):
             minutes=93,
             hourly_rate=Decimal("-12.10"),
         )
-        ben = next(row for row in reports.totals(START, END, "agent") if row["group"] == "ben")
+        ben = next(
+            row
+            for row in reports.totals(START, END, "agent", Organization.objects.all())
+            if row["group"] == "ben"
+        )
         self.assertEqual(ben["amount"], Decimal("60.00") + entry.amount)
 
 
@@ -255,6 +266,7 @@ class ReportAccessTests(ReportFixture):
 class TicketTimeCardTests(ReportFixture):
     def test_the_card_lists_entries_and_offers_delete_only_where_allowed(self):
         self.client.force_login(self.ana)
+        self.client.post(reverse("tenancy:switch_org"), {"org_id": self.org.pk})
         page = self.client.get(reverse("tickets:ticket_detail", args=[self.t2.pk]))
         mine, bens = self.entries[1], self.entries[3]
         self.assertContains(page, "90 min")
@@ -271,11 +283,13 @@ class TicketTimeCardTests(ReportFixture):
 
     def test_a_running_timer_is_not_in_the_report(self):
         self.client.force_login(self.cal)
-        before = reports.entries_between(START, END).count()
+        before = reports.entries_between(START, END, Organization.objects.all()).count()
         TimeEntry.objects.create(
             ticket=self.t1, user=self.cal, entry_date=END, minutes=0, started_at=timezone.now()
         )
-        self.assertEqual(reports.entries_between(START, END).count(), before)
+        self.assertEqual(
+            reports.entries_between(START, END, Organization.objects.all()).count(), before
+        )
 
     def test_formulas_in_a_note_are_disarmed(self):
         self.addCleanup(patch.stopall)

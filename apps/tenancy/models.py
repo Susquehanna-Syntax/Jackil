@@ -4,7 +4,7 @@ from django.db.models import Q
 
 
 def default_organization_id():
-    """FK default: new rows join the default org until 16.2 scopes requests."""
+    """FK default: a row nobody placed joins the default organization."""
     return Organization.default().pk
 
 
@@ -51,3 +51,57 @@ class Organization(models.Model):
             },
         )
         return org
+
+
+class OrganizationMembership(models.Model):
+    """A further organization a staff member works in, besides their home one.
+
+    Customers do not use these: ``User.organization`` is the only one they see.
+    ``role`` is not consulted yet; what someone may do comes from ``User.role``.
+    """
+
+    ROLE_CHOICES = [("agent", "Agent"), ("admin", "Admin")]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="memberships"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="memberships"
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="agent")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("user", "organization")]
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"{self.user} — {self.organization} ({self.get_role_display()})"
+
+
+class OrganizationChild(models.Model):
+    """Abstract: a child row takes its parent's organization, not the default.
+
+    ``default_organization_id`` would otherwise drop every new child in the
+    default organization, splitting it from its ticket or kind (16.1 review).
+    An explicitly passed organization is kept, so imports can override.
+    """
+
+    #: Name of the parent FK field whose organization children inherit.
+    organization_parent_field = "ticket"
+
+    class Meta:
+        abstract = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Manager.create() funnels values through the constructor, so presence
+        # in kwargs is exactly "the caller set the organization".
+        self._organization_given = "organization" in kwargs or "organization_id" in kwargs
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self._organization_given:
+            parent = getattr(self, self.organization_parent_field, None)
+            if parent is not None:
+                self.organization_id = parent.organization_id
+        super().save(*args, **kwargs)

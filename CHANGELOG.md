@@ -53,6 +53,9 @@
 - **Organizations.** Everything you have moves into one organization called
   Default during the upgrade; nothing changes on screen yet. The upgrade
   touches every ticket row once, so on a large install it takes a while.
+- Staff can work in several organizations and switch between them from the sidebar.
+  They see one organization's tickets at a time; a customer only ever sees their
+  own. Add people to an organization in the admin. (#16)
 
 ### Added
 

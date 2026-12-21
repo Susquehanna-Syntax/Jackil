@@ -105,7 +105,8 @@ def _styling(portal):
 def _my_tickets(request, portal):
     if (portal is not None and not portal.show_my_tickets) or _is_staff(request.user):
         return None
-    return Ticket.objects.filter(created_by=request.user).exclude(status__in=CLOSED_STATUSES)[:5]
+    mine = Ticket.objects.for_org(request.organization).filter(created_by=request.user)
+    return mine.exclude(status__in=CLOSED_STATUSES)[:5]
 
 
 def _ordered_spaces(portal):

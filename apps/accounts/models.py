@@ -29,11 +29,22 @@ class User(AbstractUser):
     preferences = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Home organization (issue #16). A customer sees only this one; staff may
+    # hold OrganizationMemberships in others too. No field default: Django builds
+    # a bare User() in its system checks, before the table exists.
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, null=True, blank=True
+    )
 
     objects = JackilUserManager()
 
     def __str__(self):
         return self.get_username()
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.organization_id is None:
+            self.organization_id = default_organization_id()
+        super().save(*args, **kwargs)
 
     @property
     def avatar_initials(self):

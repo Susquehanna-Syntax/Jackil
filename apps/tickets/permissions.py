@@ -1,5 +1,11 @@
+from apps.tenancy.access import in_organization
+
+
 def can_view_ticket(user, ticket):
-    """Customers see only their own tickets; agents/admins see all."""
+    """Customers see only their own tickets; staff every ticket of the
+    organizations they work in."""
+    if not in_organization(user, ticket.organization_id):
+        return False
     if user.role in ("admin", "agent"):
         return True
     return ticket.created_by_id == user.id

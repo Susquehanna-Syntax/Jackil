@@ -15,24 +15,28 @@ GROUPINGS = {
 }
 
 
-def entries_between(start, end):
-    """Finished entries dated in [start, end]; a running timer has no time yet."""
+def entries_between(start, end, organizations):
+    """Finished entries dated in [start, end] on those organizations' tickets.
+
+    A running timer has no time yet, so it is left out."""
     return (
-        TimeEntry.objects.filter(entry_date__range=(start, end))
+        TimeEntry.objects.filter(
+            entry_date__range=(start, end), ticket__organization__in=organizations
+        )
         .filter(Q(started_at=None) | Q(ended_at__isnull=False))
         .select_related("user", "ticket__department", "ticket__organization")
         .order_by("entry_date", "pk")
     )
 
 
-def totals(start, end, group_by):
+def totals(start, end, group_by, organizations):
     """``[{"group", "minutes", "amount"}]`` sorted by group, no group last.
 
     Added up from each entry's own ``amount``, so the page always agrees with
     the CSV to the cent; databases round half cents differently."""
     label = GROUPINGS[group_by]
     groups = {}
-    for entry in entries_between(start, end).iterator():
+    for entry in entries_between(start, end, organizations).iterator():
         row = groups.setdefault(label(entry), {"minutes": 0, "amount": Decimal("0.00")})
         row["minutes"] += entry.minutes
         row["amount"] += entry.amount

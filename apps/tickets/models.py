@@ -4,7 +4,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from apps.tenancy.models import default_organization_id
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import OrganizationChild, default_organization_id
 
 
 def new_reply_token():
@@ -110,6 +111,9 @@ class Ticket(models.Model):
     # stay pk-based; people and email subjects see this. Allocated in save().
     key = models.CharField(max_length=32, unique=True, blank=True, editable=False)
 
+    # Tenant scope (issue #16): .for_org() in views and widgets.
+    objects = TenantManager()
+
     class Meta:
         ordering = ["-created_at"]
         constraints = [
@@ -208,7 +212,7 @@ class TicketKeyCounter(models.Model):
         return self.prefix
 
 
-class TicketMessage(models.Model):
+class TicketMessage(OrganizationChild, models.Model):
     KIND_CHOICES = [
         ("reply", "Reply"),  # public, visible to the customer
         ("note", "Internal note"),  # agents/admins only
@@ -305,7 +309,7 @@ class TicketEvent(models.Model):
         return f"{self.kind} {self.field} on #{self.ticket_id}"
 
 
-class Attachment(models.Model):
+class Attachment(OrganizationChild, models.Model):
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
@@ -341,7 +345,7 @@ class Attachment(models.Model):
             n /= 1024
 
 
-class TicketRating(models.Model):
+class TicketRating(OrganizationChild, models.Model):
     """Customer satisfaction (CSAT) rating for a resolved ticket."""
 
     organization = models.ForeignKey(

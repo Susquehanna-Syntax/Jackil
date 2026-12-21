@@ -27,7 +27,7 @@ def escalate(request, ticket_pk):
 
     if not can_see_projects(request.user):
         raise PermissionDenied
-    ticket = get_object_or_404(Ticket, pk=ticket_pk)
+    ticket = get_object_or_404(Ticket.objects.for_org(request.organization), pk=ticket_pk)
     if not can_view_ticket(request.user, ticket):
         raise PermissionDenied
 

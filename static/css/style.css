@@ -2758,3 +2758,10 @@ a { text-decoration: none; }
 
 :root[data-sidebar="expanded"] .sb-solo { margin-top: 6px; }
 }
+
+/* Organizations a staff member can switch between. */
+.org-list { max-width: 560px; }
+.org-row { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.org-row + .org-row { border-top: 1px solid var(--glass-edge); }
+.org-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.org-current { color: var(--text-2); font-size: 13px; }

@@ -156,13 +156,14 @@ class SLAPolicyMatchingTests(TestCase):
         self.assertEqual(applicable_policy(self._ticket(organization=self.org)), by_org)
 
     def test_moving_a_ticket_to_another_department_applies_its_policy(self):
-        _make_target(_make_policy("Billing", department=self.dept), response=30)
+        dept = Department.objects.create(name="Payroll")
+        _make_target(_make_policy("Payroll", department=dept), response=30)
         ticket = self._ticket()
         apply_sla(ticket)
         before = ticket.first_response_due
         self.client.force_login(self.user)
         url = reverse("tickets:ticket_edit", args=[ticket.pk])
-        data = {"title": "x", "status": "open", "priority": "high", "department": self.dept.pk}
+        data = {"title": "x", "status": "open", "priority": "high", "department": dept.pk}
         self.client.post(url, data)
         ticket.refresh_from_db()
         self.assertEqual((before - ticket.first_response_due).total_seconds(), 90 * 60)

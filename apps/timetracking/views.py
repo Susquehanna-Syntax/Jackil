@@ -47,7 +47,7 @@ def _require_feature():
 @require_POST
 def ticket_time_add(request, ticket_pk):
     _require_feature()
-    ticket = get_object_or_404(Ticket, pk=ticket_pk)
+    ticket = get_object_or_404(Ticket.objects.for_org(request.organization), pk=ticket_pk)
     if not permissions.can_log_time(request.user, ticket):
         raise PermissionDenied
     form = TimeEntryForm(request.POST)
@@ -68,7 +68,7 @@ def ticket_time_add(request, ticket_pk):
 @require_POST
 def ticket_time_delete(request, entry_pk):
     _require_feature()
-    entry = get_object_or_404(TimeEntry, pk=entry_pk)
+    entry = get_object_or_404(TimeEntry, pk=entry_pk, ticket__organization=request.organization)
     if not permissions.can_edit_entry(request.user, entry):
         raise PermissionDenied
     ticket_pk = entry.ticket_id
@@ -89,7 +89,7 @@ def _running_entry(user):
 @require_POST
 def timer_start(request, ticket_pk):
     _require_feature()
-    ticket = get_object_or_404(Ticket, pk=ticket_pk)
+    ticket = get_object_or_404(Ticket.objects.for_org(request.organization), pk=ticket_pk)
     if not permissions.can_log_time(request.user, ticket):
         raise PermissionDenied
     refusal = "You already have a timer running. Stop it before starting another."
@@ -132,6 +132,9 @@ def timer_stop(request, entry_pk):
     entry.minutes = max(1, math.ceil(elapsed_seconds / 60))
     entry.save(update_fields=["ended_at", "minutes"])
     messages.success(request, "Timer stopped. Time logged.")
+    if entry.ticket.organization_id != request.organization.pk:
+        # Started before switching organization: that ticket is a 404 from here.
+        return redirect("tickets:ticket_list")
     return redirect("tickets:ticket_detail", pk=ticket_pk)
 
 
@@ -168,7 +171,7 @@ def report(request):
     group_by = request.GET.get("group", "agent")
     if group_by not in reports.GROUPINGS:
         group_by = "agent"
-    rows = reports.totals(start, end, group_by)
+    rows = reports.totals(start, end, group_by, request.organizations)
     return render(
         request,
         "timetracking/report.html",
@@ -197,7 +200,7 @@ def report_csv(request):
     response["Content-Disposition"] = 'attachment; filename="jackil-time.csv"'
     writer = csv.writer(response)
     writer.writerow(CSV_COLUMNS)
-    for entry in reports.entries_between(start, end):
+    for entry in reports.entries_between(start, end, request.organizations):
         department = entry.ticket.department
         writer.writerow(
             safe_row(
