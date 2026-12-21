@@ -40,7 +40,7 @@ def dashboard(request):
             "tickets/dashboard_public.html",
             {"allow_registration": settings.ALLOW_REGISTRATION},
         )
-    if request.user.role == "customer":
+    if permissions.is_customer(request.user):
         return redirect("tickets:customer_tickets")
     return dashboard_auth(request)
 
@@ -98,7 +98,7 @@ def customer_tickets(request):
 
 @login_required
 def ticket_list(request):
-    if request.user.role == "customer":
+    if permissions.is_customer(request.user):
         return customer_tickets(request)
 
     tickets = Ticket.objects.select_related(
@@ -138,7 +138,7 @@ def saved_view_create(request):
             owner=request.user,
             query=query[:500],
             # Only admins publish a view to the rest of staff.
-            is_shared=bool(request.POST.get("is_shared")) and request.user.role == "admin",
+            is_shared=bool(request.POST.get("is_shared")) and permissions.is_admin(request.user),
         )
         messages.success(request, f'Saved view "{name}".')
     return redirect(f"{reverse('tickets:ticket_list')}?{query}" if query else "tickets:ticket_list")
@@ -151,7 +151,7 @@ def saved_view_delete(request, pk):
     view = get_object_or_404(SavedView, pk=pk)
     # A shared view belongs to staff as a whole, so only admins retire it.
     can_delete = (
-        request.user.role == "admin" if view.is_shared else view.owner_id == request.user.id
+        permissions.is_admin(request.user) if view.is_shared else view.owner_id == request.user.id
     )
     if not can_delete:
         raise Http404
@@ -373,11 +373,9 @@ def _handle_manage(request, ticket):
 @login_required
 def attachment_download(request, pk):
     attachment = get_object_or_404(Attachment.objects.select_related("ticket", "message"), pk=pk)
-    ticket = attachment.ticket
-    if not permissions.can_view_ticket(request.user, ticket):
-        raise Http404
-    # Customers may only download attachments on public messages (or ticket-level).
-    if request.user.role == "customer" and attachment.message and not attachment.message.is_public:
+    # Staff get any attachment; customers only public-message (or ticket-level)
+    # ones on tickets they can view.
+    if not permissions.can_download_attachment(request.user, attachment):
         raise Http404
     try:
         return FileResponse(
@@ -415,11 +413,11 @@ def ticket_create(request):
                 title=title,
                 description=description,
                 priority="medium"
-                if request.user.role == "customer"
+                if permissions.is_customer(request.user)
                 else request.POST.get("priority", "medium"),
                 created_by=request.user,
                 department_id=department_id if department_id else None,
-                tags="" if request.user.role == "customer" else tags,
+                tags="" if permissions.is_customer(request.user) else tags,
             )
             if selected_form:
                 from apps.customfields.service import save_field_values
@@ -455,7 +453,7 @@ def ticket_edit(request, pk):
         title = request.POST.get("title", ticket.title)
         desc = request.POST.get("description", ticket.description)
 
-        if request.user.role in ("agent", "admin"):
+        if permissions.is_staff(request.user):
             status = request.POST.get("status", ticket.status)
             priority = request.POST.get("priority", ticket.priority)
             if status not in dict(Ticket.STATUS_CHOICES):
@@ -616,7 +614,7 @@ def ticket_export(request):
 
     from django.http import HttpResponse
 
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return redirect("tickets:dashboard")
     gated = business_page(request, "csv_export", what="CSV export")
     if gated is not None:
@@ -672,7 +670,7 @@ def ticket_export(request):
 @login_required
 def activity_log(request):
     """Recent audit trail across tickets (staff only)."""
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return redirect("tickets:dashboard")
     gated = business_page(request, "audit_log", what="Activity log")
     if gated is not None:
@@ -696,7 +694,7 @@ def global_search(request):
         tq = Ticket.objects.select_related("created_by", "assigned_to")
         # Customers only match on public message bodies (never internal notes),
         # so a search term can't reveal the existence/content of a private note.
-        if request.user.role == "customer":
+        if permissions.is_customer(request.user):
             tq = tq.filter(created_by=request.user)
             message_match = Q(messages__body__icontains=query, messages__is_public=True)
         else:
@@ -712,7 +710,7 @@ def global_search(request):
 
         pq = Q(title__icontains=query) | Q(summary__icontains=query) | Q(body__icontains=query)
         # Staff search the whole wiki; customers only what the help center shows.
-        if request.user.role == "customer":
+        if permissions.is_customer(request.user):
             pages = Page.objects.filter(is_published_to_help_center=True).filter(pq)[:10]
         else:
             pages = Page.objects.filter(pq)[:10]
@@ -729,7 +727,7 @@ def global_search(request):
 @login_required
 def macro_list(request):
     """Canned responses available to the current agent (for the composer)."""
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return JsonResponse({"macros": []})
     from config.features import feature_enabled
 
