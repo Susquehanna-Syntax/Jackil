@@ -2,7 +2,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import User
-from apps.inbox.ingest import ingest_email
+from apps.inbox.ingest import find_ticket, ingest_email, parse_email
 from apps.inbox.models import Inbox, OutboundEmail
 from apps.inbox.tests.test_ingest import _raw
 from apps.tickets.events import ticket_status_changed
@@ -244,6 +244,8 @@ class EventEmailTests(TestCase):
         message = self._mail_in("agent1@example.com")["message"]
         self.assertFalse(message.is_public)
         self.assertEqual(message.kind, "note")
+        # From is easily forged, so the note never speaks as the agent.
+        self.assertIsNone(message.author)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.status, "resolved")
         self.assertEqual(OutboundEmail.objects.count(), 0)
@@ -257,3 +259,27 @@ class EventEmailTests(TestCase):
         message = self._mail_in("agent1@example.com", "It works now.")["message"]
         self.assertTrue(message.is_public)
         self.assertEqual(message.kind, "incoming_email")
+
+    def test_an_emailed_note_is_marked_as_unverified(self):
+        self._mail_in("agent1@example.com")
+        self.client.force_login(self.agent)
+        page = self.client.get(reverse("tickets:ticket_detail", args=[self.ticket.pk]))
+        self.assertContains(page, "Between us")
+        self.assertContains(page, "sender not verified")
+        self.assertContains(page, "agent1@example.com")
+
+    def test_answering_an_emailed_note_does_not_join_the_ticket(self):
+        self._mail_in("agent1@example.com")
+        raw = _raw(sender="stranger@example.com", mid="<x1@ex>", in_reply_to="<s1@ex>")
+        self.assertIsNone(find_ticket(parse_email(raw)))
+
+    def test_staff_see_that_a_reply_was_not_delivered(self):
+        message = post_message(self.ticket, self.agent, "We are on it.", kind="reply")
+        message.refresh_from_db()
+        message.email_status = "failed"
+        message.save(update_fields=["email_status"])
+        url = reverse("tickets:ticket_detail", args=[self.ticket.pk])
+        self.client.force_login(self.agent)
+        self.assertContains(self.client.get(url), "Delivery failed")
+        self.client.force_login(self.requester)
+        self.assertNotContains(self.client.get(url), "Delivery failed")

@@ -164,12 +164,13 @@ def _orphaned_message_ids(messages):
     """Ids of the visible messages that lost their author to an account delete.
 
     ``author`` is null for a system event or inbound email too, so only this
-    thread's own rows can say which ones used to have a person behind them.
+    thread's own rows can say which ones used to have a person behind them. A
+    note that came in by email never named one; its address is shown instead.
     """
     return set(
-        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS).values_list(
-            "id", flat=True
-        )
+        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS)
+        .exclude(kind="note", from_email__gt="")
+        .values_list("id", flat=True)
     )
 
 

@@ -115,10 +115,11 @@
           {% message_author m orphaned_message_ids %}
           {% if m.kind == "note" %}<span class="msg-badge msg-badge-note">
             <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-            Internal note</span>{% endif %}
+            Internal note</span>{% if m.from_email %}<span class="msg-badge msg-badge-email">↓ Email in, sender not verified</span>{% endif %}{% endif %}
           {% if m.kind == "incoming_email" %}<span class="msg-badge msg-badge-email">↓ Email in</span>{% endif %}
           {% if m.kind == "outgoing_email" %}<span class="msg-badge msg-badge-email">↑ Email out</span>
             {% if m.email_status == "failed" %}<span class="msg-badge msg-badge-failed">Delivery failed</span>{% endif %}{% endif %}
+          {% if m.kind == "reply" and m.email_status == "failed" and user.role != "customer" %}<span class="msg-badge msg-badge-failed">Delivery failed</span>{% endif %}
           {% if m.author.role == "agent" %}<span class="msg-role msg-role-agent">Support</span>{% elif m.author.role == "admin" %}<span class="msg-role msg-role-admin">Admin</span>{% endif %}
         </span>
         <span class="msg-time">{% local_time m.created_at %}</span>

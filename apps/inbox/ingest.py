@@ -290,7 +290,7 @@ def find_ticket(parsed):
     if ids:
         sent = (
             TicketMessage.objects.filter(message_id__in=ids)
-            .exclude(kind="incoming_email")
+            .filter(kind__in=("reply", "outgoing_email"))
             .select_related("ticket")
             .order_by("-created_at")
             .first()
@@ -402,6 +402,8 @@ def ingest_email(raw_bytes, inbox=None):
 
         # Staff get notices they may answer from their mailbox. Unless the ticket
         # is their own, that answer is for colleagues: the customer never sees it.
+        # From is easily forged, so the note names no author; the page shows the
+        # address and that nobody checked it.
         staff_note = (
             not created_ticket
             and requester is not None
@@ -410,7 +412,7 @@ def ingest_email(raw_bytes, inbox=None):
         )
         message = TicketMessage.objects.create(
             ticket=ticket,
-            author=requester if requester else None,
+            author=None if staff_note else requester,
             kind="note" if staff_note else "incoming_email",
             # A reply quotes what is already on the ticket; a new ticket keeps it all.
             body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
@@ -435,7 +437,7 @@ def ingest_email(raw_bytes, inbox=None):
                 original_name=att["filename"][:255],
                 content_type=att["content_type"][:120],
                 size=len(att["content"]),
-                uploaded_by=requester,
+                uploaded_by=None if staff_note else requester,
             )
         if skipped:
             # Leave agents a trace of what was dropped so they can ask for it.
