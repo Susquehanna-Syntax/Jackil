@@ -360,6 +360,8 @@ def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
     from apps.tickets.services import attachment_max_size
 
+    from .email_service import recipient_for
+
     parsed = parse_email(raw_bytes)
     mid = parsed["message_id"]
     if mid and TicketMessage.objects.filter(message_id=mid).exists():
@@ -398,13 +400,21 @@ def ingest_email(raw_bytes, inbox=None):
             ticket.inbox = inbox
             ticket.save(update_fields=["inbox"])
 
+        # Staff get notices they may answer from their mailbox. Unless the ticket
+        # is their own, that answer is for colleagues: the customer never sees it.
+        staff_note = (
+            not created_ticket
+            and requester is not None
+            and requester.role in ("admin", "agent")
+            and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
+        )
         message = TicketMessage.objects.create(
             ticket=ticket,
             author=requester if requester else None,
-            kind="incoming_email",
+            kind="note" if staff_note else "incoming_email",
             # A reply quotes what is already on the ticket; a new ticket keeps it all.
             body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
-            is_public=True,
+            is_public=not staff_note,
             from_email=parsed["from_addr"],
             message_id=mid,
             in_reply_to=parsed["in_reply_to"],
@@ -439,11 +449,12 @@ def ingest_email(raw_bytes, inbox=None):
         # Reopen a resolved/closed ticket when the customer replies. An
         # out-of-office answer to the resolving reply is not the customer coming
         # back, so automatic mail never reopens.
-        if not created_ticket and not automatic and ticket.status in ("resolved", "closed"):
+        from_customer = not created_ticket and not automatic and not staff_note
+        if from_customer and ticket.status in ("resolved", "closed"):
             ticket.status = "open"
             ticket.closed_at = None
             ticket.save(update_fields=["status", "closed_at"])
-        if not created_ticket and not automatic:
+        if from_customer:
             from apps.notifications.email import email_assignees
 
             email_assignees(ticket, requester)

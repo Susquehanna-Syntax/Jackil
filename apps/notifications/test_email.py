@@ -234,3 +234,26 @@ class EventEmailTests(TestCase):
         post_message(self.ticket, self.requester, "Hm", kind="reply")
         row = OutboundEmail.objects.get(to_addr="agent1@example.com")
         self.assertIn("Tom & Jerry's <VPN>", row.subject)
+
+    def _mail_in(self, sender, body="Between us: he broke it."):
+        to = self.inbox.reply_to_address(self.ticket)
+        return ingest_email(_raw(sender=sender, to=to, body=body, mid="<s1@ex>"), self.inbox)
+
+    def test_an_agents_answer_by_email_is_an_internal_note(self):
+        self._set_status("resolved", self.requester)
+        message = self._mail_in("agent1@example.com")["message"]
+        self.assertFalse(message.is_public)
+        self.assertEqual(message.kind, "note")
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, "resolved")
+        self.assertEqual(OutboundEmail.objects.count(), 0)
+        self.client.force_login(self.requester)
+        page = self.client.get(reverse("tickets:ticket_detail", args=[self.ticket.pk]))
+        self.assertNotContains(page, "Between us")
+
+    def test_staff_who_are_the_requester_still_answer_in_public(self):
+        self.ticket.requester_email = "agent1@example.com"
+        self.ticket.save(update_fields=["requester_email"])
+        message = self._mail_in("agent1@example.com", "It works now.")["message"]
+        self.assertTrue(message.is_public)
+        self.assertEqual(message.kind, "incoming_email")
