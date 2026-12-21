@@ -23,6 +23,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# pg_dump, pg_restore and psql, for manage.py backup and restore_backup.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends postgresql-client && \
+    rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 jackil && \
     useradd --system --uid 10001 --gid jackil --home /app --shell /usr/sbin/nologin jackil
 

@@ -116,6 +116,7 @@ INSTALLED_APPS = [
     "apps.portals",
     "apps.licensing",
     "apps.mfa",
+    "apps.backups",
 ]
 
 MIDDLEWARE = [
@@ -309,3 +310,15 @@ MFA_LOGIN_TEMPLATE = "accounts/login.html"
 MFA_TRUSTED_IDPS = tuple(
     p.strip() for p in config("MFA_TRUSTED_IDPS", default="").split(",") if p.strip()
 )
+
+# ─── Backups (manage.py backup, manage.py restore_backup) ─────────────────
+# In DATA_DIR by default: in Docker that is a volume the app user can write to,
+# and unlike MEDIA_ROOT nothing in it is ever served.
+BACKUP_DIR = Path(config("BACKUP_DIR", default=str(DATA_DIR / "backups")))
+BACKUP_RETENTION_DAYS = config("BACKUP_RETENTION_DAYS", default=14, cast=int)
+# Empty bucket = no off-site copy. Credentials: standard AWS environment
+# (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION or a profile).
+BACKUP_S3_BUCKET = config("BACKUP_S3_BUCKET", default="")
+BACKUP_S3_PREFIX = config("BACKUP_S3_PREFIX", default="")
+# Release version, stamped into every backup manifest.
+APP_VERSION = "2027.1.0"

@@ -59,5 +59,7 @@
 - `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
+- `manage.py backup` and `manage.py restore_backup`: the database and uploads in
+  one archive, with an optional copy to S3. (#22)
 - The image has no compiler and is checked before it is published. (#10)
 - `.env.example` and a production compose file. (#9)

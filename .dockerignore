@@ -32,3 +32,6 @@ __pycache__/
 # Local tooling & dev docs (not needed at runtime)
 .claude/
 docs/
+
+# Encryption key and backups
+/data/

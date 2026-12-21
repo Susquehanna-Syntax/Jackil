@@ -197,6 +197,36 @@ often), 300 s for SLA checks and 15 s for webhooks. Change them with
 and `--webhook-seconds` flags. Failed replies and webhooks are retried with a
 growing backoff.
 
+## Backups
+
+```bash
+docker compose exec web python manage.py backup
+```
+
+writes one archive with the database and all uploads to `/app/data/backups`
+(set `BACKUP_DIR` to change it) and deletes archives older than 14 days
+(`BACKUP_RETENTION_DAYS`), always keeping the newest. Run it from cron: nothing
+runs it for you. With `BACKUP_S3_BUCKET` set, and optionally `BACKUP_S3_PREFIX`,
+each archive is also copied to S3, using the usual `AWS_*` variables.
+
+Archives hold customer data and password hashes, so store them like the
+database itself. They do **not** hold the encryption key. Keep a copy of
+`/app/data/encryption_key` (or `JACKIL_ENCRYPTION_KEY`) and of `SECRET_KEY`
+somewhere else, and copy the archives off this machine: they sit on the same
+disk as the data they protect.
+
+To restore, stop Jackil first:
+
+```bash
+docker compose stop web scheduler
+docker compose run --rm web python manage.py restore_backup /app/data/backups/<archive> --yes
+docker compose up -d
+```
+
+This **replaces** the database and all uploads, then runs the migrations, so a
+backup from an older version can be restored on a newer one. Without `--yes` it
+only prints what it would do.
+
 ## Project layout
 
 ```
