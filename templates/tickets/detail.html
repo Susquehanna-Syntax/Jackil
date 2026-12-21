@@ -183,6 +183,19 @@
     </div>
   </form>
 </div>
+  {% if history %}
+  <details class="form-card ticket-history" style="margin-top: 14px;">
+    <summary class="form-card-title">History</summary>
+    {% for event in history %}
+    <div class="form-card-hint">
+      {% if event.actor %}{{ event.actor.get_full_name|default:event.actor.username }}{% else %}System{% endif %}
+      changed {{ event.get_kind_display|lower }} {{ event.field }}:
+      {{ event.old_value|default:"(none)" }} to {{ event.new_value|default:"(none)" }}
+      &middot; {% local_time event.created_at "short" %}
+    </div>
+    {% endfor %}
+  </details>
+  {% endif %}
   </div>
   <aside class="td-col td-side">
     {% if user.role != "customer" %}

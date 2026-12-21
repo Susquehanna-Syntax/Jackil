@@ -358,7 +358,7 @@ def is_automatic_reply(parsed):
 
 def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
-    from apps.tickets.services import attachment_max_size
+    from apps.tickets.services import attachment_max_size, record_event
 
     from .email_service import recipient_for
 
@@ -453,9 +453,11 @@ def ingest_email(raw_bytes, inbox=None):
         # back, so automatic mail never reopens.
         from_customer = not created_ticket and not automatic and not staff_note
         if from_customer and ticket.status in ("resolved", "closed"):
+            old_status = ticket.status
             ticket.status = "open"
             ticket.closed_at = None
             ticket.save(update_fields=["status", "closed_at"])
+            record_event(ticket, requester, "status", "status", old_status, "open")
         if from_customer:
             from apps.notifications.email import email_assignees
 

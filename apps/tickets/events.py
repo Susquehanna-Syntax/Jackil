@@ -8,7 +8,8 @@ ticket_created = Signal()
 ticket_replied = Signal()
 
 # Emitted after a ticket's status changes.
-# kwargs: ticket, actor, new_status
+# kwargs: ticket, actor, old_status, new_status, automated (True when a rule
+# made the change; actor is then whoever set the rule off)
 ticket_status_changed = Signal()
 
 # Emitted after a ticket's priority changes.

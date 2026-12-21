@@ -1,5 +1,6 @@
 import secrets
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -235,6 +236,41 @@ class TicketMessage(models.Model):
 
 def attachment_upload_path(instance, filename):
     return f"attachments/ticket_{instance.ticket_id}/{filename}"
+
+
+class TicketEvent(models.Model):
+    """Structured change record for a ticket: who changed what, from and to.
+
+    Written by ``record_event``; the human-readable timeline stays in
+    TicketMessage (kind ``system``).
+    """
+
+    KIND_CHOICES = [
+        ("status", "Status"),
+        ("priority", "Priority"),
+        ("assignee", "Assignee"),
+        ("assignees", "Assignees"),
+        ("due", "Due date"),
+        ("sla", "SLA"),
+        ("created", "Created"),
+        ("automation", "Automation"),
+    ]
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    field = models.CharField(max_length=30)
+    old_value = models.CharField(max_length=255, blank=True, default="")
+    new_value = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.kind} {self.field} on #{self.ticket_id}"
 
 
 class Attachment(models.Model):

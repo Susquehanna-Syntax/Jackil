@@ -75,7 +75,7 @@ def _set_status(ticket, actor, value):
     from apps.tickets.services import change_status_and_priority
 
     try:
-        status_changed, _ = change_status_and_priority(ticket, actor, status=value)
+        status_changed, _ = change_status_and_priority(ticket, actor, status=value, automated=True)
     except ValueError:
         return False
     return status_changed
@@ -84,11 +84,12 @@ def _set_status(ticket, actor, value):
 def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
-    from apps.tickets.services import record_system_event
+    from apps.tickets.services import record_event, record_system_event
 
     actions = rule.actions if isinstance(rule.actions, list) else []
     applied = []
     changed_fields = []
+    changes = []  # (field, old, new), recorded once the ticket is saved
     assign_targets = {}
     for act in actions:
         if not isinstance(act, dict):
@@ -96,6 +97,8 @@ def apply_actions(rule, ticket, actor=None):
         atype = act.get("type")
         value = act.get("value", "")
         if atype == "set_priority" and value in ("critical", "high", "medium", "low"):
+            if ticket.priority != value:
+                changes.append(("priority", ticket.priority, value))
             ticket.priority = value
             changed_fields.append("priority")
             applied.append(atype)
@@ -113,6 +116,9 @@ def apply_actions(rule, ticket, actor=None):
             if agent:
                 # assigned_users is what the header and the ticket lists render;
                 # assigned_to stays the lead for filters and load reports.
+                if ticket.assigned_to_id != agent.pk:
+                    before = ticket.assigned_to.username if ticket.assigned_to else ""
+                    changes.append(("assigned_to", before, agent.username))
                 ticket.assigned_to = agent
                 changed_fields.append("assigned_to")
                 applied.append(atype)
@@ -122,6 +128,8 @@ def apply_actions(rule, ticket, actor=None):
             applied.append(atype)
     if changed_fields:
         ticket.save(update_fields=list(set(changed_fields)))
+    for field, old, new in changes:
+        record_event(ticket, None, "automation", field, old, new)
     if assign_targets:
         # M2M writes need the row saved first.
         from apps.notifications.service import notify

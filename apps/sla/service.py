@@ -217,11 +217,12 @@ def check_and_flag_breaches(ticket, now=None):
 def escalate(ticket, kinds):
     """Record a system event for each newly-breached SLA kind. On a resolution
     breach, bump priority one level (low→medium→high→critical)."""
-    from apps.tickets.services import record_system_event
+    from apps.tickets.services import record_event, record_system_event
 
     order = ["low", "medium", "high", "critical"]
     for kind in kinds:
         record_system_event(ticket, None, f"SLA {kind} target breached.")
+        record_event(ticket, None, "sla", kind, "", "breached")
     if "resolution" in kinds and ticket.priority in order and ticket.priority != "critical":
         new_priority = order[order.index(ticket.priority) + 1]
         record_system_event(
@@ -229,5 +230,6 @@ def escalate(ticket, kinds):
             None,
             f"Auto-escalated priority {ticket.priority} → {new_priority} (SLA breach).",
         )
+        record_event(ticket, None, "priority", "priority", ticket.priority, new_priority)
         ticket.priority = new_priority
         ticket.save(update_fields=["priority"])

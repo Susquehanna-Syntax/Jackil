@@ -25,6 +25,7 @@ from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
     post_message,
+    record_event,
     record_system_event,
 )
 
@@ -220,6 +221,8 @@ def ticket_detail(request, pk):
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
+    if permissions.can_manage_ticket(request.user):
+        ctx["history"] = ticket.events.select_related("actor")
     return render(request, "tickets/detail.html", ctx)
 
 
@@ -280,7 +283,12 @@ def _manage_assignees(request, ticket):
     after = set(ids)
     if after == before:
         return
+    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
+    old_usernames = ", ".join(usernames.all())
     ticket.assigned_users.set(after)
+    record_event(
+        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
+    )
     names = (
         ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
     )
@@ -335,7 +343,20 @@ def _handle_manage(request, ticket):
     new_due = parse_datetime(due_raw) if due_raw else None
     if new_due is not None and timezone.is_naive(new_due):
         new_due = timezone.make_aware(new_due)
-    ticket.due_at = new_due
+    old_due = ticket.due_at
+    # The form only shows minutes, so a date that matches to the minute was
+    # left alone: keep the seconds the SLA clock set.
+    shown_due = old_due.replace(second=0, microsecond=0) if old_due else None
+    if new_due != shown_due:
+        ticket.due_at = new_due
+        record_event(
+            ticket,
+            actor,
+            "due",
+            "due_at",
+            old_due.isoformat() if old_due else "",
+            new_due.isoformat() if new_due else "",
+        )
 
     # The service saves the instance once, so the due-date change above goes
     # in with the status/priority change; it raises ValueError only for values
@@ -473,6 +494,19 @@ def _render_edit_page(ticket, departments, request, status=200):
     )
 
 
+def _record_assignee_event(ticket, actor, before, after):
+    if before == after:
+        return
+    record_event(
+        ticket,
+        actor,
+        "assignee",
+        "assigned_to",
+        before.username if before else "",
+        after.username if after else "",
+    )
+
+
 @login_required
 def ticket_assign(request, pk):
     ticket = get_object_or_404(Ticket, pk=pk)
@@ -487,6 +521,7 @@ def ticket_assign(request, pk):
         # assigned_users is what the header and the lists render; assigned_to
         # stays as the lead for filters, SLA and load reports. Assigning moves
         # the whole assignment to the new agent; unassigning clears both.
+        previous = ticket.assigned_to
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
             ticket.assigned_to = target
@@ -494,6 +529,7 @@ def ticket_assign(request, pk):
             # save(), so the row has to exist before set().
             ticket.save()
             ticket.assigned_users.set([target])
+            _record_assignee_event(ticket, request.user, previous, target)
             record_system_event(
                 ticket,
                 request.user,
@@ -512,6 +548,7 @@ def ticket_assign(request, pk):
             ticket.assigned_to = None
             ticket.save(update_fields=["assigned_to"])
             ticket.assigned_users.clear()
+            _record_assignee_event(ticket, request.user, previous, None)
             messages.success(request, f"Ticket {ticket.display_key} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
