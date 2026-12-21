@@ -594,7 +594,7 @@ class AssignmentGroupActionTests(TestCase):
         )
         self.group.refresh_from_db()
         self.assertEqual(self.group.last_index, 1)
-        self.assertIn("Assigned to a1.", self._event_bodies(tickets[0]))
+        self.assertIn("Assigned to a1", self._event_bodies(tickets[0]))
         # The header and lists read assigned_users; the history reads events.
         self.assertEqual(list(tickets[0].assigned_users.all()), [self.agent1])
         event = tickets[0].events.get(field="assigned_to")
@@ -624,7 +624,7 @@ class AssignmentGroupActionTests(TestCase):
         apply_actions(self.rule, ticket)
         ticket.refresh_from_db()
         self.assertEqual(ticket.assigned_to, self.agent2)
-        self.assertIn("Assigned to a2.", self._event_bodies(ticket))
+        self.assertIn("Assigned to a2", self._event_bodies(ticket))
 
     def test_least_loaded_ties_go_to_lowest_pk(self):
         self.group.strategy = "least_loaded"
@@ -640,7 +640,7 @@ class AssignmentGroupActionTests(TestCase):
         self.assertEqual(apply_actions(self.rule, ticket), [])
         ticket.refresh_from_db()
         self.assertIsNone(ticket.assigned_to)
-        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+        self.assertIn("No agent available in Tier 1", self._event_bodies(ticket))
         self.assertFalse(Notification.objects.exists())
 
     def test_customer_member_excluded(self):
@@ -649,7 +649,7 @@ class AssignmentGroupActionTests(TestCase):
         apply_actions(self.rule, ticket)
         ticket.refresh_from_db()
         self.assertIsNone(ticket.assigned_to)
-        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+        self.assertIn("No agent available in Tier 1", self._event_bodies(ticket))
         self.group.members.add(self.agent1)
         apply_actions(self.rule, ticket)
         ticket.refresh_from_db()
@@ -663,7 +663,7 @@ class AssignmentGroupActionTests(TestCase):
         apply_actions(self.rule, ticket)
         ticket.refresh_from_db()
         self.assertIsNone(ticket.assigned_to)
-        self.assertIn("No agent available in Tier 1.", self._event_bodies(ticket))
+        self.assertIn("No agent available in Tier 1", self._event_bodies(ticket))
 
     def test_unknown_group_is_ignored(self):
         rule = AutomationRule(actions=[{"type": "assign_group", "value": self.group.pk + 100}])

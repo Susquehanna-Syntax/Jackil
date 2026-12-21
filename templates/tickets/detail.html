@@ -233,6 +233,44 @@
     {% elif can_edit %}
     <div class="ticket-detail-actions"><a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">Edit ticket</a></div>
     {% endif %}
+    {% if can_log_time %}
+    <div class="form-card" style="margin-top: 14px;">
+      <div class="form-card-title">Time</div>
+      <div class="form-card-hint">{{ time_total_minutes }} minutes logged, {{ time_billable_minutes }} billable.</div>
+      {% if running_timer %}
+      <div class="form-card-hint">
+        {% if running_timer.ticket_id == ticket.pk %}Running for{% else %}Your timer is running on {{ running_timer.ticket.display_key }} for{% endif %} {{ running_timer.started_at|timesince }}.
+      </div>
+      <form method="post" action="{% url 'timetracking:timer-stop' running_timer.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-peach btn-sm">Stop timer</button>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'timetracking:timer-start' ticket.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-mint btn-sm">Start timer</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{% url 'timetracking:ticket-time-add' ticket.pk %}">
+        {% csrf_token %}
+        {{ time_form.as_p }}
+        <button type="submit" class="btn btn-lav btn-sm">Log time</button>
+      </form>
+      {% for entry in time_entries %}
+      <div class="form-card-hint">
+        {{ entry.entry_date|date:"M j, Y" }} &middot; {{ entry.user.username }} &middot;
+        {% if entry.is_running %}running{% else %}{{ entry.minutes }} min{% endif %}{% if not entry.billable %}, not billable{% endif %}
+        {% if entry.note %}&middot; {{ entry.note }}{% endif %}
+        {% if entry.can_delete %}
+        <form method="post" action="{% url 'timetracking:ticket-time-delete' entry.pk %}" style="display:inline;" data-confirm="Delete this time entry?">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% links_panel "ticket" ticket.pk %}
   {% if suggestions %}
   <div class="form-card suggested-articles">

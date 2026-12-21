@@ -225,6 +225,10 @@ def ticket_detail(request, pk):
     }
     if permissions.can_manage_ticket(request.user):
         ctx["history"] = ticket.events.select_related("actor")
+        if feature_enabled("timetracking"):
+            from apps.timetracking.views import ticket_time_context
+
+            ctx.update(ticket_time_context(request.user, ticket))
     return render(request, "tickets/detail.html", ctx)
 
 

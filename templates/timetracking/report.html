@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Time report — Jackil{% endblock %}
+
+{% block content %}
+<div class="fade-in d1">
+  <div class="page-header">
+    <div>
+      <div class="page-title">Time report</div>
+      <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;">
+        Billing totals from {{ start }} to {{ end }}, grouped by {{ group_by }}.
+      </div>
+    </div>
+    {% if "csv_export" in business_features %}
+    <a class="btn btn-lav"
+       href="{% url 'timetracking:report-csv' %}?start={{ start }}&amp;end={{ end }}">Export CSV</a>
+    {% endif %}
+  </div>
+
+  <form method="get" class="form-card" style="margin-bottom: 16px; display: flex; gap: 14px; align-items: end; flex-wrap: wrap;">
+    <label>From
+      <input type="date" name="start" value="{{ start }}">
+    </label>
+    <label>To
+      <input type="date" name="end" value="{{ end }}">
+    </label>
+    <label>Group by
+      <select name="group">
+        {% for grouping in groupings %}
+        <option value="{{ grouping }}" {% if grouping == group_by %}selected{% endif %}>{{ grouping|capfirst }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn">Apply</button>
+  </form>
+
+  <div class="form-card">
+    <table class="rt-table">
+      <thead>
+        <tr>
+          <th>{{ group_by|capfirst }}</th>
+          <th>Minutes</th>
+          <th>Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{% if row.group is None %}<span class="muted-note">No department</span>{% elif row.group is True %}Billable{% elif row.group is False %}Not billable{% else %}{{ row.group }}{% endif %}</td>
+          <td>{{ row.minutes }}</td>
+          <td>{{ row.amount|floatformat:"2" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="3">No time entries in this range.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if rows %}
+      <tfoot>
+        <tr>
+          <td>Total</td>
+          <td>{{ total_minutes }}</td>
+          <td>{{ total_amount|floatformat:"2" }}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+{% endblock %}

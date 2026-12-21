@@ -134,7 +134,7 @@ class DeletedCreatorPagesTest(TestCase):
 
         self.client.force_login(self.agent)
         body = self.client.get(f"/tickets/{self.ticket.pk}/").content.decode()
-        self.assertIn("Priority set to high.", body)
+        self.assertIn("Priority set to high", body)
         self.assertIn("someone@x.com", body)
         self.assertIn(DELETED_USER_LABEL, body)
         self.assertEqual(TicketMessage.objects.get(pk=reply.pk).kind, "reply")

@@ -120,6 +120,7 @@ INSTALLED_APPS = [
     "apps.api",
     "apps.reports",
     "apps.customfields",
+    "apps.timetracking",
     "apps.notifications",
     "apps.dashboards",
     "apps.links",
