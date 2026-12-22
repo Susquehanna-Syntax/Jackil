@@ -187,7 +187,7 @@ def _render(request, report, values, errors):
                 "registry_title": entry["title"],
                 "x_label_placeholder": entry["x_label"],
                 "y_label_placeholder": entry["y_label"],
-                "kind_options": _kind_options(user, selected=card.get("kind")),
+                "kind_options": _kind_options(request, selected=card.get("kind")),
             }
         )
 
@@ -200,7 +200,7 @@ def _render(request, report, values, errors):
             "cards": cards,
             "ranges": Report.RANGES,
             "add_kind": "",
-            "add_options": _kind_options(user),
+            "add_options": _kind_options(request),
             "name": values["name"],
             "description": values["description"],
             "shared": values["shared"],
@@ -222,14 +222,15 @@ def _render(request, report, values, errors):
     )
 
 
-def _kind_options(user, selected=None):
+def _kind_options(request, selected=None):
     """The registry's kinds grouped for a ``<select>``, minus the ones you lack."""
     options = []
     for group in GROUPS:
         rows = [
             {"kind": kind, "title": entry["title"]}
             for kind, entry in REPORT_WIDGETS.items()
-            if entry["group"] == group and (kind == selected or may_use(entry, user))
+            if entry["group"] == group
+            and (kind == selected or may_use(entry, request.user, request.organization))
         ]
         if rows:
             options.append({"group": group, "kinds": rows})

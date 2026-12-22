@@ -8,7 +8,7 @@ report's source (tickets, projects or pages) and its window.
 
 Four optional keys steer rendering: ``per_person`` (a line per colleague,
 so the query also gets ``staff``), ``source`` (``"tickets"`` by default,
-or ``"projects"``, ``"wiki"``), ``needs`` (``"cost"`` or ``"rates"`` — who
+``"projects"``, ``"wiki"`` or ``"crm"``), ``needs`` (see ``access.py`` — who
 may see the card at all) and ``money`` (the numbers are amounts).
 
 ``family`` is how the query answers: ``days`` for one series per day over
@@ -19,7 +19,7 @@ labels that are not days — sprints — with several series, rendered like
 
 from apps.reports import queries
 
-GROUPS = ("tickets", "sla", "people", "projects", "wiki")
+GROUPS = ("tickets", "sla", "people", "projects", "wiki", "crm")
 
 REPORT_WIDGETS: dict[str, dict] = {
     "ticket_volume": {
@@ -324,7 +324,106 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "wiki",
         "source": "wiki",
     },
+    "crm_revenue_by_month": {
+        "title": "Revenue by month",
+        "description": "What was invoiced and what was received, month by month.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "line", "table"],
+        "x_label": "Month",
+        "y_label": "Amount",
+        "how": (
+            "Invoices count in the month they were sent, with tax and less credit "
+            "notes; payments in the month they came in, less refunds. The first "
+            "month is counted in full. A month with nothing is left blank."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
+    "crm_revenue_by_client": {
+        "title": "Revenue by client",
+        "description": "What each client paid over the report's range.",
+        "chart": "bar",
+        "family": "rows",
+        "charts": ["bar", "table"],
+        "x_label": "Client",
+        "y_label": "Received",
+        "how": (
+            "The payments of each client, less refunds, with the largest first. "
+            "Credit notes are not payments."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
+    "crm_deals_by_source": {
+        "title": "Deals by source",
+        "description": "Deals won and lost over the report's range, by where they came from.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Source",
+        "y_label": "Deals",
+        "how": (
+            "Each deal is counted once, on the day it was closed. Sources with no "
+            "closed deals are left out."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
+    "crm_contract_hours": {
+        "title": "Contract hours",
+        "description": "Hours used and agreed on, for each running contract.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Contract",
+        "y_label": "Hours",
+        "how": (
+            "Billable time on the company's tickets: this month's for a monthly "
+            "contract, with the hours carried over, and all of it for a block."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
+    "crm_aging": {
+        "title": "Owed by age",
+        "description": "What each client owes, by how late it is.",
+        "chart": "table",
+        "family": "groups",
+        "charts": ["table", "bar"],
+        "x_label": "Client",
+        "y_label": "Amount",
+        "how": ("What is still to be paid of every sent invoice, by the days since it was due."),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
 }
+
+
+def _crm(name):
+    """A query of the CRM, which is an optional app. Its source is the reader:
+    everybody sees the companies they work for."""
+
+    def query(user, start, end):
+        from apps.crm import figures
+
+        return getattr(figures, name)(user, start, end)
+
+    return query
+
 
 QUERIES = {
     "ticket_volume": queries.ticket_volume,
@@ -345,4 +444,9 @@ QUERIES = {
     "cost_per_point": queries.cost_per_point,
     "wiki_activity": queries.wiki_activity,
     "wiki_top_pages": queries.wiki_top_pages,
+    "crm_revenue_by_month": _crm("revenue_by_month"),
+    "crm_revenue_by_client": _crm("revenue_by_client"),
+    "crm_deals_by_source": _crm("deals_by_source"),
+    "crm_contract_hours": _crm("contract_hours"),
+    "crm_aging": _crm("owed_by_age"),
 }

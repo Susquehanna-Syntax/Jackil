@@ -112,6 +112,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #44: **Replies are sent as HTML too**, with links that can be clicked. The plain text stays as it was.
+- **CRM: figures** (SQSY Business). Dashboard widgets for the pipeline, win rate, monthly recurring
+  revenue, money received, overdue invoices, top clients and utilization, and report cards for
+  revenue by month and client, deals by source, contract hours and what is owed by age, each with
+  CSV. Everybody sees the companies they work for, on dashboards and reports of your own organization.
 - #53: **Approvals.** A ticket can wait until the people you choose approve it, one of
   them or all of them, with its SLA clock paused. Ask on the ticket, set it on a request
   form, or let an automation rule ask. Approvers are staff and are told by email; nobody

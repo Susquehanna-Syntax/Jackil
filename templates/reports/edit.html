@@ -43,7 +43,7 @@
           <label class="rb-f"><span>Card</span>
           <select class="form-select" name="card-{{ card.index }}-kind">
             {% for group in card.kind_options %}
-            <optgroup label="{{ group.group }}">
+            <optgroup label="{% if group.group == "crm" %}CRM{% elif group.group == "sla" %}SLA{% else %}{{ group.group|capfirst }}{% endif %}">
               {% for kind in group.kinds %}
               <option value="{{ kind.kind }}" {% if kind.kind == card.kind %}selected{% endif %}>
                 {{ kind.title }}
@@ -91,7 +91,7 @@
           <select class="form-select" id="add_kind" name="add_kind">
             <option value=""></option>
             {% for group in add_options %}
-            <optgroup label="{{ group.group }}">
+            <optgroup label="{% if group.group == "crm" %}CRM{% elif group.group == "sla" %}SLA{% else %}{{ group.group|capfirst }}{% endif %}">
               {% for kind in group.kinds %}
               <option value="{{ kind.kind }}" {% if kind.kind == add_kind %}selected{% endif %}>
                 {{ kind.title }}

@@ -96,6 +96,8 @@ def _offerable(kind: str) -> bool:
     """report_chart's card setting is a report_card, which Vigil cannot draw."""
     if kind == "report_chart" or kind not in WIDGET_REGISTRY:
         return False
+    if WIDGET_REGISTRY[kind].get("needs"):
+        return False  # Vigil's dashboards are seen by people Jackil does not know
     return _drawable(WIDGET_REGISTRY[kind])
 
 

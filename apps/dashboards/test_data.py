@@ -95,8 +95,10 @@ class WidgetDataTests(TestCase):
                 continue
             payload = widget_data(kind, {}, self.agent, self.agent.organization)
             self.assertEqual(payload["version"], 1, kind)
-            self.assertEqual(payload["shape"], spec["shape"], kind)
-            validate_payload(spec["shape"], payload["data"])
+            # Without the CRM, its widgets say so on a tile.
+            shape = "stat" if spec.get("needs") == "crm" else spec["shape"]
+            self.assertEqual(payload["shape"], shape, kind)
+            validate_payload(shape, payload["data"])
 
     # -- stat_tile ---------------------------------------------------------
 
