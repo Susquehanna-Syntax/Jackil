@@ -5,7 +5,7 @@ target-version = "py312"
 extend-exclude = ["*/migrations/*", ".venv", "staticfiles"]
 
 [tool.ruff.format]
-# apps/mfa is copied byte-for-byte from Civil; keep its formatting.
+# apps/mfa comes from Civil: with its formatting, the two are easy to compare.
 exclude = ["apps/mfa/*.py"]
 
 [tool.ruff.lint]
@@ -18,5 +18,5 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "config/settings.py" = ["F405", "F403"]
-# apps/mfa is copied unchanged from Civil (shared with Mercantil); keep it identical.
+# apps/mfa comes from Civil (shared with Mercantil), see scripts/check_mfa_sync.py.
 "apps/mfa/*" = ["DJ008", "DJ012", "B018"]

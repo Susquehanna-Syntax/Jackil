@@ -53,6 +53,29 @@ jobs:
       - name: Run tests
         run: python manage.py test --verbosity=2
 
+  # ── Civil's two-factor code ─────────────────────────────────────────────────
+  mfa-sync:
+    name: Civil's two-factor code
+    runs-on: ubuntu-latest
+    # Only where somebody asked for it: a change in Civil fails it here.
+    if: vars.CHECK_CIVIL_MFA == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/Civil
+          path: civil
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest scripts.test_check_mfa_sync
+      - run: python scripts/check_mfa_sync.py
+        env:
+          CIVIL_MFA_PATH: civil/apps/mfa
+
   # ── Upgrade from the previous release ───────────────────────────────────────
   upgrade:
     name: Upgrade from the previous release

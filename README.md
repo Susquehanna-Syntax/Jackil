@@ -349,6 +349,18 @@ apps/
 Engineering docs live under `docs/` — `architecture.md`, the milestone/phase
 history in `dev/`, and the single-page user guide `wiki.html`.
 
+## Two-factor code from Civil
+
+`apps/mfa` came from Civil and has changes of its own. This tells you when Civil's
+changed since they were last compared, so that no fix is missed:
+
+```bash
+CIVIL_MFA_PATH=../Civil/apps/mfa python scripts/check_mfa_sync.py
+```
+
+Take over what Jackil needs, then run it again with `--accept`. To have CI do it,
+set the repository variable `CHECK_CIVIL_MFA` to `true`.
+
 ## License
 
 AGPLv3 — see [LICENSE](LICENSE). SQSY Business features are unlocked by an
