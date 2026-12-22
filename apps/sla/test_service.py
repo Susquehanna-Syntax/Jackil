@@ -1,11 +1,11 @@
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.sla.models import BusinessSchedule, SLATarget
+from apps.sla.models import BusinessSchedule, Holiday, SLAPolicy, SLATarget
 from apps.sla.service import (
     add_working_minutes,
     apply_sla,
@@ -100,6 +100,40 @@ def _schedule(name="Business", **kwargs):
     )
     defaults.update(kwargs)
     return BusinessSchedule.objects.create(name=name, **defaults)
+
+
+class HolidayWorkingMinutesTests(TestCase):
+    def _holiday(self, schedule, day):
+        from apps.sla.models import Holiday
+
+        return Holiday.objects.create(schedule=schedule, date=day, name="Closed")
+
+    def test_holiday_skipped_in_working_minutes(self):
+        schedule = _schedule(timezone="UTC")
+        holiday = self._holiday(schedule, date(2025, 1, 7))  # Tuesday
+        start = datetime(2025, 1, 6, 16, 0, tzinfo=UTC)  # Monday
+
+        result = add_working_minutes(start, 120, schedule, holidays=[holiday.date])
+
+        self.assertEqual(result, datetime(2025, 1, 8, 10, 0, tzinfo=UTC))
+
+    def test_holiday_on_non_workday_is_no_op(self):
+        schedule = _schedule(timezone="UTC")
+        holiday = self._holiday(schedule, date(2025, 1, 11))  # Saturday
+        start = datetime(2025, 1, 10, 16, 0, tzinfo=UTC)  # Friday
+
+        result = add_working_minutes(start, 120, schedule, holidays=[holiday.date])
+
+        self.assertEqual(result, datetime(2025, 1, 13, 10, 0, tzinfo=UTC))
+
+    def test_no_holidays_argument_matches_old_behaviour(self):
+        schedule = _schedule(timezone="UTC")
+        start = datetime(2025, 1, 6, 16, 0, tzinfo=UTC)  # Monday
+
+        self.assertEqual(
+            add_working_minutes(start, 120, schedule, holidays=None),
+            add_working_minutes(start, 120, schedule),
+        )
 
 
 class AddWorkingMinutesZoneTests(TestCase):
@@ -228,6 +262,16 @@ class WorkingMinutesBetweenTests(TestCase):
         end = timezone.make_aware(datetime(2025, 1, 6, 17, 0))  # Mon 17:00
         self.assertEqual(working_minutes_between(start, end, schedule), 480)
 
+    def test_holiday_is_not_counted(self):
+        schedule = self._schedule()
+        schedule.timezone = "UTC"
+        schedule.save(update_fields=["timezone"])
+        Holiday.objects.create(schedule=schedule, date=date(2025, 1, 7), name="Closed")
+        start = datetime(2025, 1, 6, 16, 0, tzinfo=UTC)  # Monday
+        end = datetime(2025, 1, 8, 10, 0, tzinfo=UTC)  # Wednesday
+
+        self.assertEqual(working_minutes_between(start, end, schedule), 120)
+
     def test_partial_days_count_only_the_window_overlap(self):
         schedule = self._schedule()
         start_fri = timezone.make_aware(datetime(2025, 1, 10, 16, 0))  # Fri 16:00
@@ -294,6 +338,36 @@ class ApplySLATests(TestCase):
         local = ticket.first_response_due.astimezone(ZoneInfo(EASTERN))
         self.assertEqual(local.date().isoformat(), "2025-01-06", "still Monday")
         self.assertEqual(local.time(), time(16, 30))
+
+    def test_apply_sla_uses_policy_schedule_holidays(self):
+        BusinessSchedule.objects.filter(is_active=True).update(is_active=False)
+        schedule = BusinessSchedule.objects.create(
+            name="Policy hours",
+            mode="business",
+            workday_start=time(9, 0),
+            workday_end=time(17, 0),
+            workdays="0,1,2,3,4",
+            timezone="UTC",
+            is_active=False,
+        )
+        Holiday.objects.create(schedule=schedule, date=date(2025, 1, 7), name="Closed")
+        policy = SLAPolicy.objects.get(is_default=True)
+        policy.schedule = schedule
+        policy.save(update_fields=["schedule"])
+        target = policy.targets.get(priority="high")
+        target.response_minutes = 120
+        target.resolution_minutes = 120
+        target.save(update_fields=["response_minutes", "resolution_minutes"])
+        ticket = Ticket(
+            title="Holiday schedule test",
+            priority="high",
+            status="open",
+            created_at=datetime(2025, 1, 6, 16, 0, tzinfo=UTC),
+        )
+
+        self.assertTrue(apply_sla(ticket, save=False))
+
+        self.assertEqual(ticket.first_response_due, datetime(2025, 1, 8, 10, 0, tzinfo=UTC))
 
     def test_apply_sla_no_target_is_noop(self):
         SLATarget.objects.all().delete()

@@ -129,7 +129,7 @@ def company_detail(request, slug):
 def contact_create(request, slug):
     organization = company_or_404(request, slug)
     person = ContactProfile(user=User(organization=organization, role="customer"))
-    form = ContactForm(request.POST or None, instance=person, user=request.user)
+    form = ContactForm(request.POST or None, instance=person, user=request.user, may_readdress=True)
     if form.is_valid():
         profile = form.save()
         messages.success(request, f"{profile.user.get_full_name()} added.")
@@ -141,7 +141,12 @@ def contact_create(request, slug):
 @crm_page
 def contact_edit(request, pk):
     person = contact_or_404(request, pk)
-    form = ContactForm(request.POST or None, instance=ContactProfile.of(person), user=request.user)
+    form = ContactForm(
+        request.POST or None,
+        instance=ContactProfile.of(person),
+        user=request.user,
+        may_readdress=can_add_companies(request),
+    )
     if form.is_valid():
         form.save()
         messages.success(request, "Contact saved.")

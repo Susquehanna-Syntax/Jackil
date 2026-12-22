@@ -58,6 +58,22 @@ class BusinessSchedule(models.Model):
             return ZoneInfo(default_timezone())
 
 
+class Holiday(models.Model):
+    schedule = models.ForeignKey(
+        BusinessSchedule, on_delete=models.CASCADE, related_name="holidays"
+    )
+    date = models.DateField()
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["schedule", "date"], name="uniq_holiday_schedule_date")
+        ]
+
+    def __str__(self):
+        return f"{self.date}: {self.name}"
+
+
 class SLAPolicy(models.Model):
     """A named set of SLA targets for an organization, or one of its departments.
 
@@ -105,6 +121,8 @@ class SLAPolicy(models.Model):
     def clean(self):
         super().clean()
         errors = {}
+        if self.schedule_id and self.schedule.organization_id != self.organization_id:
+            errors["schedule"] = "Choose a schedule of this organization."
         others = SLAPolicy.objects.exclude(pk=self.pk)
         if self.department_id and self.department.organization_id != self.organization_id:
             errors["department"] = "Choose a department of this organization."

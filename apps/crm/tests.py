@@ -168,6 +168,18 @@ class ContactTests(CrmCase):
         self.admin_a.refresh_from_db()
         self.assertEqual((self.admin_a.first_name, self.admin_a.role), ("", "admin"))
 
+    def test_an_agent_or_a_clients_admin_never_changes_an_address(self):
+        person = self.contact()
+        for staff in (self.agent, self.admin_b):
+            with self.subTest(staff=staff.username):
+                self.client.force_login(staff)
+                changed = CONTACT | {"email": "ann@x.com", "phone": "555"}
+                self.assertEqual(
+                    self.post("contact_edit", person.pk, data=changed).status_code, 302
+                )
+                person.refresh_from_db()
+                self.assertEqual((person.email, person.phone), ("cy@acme.example", "555"))
+
     def test_the_address_is_fixed_once_they_sign_in_with_it(self):
         person = self.contact()
         self.post("contact_edit", person.pk, data=CONTACT | {"email": "new@acme.example"})

@@ -111,6 +111,18 @@ class SLAPolicyMatchingTests(TestCase):
         self.assertEqual(applicable_schedule(self._ticket(organization=self.org)), ours)
         self.assertNotEqual(applicable_schedule(self._ticket()), ours)
 
+    def test_policy_schedule_cannot_cross_organizations(self):
+        other = Organization.objects.create(name="Beta", slug="beta", ticket_key_prefix="BET")
+        foreign = BusinessSchedule.objects.create(name="Foreign", organization=other)
+        own = BusinessSchedule.objects.create(
+            name="Own active", organization=self.org, is_active=True
+        )
+        _make_policy("Mixed schedule", organization=self.org, schedule=foreign)
+
+        ticket = self._ticket(organization=self.org)
+
+        self.assertEqual(applicable_schedule(ticket), own)
+
     def test_only_one_default_policy(self):
         self.assertEqual(SLAPolicy.objects.filter(is_default=True).count(), 1)
         # Claiming the fallback takes it from whoever held it last.
@@ -219,6 +231,13 @@ class SLAPolicyMigrationTests(TransactionTestCase):
     # Rewinding migrations runs SQLite DDL, which cannot happen inside a
     # TestCase's outer transaction (same constraint as tenancy's BackfillTests).
     PRE_POLICY = [("sla", "0006_organization_required")]
+
+    def _post_teardown(self):
+        # TransactionTestCase flushes seeded rows after each test. Restore the
+        # migration state and default organization for later test modules.
+        super()._post_teardown()
+        self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+        Organization.default()
 
     def _migrate(self, targets):
         executor = MigrationExecutor(connection)

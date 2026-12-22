@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db.models import Q
 from django.utils import timezone
@@ -6,7 +6,57 @@ from django.utils import timezone
 from .models import BusinessSchedule, SLAPolicy
 
 
-def add_working_minutes(start, minutes, schedule):
+def _holiday_dates(holidays):
+    """Normalize dates or Holiday rows to a set of calendar dates."""
+    if holidays is None:
+        return set()
+    if isinstance(holidays, date):
+        return {holidays}
+    return {getattr(holiday, "date", holiday) for holiday in holidays}
+
+
+def _stored_holiday_dates(schedule):
+    if schedule is None or schedule.pk is None:
+        return set()
+    return set(schedule.holidays.values_list("date", flat=True))
+
+
+def _add_24_7_working_minutes(start, minutes, zone, holiday_dates):
+    """Add elapsed minutes while leaving whole holiday dates out."""
+    if not holiday_dates or minutes <= 0:
+        return start + timedelta(minutes=minutes)
+    remaining = float(minutes)
+    cursor = start.astimezone(zone)
+    guard = 0
+    while remaining > 0 and guard < 100000:
+        guard += 1
+        next_day = _at_wall_time(_next_day(cursor), time.min, zone)
+        if cursor.date() not in holiday_dates:
+            available = (next_day - cursor).total_seconds() / 60.0
+            if remaining <= available:
+                return _utc(cursor + timedelta(minutes=remaining))
+            remaining -= available
+        cursor = next_day
+    return _utc(cursor)
+
+
+def _working_minutes_24_7(start, end, zone, holiday_dates):
+    total = 0.0
+    cursor = start.astimezone(zone)
+    end_local = end.astimezone(zone)
+    guard = 0
+    while cursor < end_local and guard < 100000:
+        guard += 1
+        next_day = _at_wall_time(_next_day(cursor), time.min, zone)
+        if cursor.date() not in holiday_dates:
+            window_end = min(end_local, next_day)
+            if window_end > cursor:
+                total += (window_end.timestamp() - cursor.timestamp()) / 60.0
+        cursor = next_day
+    return total
+
+
+def add_working_minutes(start, minutes, schedule, holidays=None):
     """Return the datetime `minutes` working-minutes after `start`.
 
     With no schedule or a 24/7 schedule, this is plain elapsed time. With a
@@ -14,9 +64,13 @@ def add_working_minutes(start, minutes, schedule):
     count — and those windows belong to the schedule's own zone, so "09:00–17:00"
     is 09:00–17:00 where the help desk works rather than in UTC. The day
     arithmetic runs on local wall-clock time (a DST day loses or gains clock
-    time but never a window) and the result is converted back."""
-    if schedule is None or schedule.mode == "24_7":
+    time but never a window) and the result is converted back. ``holidays`` may
+    contain dates or Holiday rows; when omitted, the old arithmetic is kept."""
+    if schedule is None:
         return start + timedelta(minutes=minutes)
+    holiday_dates = _holiday_dates(holidays)
+    if schedule.mode == "24_7":
+        return _add_24_7_working_minutes(start, minutes, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     remaining = float(minutes)
@@ -26,7 +80,7 @@ def add_working_minutes(start, minutes, schedule):
         guard += 1
         day_start = _at_wall_time(cursor, schedule.workday_start, zone)
         day_end = _at_wall_time(cursor, schedule.workday_end, zone)
-        if cursor.weekday() not in workdays or cursor >= day_end:
+        if cursor.weekday() not in workdays or cursor.date() in holiday_dates or cursor >= day_end:
             cursor = _at_wall_time(_next_day(cursor), schedule.workday_start, zone)
             continue
         if cursor < day_start:
@@ -62,9 +116,15 @@ def working_minutes_between(start, end, schedule):
 
     The inverse of :func:`add_working_minutes`: with no schedule or a 24/7
     schedule this is plain elapsed time; with a business-hours schedule only
-    minutes inside workday windows on workdays count."""
-    if schedule is None or schedule.mode == "24_7":
+    minutes inside workday windows on workdays count. Holidays stored on the
+    schedule are excluded in either mode."""
+    holiday_dates = _stored_holiday_dates(schedule)
+    if schedule is None:
         return (end - start).total_seconds() / 60.0
+    if schedule.mode == "24_7":
+        if not holiday_dates:
+            return (end - start).total_seconds() / 60.0
+        return _working_minutes_24_7(start, end, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     total = 0.0
@@ -76,7 +136,7 @@ def working_minutes_between(start, end, schedule):
         if day_start >= end:
             break
         day_end = datetime.combine(day, schedule.workday_end, tzinfo=zone)
-        if day.weekday() in workdays:
+        if day.weekday() in workdays and day not in holiday_dates:
             window_start = max(start, day_start)
             window_end = min(end, day_end)
             if window_end > window_start:
@@ -118,7 +178,10 @@ def applicable_target(ticket):
 def applicable_schedule(ticket):
     """The schedule of the ticket's policy, else the active one."""
     policy = applicable_policy(ticket)
-    return (policy and policy.schedule) or BusinessSchedule.active(ticket.organization)
+    schedule = policy and policy.schedule
+    if schedule is not None and schedule.organization_id == ticket.organization_id:
+        return schedule
+    return BusinessSchedule.active(ticket.organization)
 
 
 def apply_sla(ticket, save=True):
@@ -133,13 +196,14 @@ def apply_sla(ticket, save=True):
     if target is None:
         return False
     schedule = applicable_schedule(ticket)
+    holidays = _stored_holiday_dates(schedule) if schedule is not None else None
     base = ticket.created_at or timezone.now()
     paused_minutes = (ticket.sla_paused_seconds or 0) / 60.0
     ticket.first_response_due = add_working_minutes(
-        base, target.response_minutes + paused_minutes, schedule
+        base, target.response_minutes + paused_minutes, schedule, holidays=holidays
     )
     ticket.resolution_due = add_working_minutes(
-        base, target.resolution_minutes + paused_minutes, schedule
+        base, target.resolution_minutes + paused_minutes, schedule, holidays=holidays
     )
     if save:
         ticket.save(update_fields=["first_response_due", "resolution_due"])
@@ -174,16 +238,19 @@ def resume_sla(ticket, when=None):
         return False
     now = when or timezone.now()
     schedule = applicable_schedule(ticket)
+    holidays = _stored_holiday_dates(schedule) if schedule is not None else None
     # The pause only consumes the working minutes inside it; wall-clock spans
-    # (a weekend, overnight) must not extend the due dates. The clamp keeps a
-    # resume timestamp at or before the pause instant from moving due dates.
+    # (a weekend, overnight, holiday) must not extend the due dates. The clamp
+    # keeps a resume timestamp at or before the pause instant from moving due dates.
     paused_minutes = max(0.0, working_minutes_between(ticket.sla_paused_at, now, schedule))
     if ticket.first_response_due is not None and ticket.first_responded_at is None:
         ticket.first_response_due = add_working_minutes(
-            ticket.first_response_due, paused_minutes, schedule
+            ticket.first_response_due, paused_minutes, schedule, holidays=holidays
         )
     if ticket.resolution_due is not None and ticket.status not in ("resolved", "closed"):
-        ticket.resolution_due = add_working_minutes(ticket.resolution_due, paused_minutes, schedule)
+        ticket.resolution_due = add_working_minutes(
+            ticket.resolution_due, paused_minutes, schedule, holidays=holidays
+        )
     ticket.sla_paused_seconds = (ticket.sla_paused_seconds or 0) + int(round(paused_minutes * 60))
     ticket.sla_paused_at = None
     ticket.save(

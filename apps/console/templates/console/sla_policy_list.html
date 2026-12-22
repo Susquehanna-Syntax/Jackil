@@ -14,6 +14,8 @@
   the department's, then the organization's, then the default policy.
 </p>
 
+<p><a href="{% url 'console:sla_schedule_list' %}" class="btn btn-outline btn-sm">Manage schedules and holidays</a></p>
+
 {% if policies %}
 <div class="inbox-list">
   {% for policy in policies %}

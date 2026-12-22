@@ -147,6 +147,62 @@ def _sla_policy_form(request, policy):
 
 
 @admin_required
+def sla_schedule_list(request):
+    from apps.sla.models import BusinessSchedule
+
+    ctx = {
+        "schedules": _own(request, BusinessSchedule).prefetch_related("holidays"),
+        "section": "sla",
+    }
+    return render(request, "console/sla_schedule_list.html", ctx)
+
+
+@admin_required
+def sla_schedule_create(request):
+    return _sla_schedule_form(request, None)
+
+
+@admin_required
+def sla_schedule_edit(request, pk):
+    from apps.sla.models import BusinessSchedule
+
+    schedule = get_object_or_404(_own(request, BusinessSchedule), pk=pk)
+    return _sla_schedule_form(request, schedule)
+
+
+def _sla_schedule_form(request, schedule):
+    from .forms import sla_schedule_form_class
+
+    form_class = sla_schedule_form_class()
+    if request.method == "POST":
+        form = form_class(request.POST, instance=schedule, organization=request.organization)
+        if form.is_valid():
+            with transaction.atomic():
+                form.save()
+            messages.success(request, f"Schedule “{form.instance.name}” saved.")
+            return redirect("console:sla_schedule_list")
+    else:
+        form = form_class(instance=schedule, organization=request.organization)
+    return render(
+        request,
+        "console/sla_schedule_form.html",
+        {"form": form, "schedule": schedule, "section": "sla"},
+    )
+
+
+@admin_required
+@require_POST
+def sla_schedule_delete(request, pk):
+    from apps.sla.models import BusinessSchedule
+
+    schedule = get_object_or_404(_own(request, BusinessSchedule), pk=pk)
+    name = schedule.name
+    schedule.delete()
+    messages.success(request, f"Schedule “{name}” deleted.")
+    return redirect("console:sla_schedule_list")
+
+
+@admin_required
 def sla_settings(request, pk=None):
     from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLAPolicy
 
@@ -155,7 +211,9 @@ def sla_settings(request, pk=None):
     else:
         policy = SLAPolicy.default(request.organization)
     targets = list(policy.targets.all())
-    schedule = BusinessSchedule.active(request.organization)
+    schedule = policy.schedule or BusinessSchedule.active(request.organization)
+    if schedule is not None and schedule.organization_id != request.organization.id:
+        schedule = BusinessSchedule.active(request.organization)
     if schedule is None:
         schedule = BusinessSchedule.objects.create(
             name="Default schedule", organization=request.organization

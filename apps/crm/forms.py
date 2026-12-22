@@ -127,17 +127,21 @@ class ContactForm(forms.ModelForm):
     ON_USER = ("first_name", "last_name", "email", "phone")
     field_order = [*ON_USER, "job_title", "mobile"]
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, may_readdress, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
         person = self.instance.user
         for name in self.ON_USER:
             self.fields[name].initial = getattr(person, name)
-        # Their address is how they sign in and reset a password, so once they
-        # have an account of their own it is not staff's to change.
-        if person.pk and (person.has_usable_password() or person.last_login):
+        # Single sign-on and password resets find an account by its address, so
+        # whoever changes it can give the account away: an admin of accounts may,
+        # until its owner has signed in; nobody else, ever.
+        claimed = person.has_usable_password() or person.last_login
+        if person.pk and (claimed or not may_readdress):
             self.fields["email"].disabled = True
-            self.fields["email"].help_text = "They sign in with this address."
+            self.fields["email"].help_text = (
+                "They sign in with this address." if claimed else "An admin can change this."
+            )
         _style(self.fields)
 
     def clean_email(self):

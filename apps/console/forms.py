@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import available_timezones
+
 from django import forms
 from django.db.models import Q
 
@@ -217,7 +220,7 @@ def sla_policy_form_class():
     class SLAPolicyForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = SLAPolicy
-            fields = ["name", "department", "is_default", "active"]
+            fields = ["name", "department", "schedule", "is_default", "active"]
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -238,3 +241,97 @@ def sla_policy_form_class():
             return exclusions
 
     return SLAPolicyForm
+
+
+def parse_holiday_lines(value):
+    """Parse the schedule editor's one ``date,name`` line per holiday."""
+    holidays = []
+    seen = set()
+    for number, line in enumerate(value.splitlines(), start=1):
+        if not line.strip():
+            continue
+        day, separator, name = line.partition(",")
+        if not separator or not name.strip():
+            raise ValueError(f"Line {number}: use date,name (for example 2025-01-01,New Year).")
+        try:
+            parsed = datetime.strptime(day.strip(), "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise ValueError(f"Line {number}: use a date in YYYY-MM-DD format.") from exc
+        if parsed in seen:
+            raise ValueError(f"Line {number}: duplicate holiday date {parsed.isoformat()}.")
+        seen.add(parsed)
+        holidays.append((parsed, name.strip()))
+    return holidays
+
+
+def sla_schedule_form_class():
+    from apps.sla.models import BusinessSchedule, Holiday
+
+    class BusinessScheduleForm(TenantFormMixin, forms.ModelForm):
+        holidays = forms.CharField(
+            required=False,
+            label="Holidays (date,name per line)",
+            help_text="Use YYYY-MM-DD, for example 2025-01-01,New Year.",
+            widget=forms.Textarea(attrs={"rows": 6, "placeholder": "2025-01-01,New Year"}),
+        )
+
+        class Meta:
+            model = BusinessSchedule
+            fields = [
+                "name",
+                "mode",
+                "workday_start",
+                "workday_end",
+                "workdays",
+                "timezone",
+                "is_active",
+            ]
+            widgets = {
+                "workday_start": forms.TimeInput(attrs={"type": "time"}),
+                "workday_end": forms.TimeInput(attrs={"type": "time"}),
+            }
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if self.instance.pk:
+                self.fields["holidays"].initial = "\n".join(
+                    f"{holiday.date.isoformat()},{holiday.name}"
+                    for holiday in self.instance.holidays.all()
+                )
+            self.fields["timezone"].widget = forms.Select(
+                choices=[(zone, zone) for zone in sorted(available_timezones())]
+            )
+            for field in self.fields.values():
+                widget = field.widget
+                if isinstance(widget, forms.CheckboxInput):
+                    widget.attrs.setdefault("class", "form-check")
+                elif isinstance(widget, forms.Textarea):
+                    widget.attrs.setdefault("class", "form-textarea")
+                elif isinstance(widget, forms.Select):
+                    widget.attrs.setdefault("class", "form-select")
+                else:
+                    widget.attrs.setdefault("class", "form-input")
+
+        def clean_timezone(self):
+            zone = self.cleaned_data["timezone"]
+            if zone not in available_timezones():
+                raise forms.ValidationError("Choose a valid IANA time zone.")
+            return zone
+
+        def clean_holidays(self):
+            try:
+                return parse_holiday_lines(self.cleaned_data.get("holidays", ""))
+            except ValueError as exc:
+                raise forms.ValidationError(str(exc)) from exc
+
+        def save(self, commit=True):
+            schedule = super().save(commit=commit)
+            if commit:
+                Holiday.objects.filter(schedule=schedule).delete()
+                Holiday.objects.bulk_create(
+                    Holiday(schedule=schedule, date=day, name=name)
+                    for day, name in self.cleaned_data["holidays"]
+                )
+            return schedule
+
+    return BusinessScheduleForm

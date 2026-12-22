@@ -21,7 +21,7 @@ from apps.links.service import add_link
 from apps.notifications.models import Notification
 from apps.portals.models import Portal
 from apps.reports.models import ReportSchedule
-from apps.sla.models import SLAPolicy
+from apps.sla.models import BusinessSchedule, SLAPolicy
 from apps.tickets.models import Attachment, TicketMessage
 from apps.timetracking.models import TimeEntry
 
@@ -46,6 +46,8 @@ ROWS = {
     "console:sla_policy_edit": lambda t: [t.policy.pk],
     "console:sla_policy_delete": lambda t: [t.policy.pk],
     "console:sla_policy_targets": lambda t: [t.policy.pk],
+    "console:sla_schedule_edit": lambda t: [t.sla_schedule.pk],
+    "console:sla_schedule_delete": lambda t: [t.sla_schedule.pk],
     "console:macro_edit": lambda t: [t.macro.pk],
     "console:macro_delete": lambda t: [t.macro.pk],
     "tickets:macro_render": lambda t: [],
@@ -159,6 +161,7 @@ LISTS = {
     "console:vigil_settings": (_none, ""),
     "console:sla_settings": (_none, ""),
     "console:sla_policy_list": (_none, ""),
+    "console:sla_schedule_list": (_none, ""),
     "console:sla_policy_create": (_none, ""),
     "console:automation_home": (_none, ""),
     "console:rule_create": (_none, ""),
@@ -221,6 +224,7 @@ SHARED = {
     "console:settings_home",
     "console:webhook_create",
     "console:saml_settings",
+    "console:sla_schedule_create",
     "dashboards:dashboard-catalog",
     "links:links-types",
     "wiki:template_list",
@@ -292,6 +296,7 @@ class IsolationTests(OneOfEach):
             is_default=True,
         )
         self.policy = SLAPolicy.objects.create(organization=org, name="Beta SLA")
+        self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
         self.macro = Macro.objects.create(organization=org, name="Beta macro", body="x")
         self.rule = AutomationRule.objects.create(
             organization=org, name="Beta rule", trigger="on_reply", actions=[]
