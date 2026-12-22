@@ -119,8 +119,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   CSV. Everybody sees the companies they work for, on dashboards and reports of your own organization.
 - #53: **Approvals.** A ticket can wait until the people you choose approve it, one of
   them or all of them, with its SLA clock paused. Ask on the ticket, set it on a request
-  form, or let an automation rule ask. Approvers are staff and are told by email; nobody
+  form, or let an automation rule ask. Approvers are told by email; nobody
   approves their own request. Afterwards the ticket is open again, whatever they said.
+  Admins can let chosen customers approve too, under Settings, Approvers: they see only the
+  tickets they are asked about, without internal notes, and cannot reply.
 - #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
   notified of its replies.
 - #48: **A warning before an SLA target is missed.** At 75% of the time, or what the policy

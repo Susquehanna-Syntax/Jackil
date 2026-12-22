@@ -160,11 +160,11 @@
     </div>
     {% endif %}
   {% empty %}
-    <div class="msg-empty">{% translate "No messages yet. Start the conversation below." %}</div>
+    <div class="msg-empty">{% if can_reply %}{% translate "No messages yet. Start the conversation below." %}{% else %}{% translate "No messages yet." %}{% endif %}</div>
   {% endfor %}
   </div>
 
-  {% if not ticket.merged_into_id %}
+  {% if can_reply and not ticket.merged_into_id %}
   <form method="post" enctype="multipart/form-data" class="composer" id="composer">
     {% csrf_token %}
     <input type="hidden" name="action" value="message">
@@ -405,7 +405,7 @@
         <p class="form-card-hint">{% translate "The ticket waits, with its SLA clock paused, until they answer." %}</p>
         <div class="check-list">
           {% for person in possible_approvers %}
-          <label class="check-field"><input type="checkbox" class="form-check" name="approvers" value="{{ person.pk }}"> <span>{% firstof person.get_full_name person.username %}</span></label>
+          <label class="check-field"><input type="checkbox" class="form-check" name="approvers" value="{{ person.pk }}"> <span>{% firstof person.get_full_name person.username %}{% if person.role == "customer" %} <span class="tag tag-closed">{% translate "Customer" %}</span>{% endif %}</span></label>
           {% endfor %}
         </div>
         <label class="form-label" for="approval_mode">{% translate "How many have to approve" %}</label>

@@ -17,7 +17,7 @@
   </div>
   <div class="form-card">
     <div class="form-card-title">Approval</div>
-    <p class="form-card-hint">A ticket from this form waits, with its SLA clock paused, until it is approved. Nobody approves their own request.</p>
+    <p class="form-card-hint">A ticket from this form waits, with its SLA clock paused, until it is approved. Nobody approves their own request. Customers can be chosen once they are <a href="{% url 'console:approver_list' %}">approvers</a>.</p>
     <div class="form-check-row">{% include "console/_check.html" with field=form.approval_required %}</div>
     <div class="form-group" style="margin-top:14px;">
       <div class="form-label">Who can approve</div>

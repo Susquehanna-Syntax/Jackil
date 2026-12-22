@@ -4,7 +4,7 @@ from django.utils import timezone
 from apps.inbox.email_service import inbox_for, is_own_inbox
 from apps.inbox.models import OutboundEmail
 from apps.licensing import service as licensing
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import STAFF_ROLES, staff_of
 from apps.tenancy.addresses import mailed_url
 
 #: The notices staff can turn off in their profile (#45).
@@ -102,7 +102,14 @@ def email_assigned(ticket, people, actor=None):
 def email_approval(ticket, people, actor=None):
     """Ask *people* to approve the ticket."""
     url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
-    _email_staff("approval", ticket, people, {"url": url}, actor=actor)
+    staff = [person for person in people if person.role in STAFF_ROLES]
+    _email_staff("approval", ticket, staff, {"url": url}, actor=actor)
+    # To a customer without the ticket's reply address: what they answer would
+    # be read by the requester.
+    subject, body = render_notice("approval", {"ticket": ticket, "url": url})
+    for person in people:
+        if person.role not in STAFF_ROLES and wants(person, "approval"):
+            queue_mail(inbox_for(ticket), person.email, subject, body)
 
 
 def email_unassigned(ticket):

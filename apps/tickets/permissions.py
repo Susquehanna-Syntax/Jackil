@@ -2,13 +2,29 @@ from apps.tenancy.access import in_organization
 
 
 def can_view_ticket(user, ticket):
-    """Customers see only their own tickets; staff every ticket of the
-    organizations they work in."""
+    """Customers see their own tickets and those they are asked to approve;
+    staff every ticket of the organizations they work in."""
     if not in_organization(user, ticket.organization_id):
         return False
     if user.role in ("admin", "agent"):
         return True
-    return ticket.created_by_id == user.id
+    return ticket.created_by_id == user.id or is_asked_to_approve(user, ticket)
+
+
+def is_asked_to_approve(user, ticket):
+    """Whether this customer was chosen as an approver, and the ticket waits for
+    their answer or has it. Reading it is all this allows."""
+    return (
+        user.approves_in_id == ticket.organization_id
+        and ticket.approvals.filter(
+            approver=user, status__in=("pending", "approved", "rejected")
+        ).exists()
+    )
+
+
+def can_reply(user, ticket):
+    """Staff and the requester. An approver answers with a decision instead."""
+    return is_staff(user) or ticket.created_by_id == user.id
 
 
 def can_edit_ticket(user, ticket):

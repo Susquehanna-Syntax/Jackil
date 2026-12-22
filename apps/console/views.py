@@ -3,7 +3,10 @@ from itertools import zip_longest
 from zoneinfo import available_timezones
 
 from django.contrib import messages
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -11,6 +14,8 @@ from django.views.decorators.http import require_POST
 from apps.automation import outgoing
 from apps.inbox import oauth
 from apps.inbox.models import Inbox
+from apps.tenancy.access import customers_of
+from apps.tickets.approvals import tickets_to_approve
 
 from .decorators import admin_required
 from .forms import InboxForm
@@ -85,6 +90,63 @@ def _enforce_single_default(inbox):
     if inbox.is_default:
         others = Inbox.objects.for_org(inbox.organization).exclude(pk=inbox.pk)
         others.filter(is_default=True).update(is_default=False)
+
+
+APPROVERS_FOUND = 20
+
+
+@admin_required
+def approver_list(request):
+    """The customers who may be asked to approve tickets, and a search for more."""
+    customers = customers_of(request.organization)
+    query = request.GET.get("q", "").strip()
+    found = []
+    if query:
+        match = Q()
+        for field in ("username", "first_name", "last_name", "email"):
+            match |= Q(**{f"{field}__icontains": query})
+        others = customers.exclude(approves_in=request.organization).filter(match)
+        found = others.order_by("username")[:APPROVERS_FOUND]
+    ctx = {
+        "approvers": customers.filter(approves_in=request.organization).order_by("username"),
+        "query": query,
+        "found": found,
+        "limit": APPROVERS_FOUND,
+        "section": "approvers",
+    }
+    return render(request, "console/approver_list.html", ctx)
+
+
+@admin_required
+@require_POST
+def approver_set(request, pk):
+    """Make a customer an approver, or no longer one."""
+    person = get_object_or_404(customers_of(request.organization), pk=pk)
+    chosen = request.POST.get("approver") == "1"
+    waiting = 0 if chosen else tickets_to_approve(person, request.organization).count()
+    person.approves_in = request.organization if chosen else None
+    said = "Made an approver of tickets" if chosen else "No longer an approver of tickets"
+    with transaction.atomic():
+        person.save(update_fields=["approves_in"])
+        LogEntry.objects.create(
+            user=request.user,
+            content_type=ContentType.objects.get_for_model(person),
+            object_id=person.pk,
+            object_repr=str(person)[:200],
+            action_flag=CHANGE,
+            change_message=f"{said} in {request.organization}.",
+        )
+    name = person.get_full_name() or person.username
+    if chosen:
+        messages.success(request, f"{name} can be asked to approve tickets now.")
+    else:
+        messages.success(request, f"{name} is no longer an approver.")
+    if waiting:
+        messages.error(
+            request,
+            f"Tickets that still wait for their answer: {waiting}. Ask somebody else there.",
+        )
+    return redirect("console:approver_list")
 
 
 @admin_required

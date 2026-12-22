@@ -32,6 +32,7 @@ from .approvals import (
     decide,
     possible_approvers,
     request_approval,
+    tickets_to_approve,
 )
 from .csat_links import read_rating_token
 from .duplicates import find_possible_duplicates
@@ -190,6 +191,7 @@ def customer_tickets(request):
         "total": tickets.count(),
         "status": status,
         "search": search,
+        "to_approve": tickets_to_approve(request.user, request.organization),
     }
     return render(request, "tickets/customer_tickets.html", ctx)
 
@@ -305,7 +307,10 @@ def ticket_detail(request, pk):
             _handle_approval_request(request, ticket)
             return redirect("tickets:ticket_detail", pk=pk)
         # Default: post a message to the conversation.
-        _handle_message(request, ticket)
+        if permissions.can_reply(request.user, ticket):
+            _handle_message(request, ticket)
+        else:
+            messages.error(request, "You can approve or reject this ticket, not reply to it.")
         return redirect("tickets:ticket_detail", pk=pk)
 
     thread = permissions.visible_messages(request.user, ticket).prefetch_related("attachments")
@@ -331,6 +336,7 @@ def ticket_detail(request, pk):
         "watcher_count": ticket.watchers.count(),
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
+        "can_reply": permissions.can_reply(request.user, ticket),
         "copied_only": ", ".join(copied_only(ticket)) if permissions.is_staff(request.user) else "",
         "agents": agents,
         "orphaned_message_ids": _orphaned_message_ids(thread),
@@ -343,6 +349,10 @@ def ticket_detail(request, pk):
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
+    if not permissions.can_reply(request.user, ticket):
+        # An approver among the customers: what they said, and nobody else's answer.
+        ctx["approvals"] = ticket.approvals.filter(approver=request.user)
+        ctx["my_approval"] = approval_for(ticket, request.user)
     if permissions.can_manage_ticket(request.user):
         ctx["children"] = ticket.children.select_related("organization")
         ctx["merged_from"] = ticket.merged_from.all()

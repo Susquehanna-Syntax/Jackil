@@ -16,7 +16,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import approvers_of, staff_of
 
 from . import outgoing
 
@@ -192,7 +192,7 @@ def _assign_from_group(ticket, group_pk, actor):
 
 
 def _request_approval(ticket, value, actor):
-    """Ask the staff named in a rule, by id or username, to approve the ticket.
+    """Ask the people named in a rule, by id or username, to approve the ticket.
     Each is asked once per ticket: their answer changes its status, which may
     set the same rule off again."""
     from apps.tickets.approvals import request_approval
@@ -201,8 +201,8 @@ def _request_approval(ticket, value, actor):
     named = value if isinstance(value, list) else str(value).split(",")
     named = {str(name).strip() for name in named} - {""}
     ids = {int(name) for name in named if name.isdecimal() and len(name) < 19}
-    staff = staff_of(ticket.organization).filter(is_active=True)
-    people = list(staff.filter(Q(pk__in=ids) | Q(username__in=named)))
+    possible = approvers_of(ticket.organization)
+    people = list(possible.filter(Q(pk__in=ids) | Q(username__in=named)))
     known = {str(person.pk) for person in people} | {person.username for person in people}
     if unknown := sorted(named - known):
         record_system_event(ticket, actor, f"Cannot approve tickets: {', '.join(unknown)}")

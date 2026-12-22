@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static i18n %}
+{% load static i18n tickets_tags %}
 
 {% block title %}{% translate "My Tickets" %} — Jackil{% endblock %}
 
@@ -14,6 +14,24 @@
     {% translate "New Ticket" %}
   </a>
 </div>
+
+{% if to_approve %}
+<section class="to-approve fade-in d2">
+  <div class="section-heading">{% translate "Waiting for your approval" %}</div>
+  <div class="ticket-list">
+    {% for ticket in to_approve %}
+    <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="ticket-list-item">
+      <div class="ticket-list-dot" style="background: var(--{{ ticket.color_class }});"></div>
+      <div class="ticket-list-content">
+        <div class="ticket-list-title">{{ ticket.title }}</div>
+        <div class="ticket-list-meta">{{ ticket.display_key }} &middot; {% user_display ticket.created_by %} &middot; {{ ticket.created_at|date:"M d, Y" }}</div>
+      </div>
+      <span class="ticket-list-status tag tag-awaiting_approval">{% translate "Approve or reject" %}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <div class="filter-bar fade-in d2">
   <input type="text" class="form-input" placeholder="Search my tickets..." value="{{ search }}" name="search" id="search_input">

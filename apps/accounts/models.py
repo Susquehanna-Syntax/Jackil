@@ -28,6 +28,16 @@ class User(AbstractUser):
         blank=True, default="", help_text="Base64-encoded profile image data URI"
     )
     preferences = models.JSONField(default=dict, blank=True)
+    # A customer who may be asked to approve tickets, and in which organization
+    # they were chosen for it: the choice does not move along with the account.
+    approves_in = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customer_approvers",
+        help_text="For a customer: may approve tickets there, if it is their organization.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     # Home organization (issue #16). A customer sees only this one; staff may
