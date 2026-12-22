@@ -12,7 +12,7 @@ from apps.tenancy.tests.test_config_scoping import TwoOrganizations
 from apps.tenancy.tests.test_ticket_scoping import make_org
 
 from .forms import ticket_prefix
-from .models import CompanyProfile, ContactProfile
+from .models import Activity, CompanyProfile, ContactProfile
 
 COMPANY = {"name": "Acme Ltd", "status": "lead", "payment_terms_days": 30}
 CONTACT = {"first_name": "Cy", "last_name": "Young", "email": "Cy@acme.example"}
@@ -47,6 +47,11 @@ class DoorTests(CrmCase):
         yield from (reverse("crm:company_list"), reverse("crm:company_create"))
         for name in ("company_detail", "company_edit", "contact_create"):
             yield reverse(f"crm:{name}", args=["beta"])
+        for name in ("company_timeline", "activity_log", "follow_up_create"):
+            yield reverse(f"crm:{name}", args=["beta"])
+        yield reverse("crm:follow_ups")
+        task = Activity.objects.create(organization=self.org_b, kind="task", subject="x")
+        yield reverse("crm:activity_edit", args=[task.pk])
         for name in ("contact_detail", "contact_edit"):
             yield reverse(f"crm:{name}", args=[customer])
 
@@ -137,10 +142,10 @@ class CompanyTests(CrmCase):
     def test_its_page_has_its_own_tickets_at_its_own_address(self):
         ours, theirs = self.ticket(self.org_a), self.ticket(self.org_b)
         page = self.get("company_detail", "beta")
-        self.assertEqual(page.context["tickets"], [theirs])
+        self.assertEqual([entry["row"] for entry in page.context["entries"]], [theirs])
         self.assertContains(page, f"/o/beta/tickets/{theirs.pk}/")
         self.assertEqual(self.client.get(f"/o/beta/tickets/{theirs.pk}/").status_code, 200)
-        self.assertNotIn(ours, page.context["tickets"])
+        self.assertNotContains(page, f"tickets/{ours.pk}/")
 
     def test_a_clients_ticket_names_the_company(self):
         CompanyProfile.objects.create(organization=self.org_b, status="prospect")
@@ -212,4 +217,4 @@ class ContactTests(CrmCase):
         self.ticket(self.org_b)
         person = self.contact()
         type(mine).objects.filter(pk=mine.pk).update(created_by=person)
-        self.assertEqual(self.get("contact_detail", person.pk).context["tickets"], [mine])
+        self.assertEqual(list(self.get("contact_detail", person.pk).context["tickets"]), [mine])

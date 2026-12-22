@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 from apps.tenancy.managers import TenantManager, TenantQuerySet
 
@@ -124,3 +125,70 @@ class ContactProfile(models.Model):
     @classmethod
     def of(cls, user):
         return cls.objects.filter(user=user).first() or cls(user=user)
+
+
+class Activity(models.Model):
+    """Something done with a company, or a follow-up still to do."""
+
+    TASK = "task"
+    LOG_KINDS = [
+        ("call", "Call"),
+        ("meeting", "Meeting"),
+        ("email", "Email"),
+        ("note", "Note"),
+    ]
+    KIND_CHOICES = [*LOG_KINDS, (TASK, "Follow-up")]
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.CASCADE, related_name="crm_activities"
+    )
+    contact = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_activities",
+    )
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    subject = models.CharField(max_length=200)
+    body = models.TextField("details", blank=True, default="")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="crm_tasks",
+    )
+    due_at = models.DateTimeField("due", null=True)
+    #: When it happened. Empty only for a follow-up that is still open.
+    done_at = models.DateTimeField("when", null=True)
+    reminded_at = models.DateTimeField(null=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["-done_at", "-pk"]
+        verbose_name_plural = "activities"
+        indexes = [
+            models.Index(fields=["organization", "done_at"]),
+            models.Index(fields=["done_at", "due_at"]),
+        ]
+
+    def __str__(self):
+        return self.subject
+
+    @property
+    def is_task(self):
+        return self.kind == self.TASK
+
+    @property
+    def overdue(self):
+        return self.done_at is None and self.due_at is not None and self.due_at < timezone.now()

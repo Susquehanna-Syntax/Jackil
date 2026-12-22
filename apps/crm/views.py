@@ -2,9 +2,14 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
+from django.http import Http404
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from apps.accounts.models import User
+from apps.notifications.service import notify
 from apps.tenancy.access import staff_of
 from apps.tenancy.addresses import path_in
 from apps.tenancy.models import Organization
@@ -12,7 +17,9 @@ from apps.tickets.models import Ticket
 from apps.tickets.services import CLOSED_STATUSES
 
 from .access import (
+    activity_or_404,
     can_add_companies,
+    can_delete_activity,
     companies,
     company_or_404,
     contact_or_404,
@@ -20,8 +27,9 @@ from .access import (
     crm_page,
     status_filter,
 )
-from .forms import CompanyForm, ContactForm
-from .models import CompanyProfile, ContactProfile
+from .forms import ActivityForm, CompanyForm, ContactForm
+from .models import Activity, CompanyProfile, ContactProfile
+from .timeline import Timeline
 
 RECENT = 10
 
@@ -97,14 +105,24 @@ def company_edit(request, slug):
     return render(request, "crm/form.html", context)
 
 
-def _recent(request, tickets):
-    """The latest of *tickets*, each with its address in its own organization."""
-    rows = list(tickets.select_related("organization").order_by("-created_at")[:RECENT])
-    for ticket in rows:
+def _with_addresses(request, tickets):
+    """*tickets*, each with its address in its own organization."""
+    for ticket in tickets:
         ticket.address = path_in(
             request, ticket.organization, "tickets:ticket_detail", pk=ticket.pk
         )
-    return rows
+    return tickets
+
+
+def _addressed(request, entries):
+    """Timeline *entries*, where those about a ticket link to it."""
+    _with_addresses(request, [entry["row"] for entry in entries if entry["kind"] != "activity"])
+    return entries
+
+
+def _open_tasks(rows):
+    tasks = rows.filter(kind=Activity.TASK, done_at=None)
+    return tasks.select_related("contact", "owner", "organization").order_by("due_at", "pk")
 
 
 @crm_page
@@ -112,6 +130,7 @@ def company_detail(request, slug):
     organization = company_or_404(request, slug)
     people = contacts(request).filter(organization=organization, is_active=True)
     people = people.select_related("crm_contact")
+    timeline = Timeline(organization)
     return render(
         request,
         "crm/company_detail.html",
@@ -119,10 +138,20 @@ def company_detail(request, slug):
             "company": organization,
             "profile": CompanyProfile.of(organization),
             "contacts": people.order_by("-crm_contact__primary", "first_name", "username"),
-            "tickets": _recent(request, Ticket.objects.for_org(organization)),
+            "tasks": _open_tasks(Activity.objects.for_org(organization)),
+            "entries": _addressed(request, timeline[:RECENT]),
+            "more": timeline.count() > RECENT,
             "team": staff_of(organization).order_by("username"),
         },
     )
+
+
+@crm_page
+def company_timeline(request, slug):
+    organization = company_or_404(request, slug)
+    page = Paginator(Timeline(organization), 50).get_page(request.GET.get("page"))
+    _addressed(request, page.object_list)
+    return render(request, "crm/timeline.html", {"company": organization, "page": page})
 
 
 @crm_page
@@ -160,6 +189,9 @@ def contact_edit(request, pk):
 def contact_detail(request, pk):
     person = contact_or_404(request, pk)
     theirs = Ticket.objects.for_org(person.organization).filter(created_by=person)
+    theirs = theirs.select_related("organization").order_by("-created_at")
+    activities = person.crm_activities.filter(organization=person.organization)
+    done = activities.exclude(done_at=None).select_related("contact", "created_by", "owner")
     return render(
         request,
         "crm/contact_detail.html",
@@ -167,6 +199,99 @@ def contact_detail(request, pk):
             "person": person,
             "company": person.organization,
             "profile": ContactProfile.of(person),
-            "tickets": _recent(request, theirs),
+            "tickets": _with_addresses(request, theirs[:RECENT]),
+            "tasks": _open_tasks(activities),
+            "activities": done[:RECENT],
         },
     )
+
+
+@crm_page
+def follow_ups(request):
+    mine = Activity.objects.filter(organization__in=companies(request), owner=request.user)
+    page = Paginator(_open_tasks(mine), 50).get_page(request.GET.get("page"))
+    return render(request, "crm/follow_ups.html", {"page": page})
+
+
+def _activity_form(request, activity, title):
+    organization, was = activity.organization, activity.owner_id
+    adding = activity.pk is None
+    if adding:
+        # From a contact's page it is about them, unless the form says otherwise.
+        wanted = request.GET.get("contact", "")
+        about = contacts(request).filter(organization=organization)
+        activity.contact = about.filter(pk=wanted).first() if wanted.isdecimal() else None
+    form = ActivityForm(request.POST or None, instance=activity, user=request.user)
+    if form.is_valid():
+        form.save()
+        if activity.is_task and activity.owner_id != (None if adding else was):
+            link = reverse("crm:company_detail", args=[organization.slug])
+            notify(
+                activity.owner,
+                f"You have a new follow-up: {activity.subject} ({organization.name})",
+                actor=request.user,
+                organization=organization,
+                link=link.removeprefix(request.organization_prefix),
+            )
+        messages.success(request, "Saved.")
+        return redirect("crm:company_detail", organization.slug)
+    return render(
+        request,
+        "crm/activity_form.html",
+        {
+            "form": form,
+            "title": title,
+            "company": organization,
+            "activity": activity,
+            "can_delete": not adding and can_delete_activity(request.user, activity),
+        },
+    )
+
+
+@crm_page
+def activity_log(request, slug):
+    activity = Activity(
+        organization=company_or_404(request, slug), kind="call", done_at=timezone.now()
+    )
+    return _activity_form(request, activity, "Log activity")
+
+
+@crm_page
+def follow_up_create(request, slug):
+    task = Activity(
+        organization=company_or_404(request, slug), kind=Activity.TASK, owner=request.user
+    )
+    return _activity_form(request, task, "New follow-up")
+
+
+@crm_page
+def activity_edit(request, pk):
+    activity = activity_or_404(request, pk)
+    return _activity_form(
+        request, activity, "Edit follow-up" if activity.is_task else "Edit activity"
+    )
+
+
+@crm_page
+@require_POST
+def follow_up_done(request, pk):
+    """Close a follow-up, or open it again."""
+    task = activity_or_404(request, pk)
+    if not task.is_task:
+        raise Http404
+    task.done_at = None if "reopen" in request.POST else timezone.now()
+    task.save(update_fields=["done_at", "updated_at"])
+    if "list" in request.POST:
+        return redirect("crm:follow_ups")
+    return redirect("crm:company_detail", task.organization.slug)
+
+
+@crm_page
+@require_POST
+def activity_delete(request, pk):
+    activity = activity_or_404(request, pk)
+    if not can_delete_activity(request.user, activity):
+        raise PermissionDenied
+    activity.delete()
+    messages.success(request, "Deleted.")
+    return redirect("crm:company_detail", activity.organization.slug)

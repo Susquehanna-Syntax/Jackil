@@ -12,6 +12,7 @@
   {% if can_add %}<a href="{% url 'crm:company_create' %}" class="btn btn-lav">{% translate "New company" %}</a>{% endif %}
 </div>
 
+{% include "crm/_tabs.html" %}
 <form class="filter-bar fade-in d1" method="get">
   <input type="search" name="q" value="{{ q }}" class="form-input" placeholder="{% translate 'Search companies' %}" aria-label="{% translate 'Search companies' %}">
   <select name="status" class="form-select" aria-label="{% translate 'Status' %}">
@@ -41,12 +42,7 @@
     </tbody>
   </table>
 </div>
-{% if page.has_other_pages %}
-<div class="crm-pages">
-  {% if page.has_previous %}<a class="btn btn-outline" href="?page={{ page.previous_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;owner={{ owner|urlencode }}">{% translate "Previous" %}</a>{% endif %}
-  {% if page.has_next %}<a class="btn btn-outline" href="?page={{ page.next_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;owner={{ owner|urlencode }}">{% translate "Next" %}</a>{% endif %}
-</div>
-{% endif %}
+{% include "crm/_pages.html" %}
 {% else %}
 <div class="empty-state fade-in d2">
   <h3>{% if q or status or owner %}{% translate "No company matches" %}{% else %}{% translate "No companies yet" %}{% endif %}</h3>

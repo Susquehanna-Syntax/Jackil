@@ -2788,3 +2788,14 @@ a { text-decoration: none; }
 @media (max-width: 900px) { .crm-layout { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .crm-card { overflow-x: auto; } }
 .crm-layout .form-card-title { margin-bottom: 12px; }
 .crm-form .form-grid-2 { margin-bottom: 20px; }
+.crm-buttons, .crm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.crm-actions { margin-top: 18px; }
+.crm-tabs { display: flex; gap: 26px; margin-bottom: 24px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.crm-tabs a { padding: 10px 0; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.crm-tabs a[aria-current] { color: var(--text-1); border-color: var(--lavender-ink); }
+.crm-end { text-align: right; }
+.crm-timeline { list-style: none; margin: 0; padding: 0; font-size: 14px; overflow-wrap: anywhere; }
+.crm-timeline li { padding: 18px 0; border-top: 1px solid var(--border); }
+.crm-timeline li:first-child { border-top: 0; padding-top: 4px; }
+.crm-timeline time { display: block; margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.crm-body { margin-top: 10px; color: var(--text-2); }

@@ -12,11 +12,23 @@
       {% if profile.primary %}<span class="pill tc-lav">{% translate "Primary" %}</span>{% endif %}
       {% if profile.billing_contact %}<span class="pill tc-sky">{% translate "Billing" %}</span>{% endif %}</div>
   </div>
-  <a href="{% url 'crm:contact_edit' person.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:contact_edit' person.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'crm:follow_up_create' company.slug %}?contact={{ person.pk }}" class="btn btn-outline">{% translate "New follow-up" %}</a>
+    <a href="{% url 'crm:activity_log' company.slug %}?contact={{ person.pk }}" class="btn btn-lav">{% translate "Log activity" %}</a>
+  </div>
 </div>
 
 <div class="td-layout crm-layout fade-in d2">
   <div class="td-col">
+    {% if tasks %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Follow-ups" %}</h2>
+      {% include "crm/_tasks.html" %}
+    </section>{% endif %}
+    {% if activities %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Activity" %}</h2>
+      <ol class="crm-timeline">{% for row in activities %}<li>{% include "crm/timeline/activity.html" %}<time datetime="{{ row.done_at|date:'c' }}">{{ row.done_at|date:"j M Y, H:i" }}</time></li>{% endfor %}</ol>
+    </section>{% endif %}
     <section class="form-card">
       <h2 class="form-card-title">{% translate "Their tickets" %}</h2>
       {% include "crm/_tickets.html" %}

@@ -5,7 +5,7 @@ from apps.tenancy.access import staff_of
 from .models import Notification
 
 
-def notify(recipients, verb, actor=None, ticket=None):
+def notify(recipients, verb, actor=None, ticket=None, organization=None, link=""):
     """Create notifications, skipping self-notifications and missing recipients.
 
     ``recipients`` is one user or any iterable of users; returns the rows made.
@@ -21,7 +21,14 @@ def notify(recipients, verb, actor=None, ticket=None):
         if actor is not None and actor.pk == recipient.pk:
             continue
         created.append(
-            Notification.objects.create(recipient=recipient, actor=actor, verb=verb, ticket=ticket)
+            Notification.objects.create(
+                recipient=recipient,
+                actor=actor,
+                verb=verb[:255],
+                ticket=ticket,
+                organization=organization,
+                link=link,
+            )
         )
     return created
 
@@ -48,5 +55,6 @@ def notify_ticket_participants(ticket, verb, actor=None, exclude=None):
 def visible_notes(request):
     """The person's notifications, without those of organizations they left."""
     return request.user.notifications.filter(
-        Q(ticket=None) | Q(ticket__organization__in=request.organizations)
+        Q(ticket=None) | Q(ticket__organization__in=request.organizations),
+        Q(organization=None) | Q(organization__in=request.organizations),
     )

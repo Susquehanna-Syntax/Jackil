@@ -2,6 +2,7 @@ import re
 
 from django import forms
 from django.db import transaction
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.inbox.ingest import get_or_create_requester
@@ -9,7 +10,7 @@ from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
 
-from .models import CompanyProfile, ContactProfile
+from .models import Activity, CompanyProfile, ContactProfile
 
 
 def _style(fields):
@@ -165,3 +166,51 @@ class ContactForm(forms.ModelForm):
         profile.user.save(update_fields=[*self.ON_USER, "updated_at"])
         profile.save()
         return profile
+
+
+class ActivityForm(forms.ModelForm):
+    """Something that happened, or a follow-up when the instance is one."""
+
+    class Meta:
+        model = Activity
+        fields = ["kind", "subject", "contact", "done_at", "due_at", "owner", "body"]
+        widgets = {
+            "body": forms.Textarea(attrs={"rows": 6}),
+            **dict.fromkeys(
+                ("done_at", "due_at"),
+                forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            ),
+        }
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        activity = self.instance
+        for name in ("kind", "done_at") if activity.is_task else ("due_at", "owner"):
+            del self.fields[name]
+        organization = activity.organization
+        people = User.objects.filter(organization=organization, role="customer", is_active=True)
+        self.fields["contact"].queryset = people.order_by("first_name", "username")
+        if activity.is_task:
+            self.fields["due_at"].required = True
+            staff = staff_of(organization).filter(is_active=True)
+            self.fields["owner"].queryset = staff.order_by("username")
+        else:
+            self.fields["kind"].choices = Activity.LOG_KINDS
+            self.fields["done_at"].required = True
+        _style(self.fields)
+
+    def clean_done_at(self):
+        when = self.cleaned_data["done_at"]
+        if when and when > timezone.now():
+            raise forms.ValidationError("That is still to come. Add a follow-up instead.")
+        return when
+
+    def save(self, commit=True):
+        activity = self.instance
+        if activity._state.adding:
+            activity.created_by = self.user
+        if {"due_at", "owner"} & set(self.changed_data):
+            activity.reminded_at = None
+        activity.save()
+        return activity

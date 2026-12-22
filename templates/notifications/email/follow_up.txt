@@ -1,0 +1,10 @@
+{% autoescape off %}Follow-up due: {{ task.subject }} ({{ company.name }})
+
+{{ task.subject }}
+Company: {{ company.name }}
+Due: {{ task.due_at|date:"j M Y, H:i T" }}
+{% if task.body %}
+{{ task.body }}
+{% endif %}
+{{ url }}
+{% endautoescape %}

@@ -4,6 +4,7 @@ import signal
 import threading
 import time
 
+from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connection
@@ -30,10 +31,14 @@ def _env_seconds(name, default):
     return int(raw) if raw.strip().isdigit() else default
 
 
+#: Jobs of apps an installation can leave out.
+OPTIONAL_JOBS = ["crm_reminders"] if apps.is_installed("apps.crm") else []
+
+
 class Command(BaseCommand):
     help = (
         "Run poll_inbox, process_outbox, check_sla, run_automation_timers, "
-        "send_scheduled_reports and deliver_webhooks on an interval until stopped."
+        "send_scheduled_reports, crm_reminders and deliver_webhooks on an interval until stopped."
     )
 
     def __init__(self, *args, **kwargs):
@@ -80,6 +85,7 @@ class Command(BaseCommand):
                 "check_sla",
                 "run_automation_timers",
                 "send_scheduled_reports",
+                *OPTIONAL_JOBS,
                 "deliver_webhooks",
             ):
                 self._run_job(name)
@@ -103,6 +109,7 @@ class Command(BaseCommand):
                 "check_sla": sla_interval,
                 "run_automation_timers": TIMER_SECONDS,
                 "send_scheduled_reports": TIMER_SECONDS,
+                **dict.fromkeys(OPTIONAL_JOBS, TIMER_SECONDS),
             }
         )
         for sender in senders:

@@ -12,6 +12,8 @@ from apps.licensing.gates import business_page
 from apps.tenancy.access import STAFF_ROLES
 from apps.tenancy.models import Organization
 
+from .models import Activity
+
 
 def crm_page(view):
     """Staff only, and only in SQSY Business."""
@@ -43,6 +45,15 @@ def company_or_404(request, slug):
 
 def contact_or_404(request, pk):
     return get_object_or_404(contacts(request).select_related("organization"), pk=pk)
+
+
+def activity_or_404(request, pk):
+    rows = Activity.objects.filter(organization__in=companies(request))
+    return get_object_or_404(rows.select_related("organization", "owner"), pk=pk)
+
+
+def can_delete_activity(user, activity) -> bool:
+    return user.role == "admin" or activity.created_by_id == user.pk
 
 
 def can_add_companies(request) -> bool:

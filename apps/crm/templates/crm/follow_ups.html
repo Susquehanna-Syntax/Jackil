@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "My follow-ups" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "My follow-ups" %}</div>
+    <div class="crm-sub">{% translate "What you said you would do, soonest first" %}</div>
+  </div>
+</div>
+{% include "crm/_tabs.html" %}
+{% if page.object_list %}
+<div class="form-card crm-card fade-in d2">{% include "crm/_tasks.html" with tasks=page from_list=True %}</div>
+{% include "crm/_pages.html" %}
+{% else %}
+<div class="empty-state fade-in d2"><h3>{% translate "Nothing to follow up" %}</h3><p>{% translate "Add one from a company's page and you will be reminded when it is due." %}</p></div>
+{% endif %}
+{% endblock %}

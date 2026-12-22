@@ -12,14 +12,15 @@
   {% if form.non_field_errors %}<div class="message message-error">{{ form.non_field_errors }}</div>{% endif %}
   <div class="form-card">
     <div class="form-grid-2">
-      {% for field in form %}{% if field.name != "notes" and field.widget_type != "checkbox" %}{% include "console/_field.html" %}{% endif %}{% endfor %}
+      {% for field in form %}{% if field.widget_type != "textarea" and field.widget_type != "checkbox" %}{% include "console/_field.html" %}{% endif %}{% endfor %}
     </div>
     {% for field in form %}{% if field.widget_type == "checkbox" %}
     <label class="crm-check">{{ field }} {{ field.label }}</label>
     {% if field.errors %}<div class="field-error">{{ field.errors|striptags }}</div>{% endif %}
     {% endif %}{% endfor %}
-    {% include "console/_field.html" with field=form.notes %}
+    {% for field in form %}{% if field.widget_type == "textarea" %}{% include "console/_field.html" %}{% endif %}{% endfor %}
   </div>
   <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
 </form>
+{% block after %}{% endblock %}
 {% endblock %}

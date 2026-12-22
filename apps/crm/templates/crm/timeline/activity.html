@@ -1,0 +1,4 @@
+{% load i18n %}
+<div><span class="pill {% if row.is_task %}tc-mint{% else %}tc-lav{% endif %}">{{ row.get_kind_display }}</span> <a href="{% url 'crm:activity_edit' row.pk %}">{{ row.subject }}</a></div>
+{% if row.body %}<div class="crm-body">{{ row.body|linebreaksbr }}</div>{% endif %}
+<div class="crm-sub">{% firstof row.owner.get_full_name row.owner.username row.created_by.get_full_name row.created_by.username %}{% if row.contact %} · {{ row.contact.get_full_name|default:row.contact.username }}{% endif %}</div>

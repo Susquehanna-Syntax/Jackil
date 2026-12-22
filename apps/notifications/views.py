@@ -21,7 +21,7 @@ def notification_open(request, pk):
         return redirect(
             path_in(request, note.ticket.organization, "tickets:ticket_detail", pk=note.ticket_id)
         )
-    return redirect("notifications:list")
+    return redirect(note.link or "notifications:list")
 
 
 @login_required

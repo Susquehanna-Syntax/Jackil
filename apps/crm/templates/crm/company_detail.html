@@ -10,11 +10,21 @@
     <div class="page-title">{{ company.name }}</div>
     <div class="crm-sub">{% include "crm/_status.html" %} {{ profile.industry }}</div>
   </div>
-  <a href="{% url 'crm:company_edit' company.slug %}" class="btn btn-outline">{% translate "Edit" %}</a>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:company_edit' company.slug %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'crm:activity_log' company.slug %}" class="btn btn-lav">{% translate "Log activity" %}</a>
+  </div>
 </div>
 
 <div class="td-layout crm-layout fade-in d2">
   <div class="td-col">
+    <section class="form-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Follow-ups" %}</h2>
+        <a href="{% url 'crm:follow_up_create' company.slug %}" class="btn btn-outline">{% translate "New follow-up" %}</a>
+      </div>
+      {% if tasks %}{% include "crm/_tasks.html" %}{% else %}<p class="form-card-hint">{% translate "Nothing planned." %}</p>{% endif %}
+    </section>
     <section class="form-card">
       <div class="crm-card-head">
         <h2 class="form-card-title">{% translate "Contacts" %}</h2>
@@ -40,8 +50,9 @@
       {% endif %}
     </section>
     <section class="form-card">
-      <h2 class="form-card-title">{% translate "Recent tickets" %}</h2>
-      {% include "crm/_tickets.html" %}
+      <h2 class="form-card-title">{% translate "Timeline" %}</h2>
+      {% include "crm/_timeline.html" %}
+      {% if more %}<a href="{% url 'crm:company_timeline' company.slug %}">{% translate "The whole timeline" %}</a>{% endif %}
     </section>
   </div>
   <aside class="td-col">

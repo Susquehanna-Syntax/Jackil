@@ -119,6 +119,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   owner, billing details and contacts, and see their recent tickets in one place. A
   client is an organization, so adding one gives it its own ticket keys. Staff see the
   companies whose team they are on, and a client's ticket links to its company.
+- **CRM: activities and follow-ups** (SQSY Business). Log calls, meetings and emails
+  with a client, plan follow-ups, and be reminded in Jackil and by email when one is
+  due. Each company has one timeline with its activities and tickets.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a

@@ -16,6 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import Department
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
+from apps.crm.models import Activity
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -54,6 +55,12 @@ ROWS = {
     "tickets:macro_render": lambda t: [],
     "crm:company_detail": lambda t: [t.org_b.slug],
     "crm:company_edit": lambda t: [t.org_b.slug],
+    "crm:company_timeline": lambda t: [t.org_b.slug],
+    "crm:activity_log": lambda t: [t.org_b.slug],
+    "crm:follow_up_create": lambda t: [t.org_b.slug],
+    "crm:activity_edit": lambda t: [t.activity.pk],
+    "crm:activity_delete": lambda t: [t.activity.pk],
+    "crm:follow_up_done": lambda t: [t.activity.pk],
     "crm:contact_create": lambda t: [t.org_b.slug],
     "crm:contact_detail": lambda t: [t.theirs.created_by_id],
     "crm:contact_edit": lambda t: [t.theirs.created_by_id],
@@ -200,6 +207,7 @@ LISTS = {
     "reports:api_index": (_none, ""),
     "timetracking:report": (_none, ""),
     "crm:company_list": (_none, ""),
+    "crm:follow_ups": (_none, ""),
     "timetracking:report-csv": (_none, ""),
 }
 
@@ -298,6 +306,13 @@ class IsolationTests(OneOfEach):
         )
         self.policy = SLAPolicy.objects.create(organization=org, name="Beta SLA")
         self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
+        self.activity = Activity.objects.create(
+            organization=org,
+            kind="task",
+            subject="Beta follow-up",
+            due_at=timezone.now(),
+            owner=self.admin_b,
+        )
         self.macro = Macro.objects.create(organization=org, name="Beta macro", body="x")
         self.rule = AutomationRule.objects.create(
             organization=org, name="Beta rule", trigger="on_reply", actions=[]
