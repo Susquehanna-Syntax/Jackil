@@ -176,9 +176,20 @@ class OutboundCCTests(TestCase):
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.cc, "other@example.com")
 
-    def test_a_new_ticket_keeps_who_was_copied(self):
-        result = ingest_email(_raw(to="support@acme.com", cc="other@example.com"), self.inbox)
-        self.assertEqual(result["ticket"].cc, "other@example.com")
+    def test_whom_a_new_ticket_copied_is_for_staff_to_add(self):
+        """Its From may be forged by the person on CC, who would get the answer."""
+        raw = _raw(sender=self.requester.email, to="support@acme.com", cc="other@example.com")
+        ticket = ingest_email(raw, self.inbox)["ticket"]
+        self.assertEqual(ticket.cc, "")
+        url = reverse("tickets:ticket_detail", args=[ticket.pk])
+        offer = 'data-addresses="other@example.com"'
+        self.client.force_login(self.requester)
+        self.assertNotContains(self.client.get(url), offer)
+        self.client.force_login(self.agent)
+        self.assertContains(self.client.get(url), offer)
+        ticket.cc = "other@example.com"
+        ticket.save()
+        self.assertNotContains(self.client.get(url), offer)
 
     def test_colleagues_and_autoresponders_add_nobody(self):
         to = self.inbox.reply_to_address(self.ticket)

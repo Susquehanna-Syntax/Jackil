@@ -206,3 +206,9 @@ class AuditLogTests(TestCase):
         Ticket.objects.filter(pk=self.ticket.pk).update(title="=1+1")
         content = b"".join(self.client.get(self.url(), {"format": "csv"}).streaming_content)
         self.assertIn(b"'=1+1", content)
+
+    def test_very_old_pages_are_for_the_csv(self):
+        self.enable_business()
+        with patch("apps.tickets.audit._rows", return_value=[]) as rows:
+            self.client.get(self.url(), {"page": "99999"})
+        self.assertEqual(rows.call_args.kwargs["limit"], 100 * 100 + 1)

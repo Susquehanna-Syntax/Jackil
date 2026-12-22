@@ -28,6 +28,16 @@ def clean_addresses(text):
     return addresses
 
 
+def copied_only(ticket):
+    """Whom the customer's emails also went to, but who isn't on the ticket's CC."""
+    lists = (
+        ticket.messages.filter(kind="incoming_email").exclude(cc="").values_list("cc", flat=True)
+    )
+    known = split_addresses(ticket.cc)
+    copied = split_addresses(",".join(lists.order_by("created_at")))
+    return [address for address in copied if address not in known][:MAX_ADDRESSES]
+
+
 def is_address(text):
     try:
         validate_email(text)

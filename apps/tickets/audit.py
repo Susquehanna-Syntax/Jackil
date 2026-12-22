@@ -18,6 +18,8 @@ from . import permissions
 from .models import TicketEvent
 
 PAGE_SIZE = 100
+# Each page reads all the newer ones too; the CSV holds everything.
+MAX_PAGE = 100
 CSV_HEADER = ["Key", "Title", "Field", "Old", "New", "Actor", "Time"]
 
 
@@ -34,7 +36,7 @@ def audit_log(request):
 
     page = request.GET.get("page", "")
     page = int(page) if page.isdecimal() and len(page) < 6 else 1
-    page = max(page, 1)
+    page = min(max(page, 1), MAX_PAGE)
     # One more than fits tells whether there is a next page.
     rows = list(_rows(request, limit=page * PAGE_SIZE + 1))[(page - 1) * PAGE_SIZE :]
     context = {
@@ -42,7 +44,9 @@ def audit_log(request):
         "filters": {name: request.GET.get(name, "") for name in ("from", "to", "actor")},
         "csv_query": _query(request, format="csv"),
         "newer_query": _query(request, page=page - 1) if page > 1 else "",
-        "older_query": _query(request, page=page + 1) if len(rows) > PAGE_SIZE else "",
+        "older_query": _query(request, page=page + 1)
+        if len(rows) > PAGE_SIZE and page < MAX_PAGE
+        else "",
     }
     return render(request, "tickets/audit.html", context)
 

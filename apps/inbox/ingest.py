@@ -508,9 +508,10 @@ def ingest_email(raw_bytes, inbox=None):
             and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
         )
         cc = _others(parsed, ticket)
-        # Whoever is on CC gets every reply from now on. So a From that matches,
-        # which anyone can forge, is not enough to add people to a ticket.
-        if (created_ticket or was_sent_the_thread) and not staff_note and not automatic:
+        # Whoever is on CC gets every reply from now on, and anyone can forge a
+        # From. So only someone who was sent the thread adds people themselves;
+        # the ticket page offers the others to staff (recipients.py, copied_only).
+        if was_sent_the_thread and not staff_note and not automatic:
             _add_cc(ticket, cc)
         message = TicketMessage.objects.create(
             ticket=ticket,

@@ -102,9 +102,10 @@
 - `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
-- CC and BCC on replies. People copied on a customer's email stay on the ticket
-  and get the replies; staff can change the list above Send, and add BCC, which
-  only staff see. (#44)
+- CC and BCC on replies. Whom a customer copies when answering our email
+  stays on the ticket and gets the replies. On a new ticket staff are offered
+  those addresses instead, because its sender can be forged. Staff can change the
+  list above Send, and add BCC, which only staff see. (#44)
 - Emails to staff when a ticket is assigned to them, and when a new ticket in a
   department has nobody: to the department's members (set in the Django admin), or
   every agent if it has none. Everyone can turn each kind off in their profile.

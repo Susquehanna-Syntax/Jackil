@@ -25,7 +25,7 @@ from . import permissions
 from .events import ticket_department_changed
 from .filters import filter_tickets, tag_matches
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
-from .recipients import clean_addresses, join_addresses
+from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
@@ -243,6 +243,7 @@ def ticket_detail(request, pk):
         "can_manage": permissions.can_manage_ticket(request.user),
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
+        "copied_only": ", ".join(copied_only(ticket)) if permissions.is_staff(request.user) else "",
         "agents": agents,
         "orphaned_message_ids": _orphaned_message_ids(thread),
         "rating": rating,
