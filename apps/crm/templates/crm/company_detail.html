@@ -27,6 +27,17 @@
     </section>
     <section class="form-card">
       <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Deals" %}</h2>
+        <a href="{% url 'crm:company_deal_create' company.slug %}" class="btn btn-outline">{% translate "New deal" %}</a>
+      </div>
+      {% if deals %}
+      <table class="rt-table crm-table"><tbody>
+        {% for deal in deals %}<tr><td><a href="{% url 'crm:deal_detail' deal.pk %}">{{ deal.title }}</a></td><td>{% include "crm/_stage.html" with stage=deal.stage %}</td><td class="crm-end">{% include "crm/_amounts.html" with one_time=deal.amount_one_time monthly=deal.amount_monthly %}</td></tr>{% endfor %}
+      </tbody></table>
+      {% else %}<p class="form-card-hint">{% translate "No deals yet." %}</p>{% endif %}
+    </section>
+    <section class="form-card">
+      <div class="crm-card-head">
         <h2 class="form-card-title">{% translate "Contacts" %}</h2>
         <a href="{% url 'crm:contact_create' company.slug %}" class="btn btn-outline">{% translate "New contact" %}</a>
       </div>

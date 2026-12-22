@@ -10,7 +10,8 @@ from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
 
-from .models import Activity, CompanyProfile, ContactProfile
+from . import deals
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Stage
 
 
 def _style(fields):
@@ -168,12 +169,17 @@ class ContactForm(forms.ModelForm):
         return profile
 
 
+def people_at(organization):
+    people = User.objects.filter(organization=organization, role="customer", is_active=True)
+    return people.order_by("first_name", "username")
+
+
 class ActivityForm(forms.ModelForm):
     """Something that happened, or a follow-up when the instance is one."""
 
     class Meta:
         model = Activity
-        fields = ["kind", "subject", "contact", "done_at", "due_at", "owner", "body"]
+        fields = ["kind", "subject", "contact", "deal", "done_at", "due_at", "owner", "body"]
         widgets = {
             "body": forms.Textarea(attrs={"rows": 6}),
             **dict.fromkeys(
@@ -189,8 +195,8 @@ class ActivityForm(forms.ModelForm):
         for name in ("kind", "done_at") if activity.is_task else ("due_at", "owner"):
             del self.fields[name]
         organization = activity.organization
-        people = User.objects.filter(organization=organization, role="customer", is_active=True)
-        self.fields["contact"].queryset = people.order_by("first_name", "username")
+        self.fields["contact"].queryset = people_at(organization)
+        self.fields["deal"].queryset = Deal.objects.for_org(organization)
         if activity.is_task:
             self.fields["due_at"].required = True
             staff = staff_of(organization).filter(is_active=True)
@@ -214,3 +220,80 @@ class ActivityForm(forms.ModelForm):
             activity.reminded_at = None
         activity.save()
         return activity
+
+
+class DealForm(forms.ModelForm):
+    """*companies* are the ones to choose from, for a deal that has none yet."""
+
+    class Meta:
+        model = Deal
+        fields = [
+            "title",
+            "organization",
+            "stage",
+            "contact",
+            "owner",
+            "amount_one_time",
+            "amount_monthly",
+            "expected_close",
+            "source",
+            "notes",
+        ]
+        widgets = {
+            "notes": forms.Textarea(attrs={"rows": 4}),
+            "expected_close": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
+
+    def __init__(self, *args, user, companies, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        if self.instance.organization_id:
+            organization = self.instance.organization
+            del self.fields["organization"]
+            self.fields["contact"].queryset = people_at(organization)
+            self.fields["owner"].queryset = staff_of(organization).order_by("username")
+        else:
+            # Who can be chosen depends on the company, so that comes after.
+            del self.fields["contact"], self.fields["owner"]
+            self.fields["organization"].queryset = companies.order_by("name")
+        if self.instance.pk:
+            del self.fields["stage"]
+        else:
+            stages = Stage.objects.filter(kind=Stage.OPEN).select_related("pipeline")
+            field = self.fields["stage"]
+            field.queryset = stages.order_by("-pipeline__is_default", "pipeline__name", "order")
+            if len({stage.pipeline_id for stage in field.queryset}) > 1:
+                field.label_from_instance = lambda stage: f"{stage.pipeline}: {stage}"
+            field.initial = field.queryset.first()
+            field.empty_label = None
+        _style(self.fields)
+
+    def save(self, commit=True):
+        if self.instance.pk:
+            self.instance.save(update_fields=[*self.fields, "updated_at"])
+        else:
+            deals.start(self.instance, self.user)
+        return self.instance
+
+
+class MoveForm(forms.Form):
+    stage = forms.ModelChoiceField(Stage.objects.none(), empty_label=None)
+    lost_reason = forms.CharField(
+        label="Why was it lost?",
+        max_length=300,
+        required=False,
+        help_text="Only for a lost deal.",
+    )
+
+    def __init__(self, *args, deal, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.deal, self.user = deal, user
+        self.fields["stage"].queryset = Stage.objects.filter(pipeline=deal.stage.pipeline_id)
+        _style(self.fields)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("stage") and not self.errors:
+            # Everything is checked there, so there is nothing left for a save().
+            deals.move(self.deal, data["stage"], self.user, data["lost_reason"])
+        return data

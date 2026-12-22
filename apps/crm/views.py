@@ -1,8 +1,12 @@
+import json
+from datetime import timedelta
+from decimal import Decimal
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,22 +20,27 @@ from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket
 from apps.tickets.services import CLOSED_STATUSES
 
+from . import deals as sales
 from .access import (
     activity_or_404,
     can_add_companies,
-    can_delete_activity,
+    can_delete,
     companies,
     company_or_404,
     contact_or_404,
     contacts,
     crm_page,
+    deal_or_404,
+    deals,
     status_filter,
 )
-from .forms import ActivityForm, CompanyForm, ContactForm
-from .models import Activity, CompanyProfile, ContactProfile
+from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Pipeline
 from .timeline import Timeline
 
 RECENT = 10
+#: How long the board still shows a deal that was won or lost.
+CLOSED_SHOWN = timedelta(days=30)
 
 
 @crm_page
@@ -116,7 +125,9 @@ def _with_addresses(request, tickets):
 
 def _addressed(request, entries):
     """Timeline *entries*, where those about a ticket link to it."""
-    _with_addresses(request, [entry["row"] for entry in entries if entry["kind"] != "activity"])
+    _with_addresses(
+        request, [entry["row"] for entry in entries if entry["kind"] in ("opened", "resolved")]
+    )
     return entries
 
 
@@ -139,6 +150,7 @@ def company_detail(request, slug):
             "profile": CompanyProfile.of(organization),
             "contacts": people.order_by("-crm_contact__primary", "first_name", "username"),
             "tasks": _open_tasks(Activity.objects.for_org(organization)),
+            "deals": Deal.objects.for_org(organization).select_related("stage", "owner"),
             "entries": _addressed(request, timeline[:RECENT]),
             "more": timeline.count() > RECENT,
             "team": staff_of(organization).order_by("username"),
@@ -221,6 +233,9 @@ def _activity_form(request, activity, title):
         wanted = request.GET.get("contact", "")
         about = contacts(request).filter(organization=organization)
         activity.contact = about.filter(pk=wanted).first() if wanted.isdecimal() else None
+        wanted = request.GET.get("deal", "")
+        theirs = Deal.objects.for_org(organization)
+        activity.deal = theirs.filter(pk=wanted).first() if wanted.isdecimal() else None
     form = ActivityForm(request.POST or None, instance=activity, user=request.user)
     if form.is_valid():
         form.save()
@@ -234,6 +249,8 @@ def _activity_form(request, activity, title):
                 link=link.removeprefix(request.organization_prefix),
             )
         messages.success(request, "Saved.")
+        if activity.deal_id:
+            return redirect("crm:deal_detail", activity.deal_id)
         return redirect("crm:company_detail", organization.slug)
     return render(
         request,
@@ -243,7 +260,7 @@ def _activity_form(request, activity, title):
             "title": title,
             "company": organization,
             "activity": activity,
-            "can_delete": not adding and can_delete_activity(request.user, activity),
+            "can_delete": not adding and can_delete(request.user, activity),
         },
     )
 
@@ -290,8 +307,139 @@ def follow_up_done(request, pk):
 @require_POST
 def activity_delete(request, pk):
     activity = activity_or_404(request, pk)
-    if not can_delete_activity(request.user, activity):
+    if not can_delete(request.user, activity):
         raise PermissionDenied
     activity.delete()
     messages.success(request, "Deleted.")
     return redirect("crm:company_detail", activity.organization.slug)
+
+
+@crm_page
+def pipeline(request):
+    pipelines = list(Pipeline.objects.all())
+    if not pipelines:
+        raise Http404("Every pipeline was deleted.")
+    wanted, owner = request.GET.get("pipeline", ""), request.GET.get("owner", "")
+    shown = next((one for one in pipelines if str(one.pk) == wanted), pipelines[0])
+    here = deals(request).filter(stage__pipeline=shown)
+    rows = here.filter(Q(closed_at=None) | Q(closed_at__gte=timezone.now() - CLOSED_SHOWN))
+    if owner.isdecimal():
+        rows = rows.filter(owner=owner)
+    stages = list(shown.stages.all())
+    columns = {stage.pk: stage for stage in stages}
+    for stage in stages:
+        stage.cards, stage.one_time, stage.monthly = [], Decimal(0), Decimal(0)
+    for deal in rows.select_related("organization", "owner"):
+        stage = columns[deal.stage_id]
+        stage.cards.append(deal)
+        stage.one_time += deal.amount_one_time
+        stage.monthly += deal.amount_monthly
+    owners = User.objects.filter(crm_owned_deals__in=here).distinct().order_by("username")
+    return render(
+        request,
+        "crm/pipeline.html",
+        {
+            "stages": stages,
+            "pipelines": pipelines,
+            "shown": shown,
+            "owners": owners,
+            "owner": owner,
+            "days": CLOSED_SHOWN.days,
+        },
+    )
+
+
+@crm_page
+def forecast(request):
+    rows, total = sales.forecast(deals(request), timezone.localdate())
+    return render(request, "crm/forecast.html", {"rows": rows, "total": total})
+
+
+@crm_page
+def deal_create(request, slug=None):
+    organization = company_or_404(request, slug) if slug else None
+    deal = Deal(organization=organization, owner=request.user)
+    form = DealForm(
+        request.POST or None, instance=deal, user=request.user, companies=companies(request)
+    )
+    if form.is_valid():
+        deal = form.save()
+        messages.success(request, "Deal added.")
+        return redirect("crm:deal_detail", deal.pk)
+    context = {"form": form, "title": "New deal", "company": organization}
+    return render(request, "crm/form.html", context)
+
+
+@crm_page
+def deal_edit(request, pk):
+    deal = deal_or_404(request, pk)
+    form = DealForm(
+        request.POST or None, instance=deal, user=request.user, companies=companies(request)
+    )
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Deal saved.")
+        return redirect("crm:deal_detail", pk)
+    context = {"form": form, "title": "Edit deal", "company": deal.organization}
+    return render(request, "crm/form.html", context)
+
+
+@crm_page
+def deal_detail(request, pk):
+    deal = deal_or_404(request, pk)
+    activities = deal.activities.filter(organization=deal.organization)
+    done = activities.exclude(done_at=None).select_related("contact", "created_by", "owner")
+    return render(
+        request,
+        "crm/deal_detail.html",
+        {
+            "deal": deal,
+            "company": deal.organization,
+            "events": deal.events.select_related("actor"),
+            "tasks": _open_tasks(activities),
+            "activities": done,
+            "can_delete": can_delete(request.user, deal),
+        },
+    )
+
+
+@crm_page
+def deal_move(request, pk):
+    """From the form, or as JSON from a card dropped on another column."""
+    deal = deal_or_404(request, pk)
+    dropped = request.content_type == "application/json"
+    if dropped:
+        try:
+            data = json.loads(request.body)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return JsonResponse({"error": "Not a move."}, status=400)
+    else:
+        data = request.POST or None
+    initial = {
+        "stage": request.GET.get("stage") or deal.stage_id,
+        "lost_reason": deal.lost_reason,
+    }
+    form = MoveForm(data, initial=initial, deal=deal, user=request.user)
+    if dropped:
+        if form.is_valid():
+            return JsonResponse({"stage": form.cleaned_data["stage"].pk})
+        error = " ".join(text for errors in form.errors.values() for text in errors)
+        return JsonResponse({"error": error}, status=400)
+    if form.is_valid():
+        messages.success(request, f"{deal.title} moved to {form.cleaned_data['stage']}.")
+        return redirect("crm:deal_detail", pk)
+    context = {"form": form, "title": f"Move {deal.title}", "company": deal.organization}
+    return render(request, "crm/form.html", context)
+
+
+@crm_page
+@require_POST
+def deal_delete(request, pk):
+    deal = deal_or_404(request, pk)
+    if not can_delete(request.user, deal):
+        raise PermissionDenied
+    deal.delete()
+    messages.success(request, "Deleted.")
+    return redirect("crm:company_detail", deal.organization.slug)

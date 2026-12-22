@@ -152,6 +152,9 @@ class Activity(models.Model):
     kind = models.CharField(max_length=10, choices=KIND_CHOICES)
     subject = models.CharField(max_length=200)
     body = models.TextField("details", blank=True, default="")
+    deal = models.ForeignKey(
+        "crm.Deal", on_delete=models.SET_NULL, null=True, blank=True, related_name="activities"
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -192,3 +195,134 @@ class Activity(models.Model):
     @property
     def overdue(self):
         return self.done_at is None and self.due_at is not None and self.due_at < timezone.now()
+
+
+class Pipeline(models.Model):
+    """The stages a sale goes through. Shared by every company."""
+
+    name = models.CharField(max_length=100, unique=True)
+    is_default = models.BooleanField("the default", default=False)
+
+    class Meta:
+        ordering = ["-is_default", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=models.Q(is_default=True),
+                name="uniq_default_crm_pipeline",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Stage(models.Model):
+    OPEN, WON, LOST = "open", "won", "lost"
+    KIND_CHOICES = [(OPEN, "Open"), (WON, "Won"), (LOST, "Lost")]
+
+    pipeline = models.ForeignKey(Pipeline, on_delete=models.CASCADE, related_name="stages")
+    name = models.CharField(max_length=60)
+    order = models.PositiveSmallIntegerField(default=0)
+    probability = models.PositiveSmallIntegerField(
+        "chance of winning (%)", default=0, validators=[MaxValueValidator(100)]
+    )
+    kind = models.CharField(max_length=4, choices=KIND_CHOICES, default=OPEN)
+
+    class Meta:
+        ordering = ["pipeline", "order", "pk"]
+
+    def __str__(self):
+        return self.name
+
+
+class Deal(models.Model):
+    """Work a company may buy. Its stage changes only through ``deals.move``."""
+
+    SOURCE_CHOICES = [
+        ("referral", "Referral"),
+        ("website", "Website"),
+        ("inbound", "Inbound email"),
+        ("outbound", "Outbound"),
+        ("partner", "Partner"),
+        ("other", "Other"),
+    ]
+    AMOUNT = {
+        "max_digits": 12,
+        "decimal_places": 2,
+        "default": 0,
+        "validators": [MinValueValidator(0)],
+    }
+
+    organization = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.CASCADE,
+        related_name="crm_deals",
+        verbose_name="company",
+    )
+    contact = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_deals",
+    )
+    title = models.CharField(max_length=200)
+    stage = models.ForeignKey(Stage, on_delete=models.PROTECT, related_name="deals")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_owned_deals",
+    )
+    amount_one_time = models.DecimalField("one-time amount", **AMOUNT)
+    amount_monthly = models.DecimalField("monthly amount", **AMOUNT)
+    expected_close = models.DateField(null=True, blank=True)
+    source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="other")
+    notes = models.TextField(blank=True, default="")
+    lost_reason = models.CharField("why it was lost", max_length=300, blank=True, default="")
+    closed_at = models.DateTimeField(null=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = [models.F("expected_close").asc(nulls_last=True), "pk"]
+        indexes = [models.Index(fields=["organization", "stage"])]
+
+    def __str__(self):
+        return self.title
+
+
+class DealEventQuerySet(TenantQuerySet):
+    organization_path = "deal__organization"
+
+
+class DealEvent(models.Model):
+    """One move of a deal. The names are kept as they were then."""
+
+    deal = models.ForeignKey(Deal, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    #: Empty for the stage it started in.
+    from_stage = models.CharField(max_length=60, blank=True, default="")
+    to_stage = models.CharField(max_length=60)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    objects = models.Manager.from_queryset(DealEventQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.deal}: {self.from_stage} → {self.to_stage}"

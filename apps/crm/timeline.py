@@ -10,7 +10,7 @@ from django.db.models import QuerySet
 
 from apps.tickets.models import Ticket
 
-from .models import Activity
+from .models import Activity, DealEvent
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,12 @@ def _opened(organization):
     return Source("opened", "crm/timeline/ticket.html", _tickets(organization), "created_at")
 
 
-SOURCES = [_activities, _resolved, _opened]
+def _moves(organization):
+    rows = DealEvent.objects.for_org(organization).select_related("deal", "actor")
+    return Source("deal", "crm/timeline/deal.html", rows, "created_at")
+
+
+SOURCES = [_activities, _moves, _resolved, _opened]
 
 
 class Timeline:

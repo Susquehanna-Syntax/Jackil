@@ -12,7 +12,7 @@ from apps.licensing.gates import business_page
 from apps.tenancy.access import STAFF_ROLES
 from apps.tenancy.models import Organization
 
-from .models import Activity
+from .models import Activity, Deal
 
 
 def crm_page(view):
@@ -52,8 +52,18 @@ def activity_or_404(request, pk):
     return get_object_or_404(rows.select_related("organization", "owner"), pk=pk)
 
 
-def can_delete_activity(user, activity) -> bool:
-    return user.role == "admin" or activity.created_by_id == user.pk
+def deals(request):
+    return Deal.objects.filter(organization__in=companies(request))
+
+
+def deal_or_404(request, pk):
+    rows = deals(request).select_related("organization", "stage__pipeline", "owner", "contact")
+    return get_object_or_404(rows, pk=pk)
+
+
+def can_delete(user, row) -> bool:
+    """An activity or a deal: whoever added it, or an admin."""
+    return user.role == "admin" or row.created_by_id == user.pk
 
 
 def can_add_companies(request) -> bool:

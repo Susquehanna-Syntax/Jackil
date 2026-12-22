@@ -12,7 +12,7 @@ from apps.tenancy.tests.test_config_scoping import TwoOrganizations
 from apps.tenancy.tests.test_ticket_scoping import make_org
 
 from .forms import ticket_prefix
-from .models import Activity, CompanyProfile, ContactProfile
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Stage
 
 COMPANY = {"name": "Acme Ltd", "status": "lead", "payment_terms_days": 30}
 CONTACT = {"first_name": "Cy", "last_name": "Young", "email": "Cy@acme.example"}
@@ -49,7 +49,12 @@ class DoorTests(CrmCase):
             yield reverse(f"crm:{name}", args=["beta"])
         for name in ("company_timeline", "activity_log", "follow_up_create"):
             yield reverse(f"crm:{name}", args=["beta"])
-        yield reverse("crm:follow_ups")
+        for name in ("follow_ups", "pipeline", "forecast", "deal_create"):
+            yield reverse(f"crm:{name}")
+        yield reverse("crm:company_deal_create", args=["beta"])
+        deal = Deal.objects.create(organization=self.org_b, title="x", stage=Stage.objects.first())
+        for name in ("deal_detail", "deal_edit", "deal_move"):
+            yield reverse(f"crm:{name}", args=[deal.pk])
         task = Activity.objects.create(organization=self.org_b, kind="task", subject="x")
         yield reverse("crm:activity_edit", args=[task.pk])
         for name in ("contact_detail", "contact_edit"):

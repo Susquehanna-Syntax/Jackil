@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import Department
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
-from apps.crm.models import Activity
+from apps.crm.models import Activity, Deal, Stage
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -58,6 +58,11 @@ ROWS = {
     "crm:company_timeline": lambda t: [t.org_b.slug],
     "crm:activity_log": lambda t: [t.org_b.slug],
     "crm:follow_up_create": lambda t: [t.org_b.slug],
+    "crm:company_deal_create": lambda t: [t.org_b.slug],
+    "crm:deal_detail": lambda t: [t.deal.pk],
+    "crm:deal_edit": lambda t: [t.deal.pk],
+    "crm:deal_move": lambda t: [t.deal.pk],
+    "crm:deal_delete": lambda t: [t.deal.pk],
     "crm:activity_edit": lambda t: [t.activity.pk],
     "crm:activity_delete": lambda t: [t.activity.pk],
     "crm:follow_up_done": lambda t: [t.activity.pk],
@@ -208,6 +213,9 @@ LISTS = {
     "timetracking:report": (_none, ""),
     "crm:company_list": (_none, ""),
     "crm:follow_ups": (_none, ""),
+    "crm:pipeline": (_none, ""),
+    "crm:forecast": (_none, ""),
+    "crm:deal_create": (_none, ""),
     "timetracking:report-csv": (_none, ""),
 }
 
@@ -260,6 +268,7 @@ SHARED = {
 
 #: Lists whose page names no row even to its own organization's admin.
 SILENT = {
+    "crm:forecast",  # only sums; apps/crm/test_deals.py
     "console:sla_settings",  # only numbers
     "tickets:customer_tickets",  # only what the reader sent in; test_ticket_scoping
     "tickets:dashboard",  # its tiles come from dashboards:widget-data
@@ -306,6 +315,9 @@ class IsolationTests(OneOfEach):
         )
         self.policy = SLAPolicy.objects.create(organization=org, name="Beta SLA")
         self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
+        self.deal = Deal.objects.create(
+            organization=org, title="Beta deal", stage=Stage.objects.first()
+        )
         self.activity = Activity.objects.create(
             organization=org,
             kind="task",

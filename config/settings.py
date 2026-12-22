@@ -263,6 +263,8 @@ AUTOMATION_WEBHOOK_ALLOW_PRIVATE = config(
     "AUTOMATION_WEBHOOK_ALLOW_PRIVATE", default=False, cast=bool
 )
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
+# What the CRM's amounts are in: an ISO 4217 code. Changing it converts nothing.
+CRM_CURRENCY = config("CRM_CURRENCY", default="USD").strip().upper()
 
 # Prefix the default organization's ticket keys (TKT-1042) start out with. Each
 # organization has its own, changed in the admin.

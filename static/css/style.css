@@ -2799,3 +2799,12 @@ a { text-decoration: none; }
 .crm-timeline li:first-child { border-top: 0; padding-top: 4px; }
 .crm-timeline time { display: block; margin-top: 6px; font-size: 12px; color: var(--text-3); }
 .crm-body { margin-top: 10px; color: var(--text-2); }
+.crm-col .bd-col-name { margin: 0; }
+.crm-sum { margin: 0 0 14px; }
+.crm-amount { margin-top: 10px; font-size: 13px; }
+.crm-move { font-size: 12.5px; }
+.crm-table th.crm-end { text-align: right; }
+.crm-table tfoot th { padding: 16px 10px; }
+.crm-col .bd-card-foot .crm-sub { margin-top: 0; }
+.crm-col .bd-card-foot .crm-sub:empty { display: none; }
+.crm-table tfoot th { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text-1); }

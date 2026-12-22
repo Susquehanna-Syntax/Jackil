@@ -122,6 +122,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **CRM: activities and follow-ups** (SQSY Business). Log calls, meetings and emails
   with a client, plan follow-ups, and be reminded in Jackil and by email when one is
   due. Each company has one timeline with its activities and tickets.
+- **CRM: sales pipeline** (SQSY Business). Drag deals from lead to won or lost, with
+  one-time and monthly amounts, and see what the open ones should bring in each of the
+  next six months. Winning a deal makes the company a client. `CRM_CURRENCY` sets the
+  currency.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a
