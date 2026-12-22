@@ -126,6 +126,21 @@ class HolidayWorkingMinutesTests(TestCase):
 
         self.assertEqual(result, datetime(2025, 1, 13, 10, 0, tzinfo=UTC))
 
+    def test_round_the_clock_stops_for_a_holiday(self):
+        schedule = _schedule(timezone="America/New_York", mode="24_7")
+        # The clocks go forward on 9 March 2025, so that day has 23 hours.
+        start = datetime(2025, 3, 9, 4, 0, tzinfo=UTC)  # Saturday, 23:00 there
+        self._holiday(schedule, date(2025, 3, 10))
+        for minutes, end in (
+            (60, datetime(2025, 3, 9, 5, 0, tzinfo=UTC)),
+            (24 * 60, datetime(2025, 3, 10, 4, 0, tzinfo=UTC)),
+            (25 * 60, datetime(2025, 3, 11, 5, 0, tzinfo=UTC)),
+        ):
+            with self.subTest(minutes=minutes):
+                due = add_working_minutes(start, minutes, schedule, [date(2025, 3, 10)])
+                self.assertEqual(due, end)
+                self.assertEqual(working_minutes_between(start, end, schedule), minutes)
+
     def test_no_holidays_argument_matches_old_behaviour(self):
         schedule = _schedule(timezone="UTC")
         start = datetime(2025, 1, 6, 16, 0, tzinfo=UTC)  # Monday

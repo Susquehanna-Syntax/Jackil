@@ -257,6 +257,8 @@ def parse_holiday_lines(value):
             parsed = datetime.strptime(day.strip(), "%Y-%m-%d").date()
         except ValueError as exc:
             raise ValueError(f"Line {number}: use a date in YYYY-MM-DD format.") from exc
+        if len(name.strip()) > 100:
+            raise ValueError(f"Line {number}: use a name of 100 characters or less.")
         if parsed in seen:
             raise ValueError(f"Line {number}: duplicate holiday date {parsed.isoformat()}.")
         seen.add(parsed)
@@ -265,7 +267,7 @@ def parse_holiday_lines(value):
 
 
 def sla_schedule_form_class():
-    from apps.sla.models import BusinessSchedule, Holiday
+    from apps.sla.models import WEEKDAYS, BusinessSchedule, Holiday
 
     class BusinessScheduleForm(TenantFormMixin, forms.ModelForm):
         holidays = forms.CharField(
@@ -275,8 +277,11 @@ def sla_schedule_form_class():
             widget=forms.Textarea(attrs={"rows": 6, "placeholder": "2025-01-01,New Year"}),
         )
 
+        workdays = forms.MultipleChoiceField(choices=WEEKDAYS, label="Working days")
+
         class Meta:
             model = BusinessSchedule
+            labels = {"is_active": "Used by every policy without a schedule of its own"}
             fields = [
                 "name",
                 "mode",
@@ -287,12 +292,14 @@ def sla_schedule_form_class():
                 "is_active",
             ]
             widgets = {
-                "workday_start": forms.TimeInput(attrs={"type": "time"}),
-                "workday_end": forms.TimeInput(attrs={"type": "time"}),
+                # %H:%M: a time field in the browser shows nothing for "09:00:00".
+                "workday_start": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                "workday_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
             }
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            self.initial["workdays"] = [str(day) for day in sorted(self.instance.workday_set())]
             if self.instance.pk:
                 self.fields["holidays"].initial = "\n".join(
                     f"{holiday.date.isoformat()},{holiday.name}"
@@ -318,6 +325,16 @@ def sla_schedule_form_class():
                 raise forms.ValidationError("Choose a valid IANA time zone.")
             return zone
 
+        def clean_workdays(self):
+            return ",".join(sorted(self.cleaned_data["workdays"]))
+
+        def clean(self):
+            data = super().clean()
+            opens, closes = data.get("workday_start"), data.get("workday_end")
+            if data.get("mode") == "business" and opens and closes and closes <= opens:
+                self.add_error("workday_end", "The day must end after it starts.")
+            return data
+
         def clean_holidays(self):
             try:
                 return parse_holiday_lines(self.cleaned_data.get("holidays", ""))
@@ -326,6 +343,11 @@ def sla_schedule_form_class():
 
         def save(self, commit=True):
             schedule = super().save(commit=commit)
+            if commit and schedule.is_active:
+                # Only one can be the active one; the last to be chosen is.
+                BusinessSchedule.objects.for_org(schedule.organization).exclude(
+                    pk=schedule.pk
+                ).update(is_active=False)
             if commit:
                 Holiday.objects.filter(schedule=schedule).delete()
                 Holiday.objects.bulk_create(

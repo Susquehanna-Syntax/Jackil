@@ -41,7 +41,7 @@ class SLAScheduleConsoleTests(TestCase):
                 "mode": "business",
                 "workday_start": "09:00",
                 "workday_end": "17:00",
-                "workdays": "0,1,2,3,4",
+                "workdays": ["0", "1", "2", "3", "4"],
                 "timezone": "UTC",
                 "holidays": "2025-01-01,New Year\n2025-01-07,Closed",
             },
@@ -76,3 +76,43 @@ class SLAScheduleConsoleTests(TestCase):
         self.assertEqual(response.status_code, 302)
         policy.refresh_from_db()
         self.assertEqual(policy.schedule, other)
+
+    def post(self, **changes):
+        data = {
+            "name": "Office hours",
+            "mode": "business",
+            "workday_start": "08:30",
+            "workday_end": "17:00",
+            "workdays": ["4", "0"],
+            "timezone": "UTC",
+        }
+        url = reverse("console:sla_schedule_edit", args=[self.schedule.pk])
+        return self.client.post(url, data | changes)
+
+    def test_days_and_hours_come_back_as_they_were_saved(self):
+        self.assertEqual(self.post().status_code, 302)
+        self.schedule.refresh_from_db()
+        self.assertEqual(self.schedule.workdays, "0,4")
+        page = self.client.get(reverse("console:sla_schedule_edit", args=[self.schedule.pk]))
+        self.assertContains(page, 'value="08:30"')
+        self.assertContains(page, 'name="workdays" value="4" checked')
+        self.assertContains(page, 'name="workdays" value="1">')
+
+    def test_what_makes_no_sense_is_refused(self):
+        for wrong in (
+            {"workday_end": "08:00"},
+            {"workdays": ["7"]},
+            {"workdays": []},
+            {"holidays": "2025-01-01," + "x" * 101},
+            {"holidays": "2025-13-01,x"},
+            {"holidays": "2025-01-01,a\n2025-01-01,b"},
+        ):
+            with self.subTest(wrong=wrong):
+                self.assertContains(self.post(**wrong), "field-error")
+
+    def test_a_new_active_schedule_takes_over(self):
+        old = BusinessSchedule.objects.create(name="Old", organization=self.organization)
+        self.post(is_active="on")
+        self.assertEqual(BusinessSchedule.active(self.organization), self.schedule)
+        old.refresh_from_db()
+        self.assertFalse(old.is_active)

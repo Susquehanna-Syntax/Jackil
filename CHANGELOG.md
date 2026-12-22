@@ -110,6 +110,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working
+  hours and holidays, and the SLA clock stands still on those days. Set them up under
+  Settings, SLA, Manage schedules and holidays.
 - **CRM: companies and contacts** (SQSY Business). Keep each client's status, account
   owner, billing details and contacts, and see their recent tickets in one place. A
   client is an organization, so adding one gives it its own ticket keys. Staff see the

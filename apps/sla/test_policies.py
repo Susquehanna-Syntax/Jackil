@@ -232,13 +232,6 @@ class SLAPolicyMigrationTests(TransactionTestCase):
     # TestCase's outer transaction (same constraint as tenancy's BackfillTests).
     PRE_POLICY = [("sla", "0006_organization_required")]
 
-    def _post_teardown(self):
-        # TransactionTestCase flushes seeded rows after each test. Restore the
-        # migration state and default organization for later test modules.
-        super()._post_teardown()
-        self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
-        Organization.default()
-
     def _migrate(self, targets):
         executor = MigrationExecutor(connection)
         executor.migrate(targets)

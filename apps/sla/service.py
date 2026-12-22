@@ -1,18 +1,10 @@
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
+from itertools import islice
 
 from django.db.models import Q
 from django.utils import timezone
 
 from .models import BusinessSchedule, SLAPolicy
-
-
-def _holiday_dates(holidays):
-    """Normalize dates or Holiday rows to a set of calendar dates."""
-    if holidays is None:
-        return set()
-    if isinstance(holidays, date):
-        return {holidays}
-    return {getattr(holiday, "date", holiday) for holiday in holidays}
 
 
 def _stored_holiday_dates(schedule):
@@ -21,39 +13,37 @@ def _stored_holiday_dates(schedule):
     return set(schedule.holidays.values_list("date", flat=True))
 
 
-def _add_24_7_working_minutes(start, minutes, zone, holiday_dates):
-    """Add elapsed minutes while leaving whole holiday dates out."""
-    if not holiday_dates or minutes <= 0:
-        return start + timedelta(minutes=minutes)
-    remaining = float(minutes)
-    cursor = start.astimezone(zone)
-    guard = 0
-    while remaining > 0 and guard < 100000:
-        guard += 1
-        next_day = _at_wall_time(_next_day(cursor), time.min, zone)
-        if cursor.date() not in holiday_dates:
-            available = (next_day - cursor).total_seconds() / 60.0
-            if remaining <= available:
-                return _utc(cursor + timedelta(minutes=remaining))
-            remaining -= available
-        cursor = next_day
-    return _utc(cursor)
+def _days(start, zone):
+    """``(date, first moment, last moment)`` from *start* on, split at the
+    zone's midnights. In UTC, so a day the clocks change has 23 or 25 hours."""
+    cursor = start.astimezone(UTC)
+    while True:
+        local = cursor.astimezone(zone)
+        midnight = _next_day(local).astimezone(UTC)
+        yield local.date(), cursor, midnight
+        cursor = midnight
 
 
-def _working_minutes_24_7(start, end, zone, holiday_dates):
-    total = 0.0
-    cursor = start.astimezone(zone)
-    end_local = end.astimezone(zone)
-    guard = 0
-    while cursor < end_local and guard < 100000:
-        guard += 1
-        next_day = _at_wall_time(_next_day(cursor), time.min, zone)
-        if cursor.date() not in holiday_dates:
-            window_end = min(end_local, next_day)
-            if window_end > cursor:
-                total += (window_end.timestamp() - cursor.timestamp()) / 60.0
-        cursor = next_day
-    return total
+def _add_minutes_outside(start, minutes, zone, holidays):
+    """Round the clock, except on *holidays*."""
+    remaining = timedelta(minutes=minutes)
+    for day, begin, midnight in islice(_days(start, zone), 100000):
+        if day in holidays:
+            continue
+        if remaining <= midnight - begin:
+            return _utc(begin + remaining)
+        remaining -= midnight - begin
+    return _utc(midnight)
+
+
+def _minutes_outside(start, end, zone, holidays):
+    """The minutes in ``[start, end)`` that are not on *holidays*."""
+    total = timedelta()
+    for day, begin, midnight in _days(start, zone):
+        if begin >= end:
+            return total.total_seconds() / 60.0
+        if day not in holidays:
+            total += min(end, midnight) - begin
 
 
 def add_working_minutes(start, minutes, schedule, holidays=None):
@@ -64,13 +54,13 @@ def add_working_minutes(start, minutes, schedule, holidays=None):
     count — and those windows belong to the schedule's own zone, so "09:00–17:00"
     is 09:00–17:00 where the help desk works rather than in UTC. The day
     arithmetic runs on local wall-clock time (a DST day loses or gains clock
-    time but never a window) and the result is converted back. ``holidays`` may
-    contain dates or Holiday rows; when omitted, the old arithmetic is kept."""
-    if schedule is None:
+    time but never a window) and the result is converted back. No minute of a
+    date in ``holidays`` counts, whatever the mode."""
+    holiday_dates = set(holidays or ())
+    if schedule is None or (schedule.mode == "24_7" and not holiday_dates):
         return start + timedelta(minutes=minutes)
-    holiday_dates = _holiday_dates(holidays)
     if schedule.mode == "24_7":
-        return _add_24_7_working_minutes(start, minutes, schedule.zone(), holiday_dates)
+        return _add_minutes_outside(start, minutes, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     remaining = float(minutes)
@@ -119,12 +109,10 @@ def working_minutes_between(start, end, schedule):
     minutes inside workday windows on workdays count. Holidays stored on the
     schedule are excluded in either mode."""
     holiday_dates = _stored_holiday_dates(schedule)
-    if schedule is None:
+    if schedule is None or (schedule.mode == "24_7" and not holiday_dates):
         return (end - start).total_seconds() / 60.0
     if schedule.mode == "24_7":
-        if not holiday_dates:
-            return (end - start).total_seconds() / 60.0
-        return _working_minutes_24_7(start, end, schedule.zone(), holiday_dates)
+        return _minutes_outside(start, end, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     total = 0.0
@@ -196,7 +184,7 @@ def apply_sla(ticket, save=True):
     if target is None:
         return False
     schedule = applicable_schedule(ticket)
-    holidays = _stored_holiday_dates(schedule) if schedule is not None else None
+    holidays = _stored_holiday_dates(schedule)
     base = ticket.created_at or timezone.now()
     paused_minutes = (ticket.sla_paused_seconds or 0) / 60.0
     ticket.first_response_due = add_working_minutes(
@@ -238,7 +226,7 @@ def resume_sla(ticket, when=None):
         return False
     now = when or timezone.now()
     schedule = applicable_schedule(ticket)
-    holidays = _stored_holiday_dates(schedule) if schedule is not None else None
+    holidays = _stored_holiday_dates(schedule)
     # The pause only consumes the working minutes inside it; wall-clock spans
     # (a weekend, overnight, holiday) must not extend the due dates. The clamp
     # keeps a resume timestamp at or before the pause instant from moving due dates.
