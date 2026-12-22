@@ -131,6 +131,32 @@ def add_assignee(ticket, person, actor):
     set_assignees(ticket, {person.pk, *ticket.assigned_users.values_list("pk", flat=True)}, actor)
 
 
+def assign_to(ticket, person, actor, *, tell=True):
+    """Make *person* the ticket's lead and only assignee."""
+    from apps.notifications.email import email_assigned
+    from apps.notifications.service import notify
+
+    previous = ticket.assigned_to
+    ticket.assigned_to = person
+    # An M2M write on an unsaved row is buffered and then dropped by
+    # save(), so the row has to exist before set().
+    ticket.save()
+    ticket.assigned_users.set([person])
+    if person != previous:
+        record_event(
+            ticket,
+            actor,
+            "assignee",
+            "assigned_to",
+            previous.username if previous else "",
+            person.username,
+        )
+    record_system_event(ticket, actor, f"Assigned to {person.get_full_name() or person.username}")
+    if tell:
+        email_assigned(ticket, [person], actor)
+        notify(person, f"You were assigned to “{ticket.title}”", actor=actor, ticket=ticket)
+
+
 def rate_ticket(ticket, score, **values):
     """Store the requester's rating, over the one they gave before."""
     from .events import ticket_rated
@@ -201,6 +227,8 @@ def change_status_and_priority(
             raise ValueError(f"Invalid status: {status}")
         if status == "awaiting_approval" and not ticket.approvals.filter(status="pending").exists():
             raise ValueError("Nobody was asked to approve this ticket.")
+        if ticket.merged_into_id and status != "closed":
+            raise ValueError("A merged ticket stays closed.")
     if priority and priority != old_priority:
         if priority not in dict(Ticket.PRIORITY_CHOICES):
             raise ValueError(f"Invalid priority: {priority}")

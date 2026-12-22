@@ -17,7 +17,7 @@ class TicketAdmin(admin.ModelAdmin):
     ]
     list_filter = ["status", "priority", "ticket_type", "department"]
     search_fields = ["title", "description"]
-    readonly_fields = ["created_at", "updated_at", "closed_at"]
+    readonly_fields = ["created_at", "updated_at", "closed_at", "parent"]
     actions = ["bulk_open", "bulk_in_progress", "bulk_close"]
 
     # Ticket field -> kind of history event.

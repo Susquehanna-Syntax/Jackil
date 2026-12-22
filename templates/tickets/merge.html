@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load i18n tickets_tags %}
+
+{% block title %}{% translate "Merge tickets" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="fade-in d1 ticket-group">
+  <div class="page-title">{% translate "Merge tickets" %}</div>
+  <p class="group-lead">{% translate "Choose the ticket that stays. The messages, files, logged time and tags of the others move to it, and the others are closed. This cannot be undone." %}</p>
+
+  <form method="get" class="group-add">
+    {% for ticket in tickets %}<input type="hidden" name="ids" value="{{ ticket.pk }}">{% endfor %}
+    <label class="form-label" for="merge_add">{% translate "Add a ticket by its number" %}</label>
+    <div class="related-row">
+      <input type="text" name="add" id="merge_add" class="form-input" placeholder="{{ request.organization.ticket_key_prefix }}-12" required>
+      <button type="submit" class="btn btn-outline">{% translate "Add" %}</button>
+    </div>
+  </form>
+
+  {% if tickets %}
+  <form method="post">
+    {% csrf_token %}
+    <div class="group-list">
+      {% for ticket in tickets %}
+      <label class="form-card group-ticket">
+        <input type="hidden" name="ids" value="{{ ticket.pk }}">
+        <input type="radio" name="target" value="{{ ticket.pk }}"{% if ticket == suggested %} checked{% endif %} required>
+        <span class="group-ticket-text">
+          <strong>{{ ticket.display_key }} {{ ticket.title }}</strong>
+          <span class="form-card-hint">{% user_display ticket.created_by %} &middot; {{ ticket.created_at|date:"M d, Y" }}{% if ticket.department %} &middot; {{ ticket.department.name }}{% endif %}</span>
+        </span>
+        <span class="tag tag-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    {% if tickets|length > 1 %}
+    {% if differ %}
+    <div class="form-card group-warning">
+      <strong>{% translate "These tickets are from different people." %}</strong>
+      <p>{% translate "The requester of the ticket that stays can read everything the others wrote, and the others get the replies by email from then on." %}</p>
+      <label class="check-field"><input type="checkbox" class="form-check" name="share" value="1" required> <span>{% translate "They may read each other’s messages" %}</span></label>
+    </div>
+    {% elif readers %}
+    <p class="form-card-hint">{% blocktranslate with people=readers|join:", " %}Replies also go to {{ people }}.{% endblocktranslate %}</p>
+    {% endif %}
+    <button type="submit" class="btn btn-lav">{% translate "Merge" %}</button>
+    {% else %}
+    <p class="form-card-hint">{% translate "Add the ticket to merge it with." %}</p>
+    {% endif %}
+    <a class="btn btn-ghost" href="{% if tickets|length == 1 %}{% url 'tickets:ticket_detail' tickets.0.pk %}{% else %}{% url 'tickets:ticket_list' %}{% endif %}">{% translate "Cancel" %}</a>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

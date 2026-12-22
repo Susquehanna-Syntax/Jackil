@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load i18n local_time %}
+
+{% block title %}{% translate "Split ticket" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="fade-in d1 ticket-group">
+  <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="btn btn-ghost">&larr; {{ ticket.display_key }} {{ ticket.title }}</a>
+  <div class="page-title">{% translate "Split ticket" %}</div>
+  <p class="group-lead">{% translate "The messages you choose move to a new ticket for the same requester, with their files. Department, priority, type, assignees and tags stay the same." %}</p>
+  {% if thread and not ticket.merged_into_id %}
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-group">
+      <label class="form-label" for="split_title">{% translate "Title of the new ticket" %}</label>
+      <input type="text" name="title" id="split_title" class="form-input" maxlength="255" required>
+    </div>
+    <div class="group-list">
+      {% for message in thread %}
+      <label class="form-card group-ticket">
+        <input type="checkbox" class="form-check" name="messages" value="{{ message.pk }}">
+        <span class="group-ticket-text">
+          <strong>{{ message.author_display }}</strong>
+          <span class="form-card-hint">{{ message.get_kind_display }} &middot; {% local_time message.created_at "short" %}{% if message.attachments.all %} &middot; {% blocktranslate count n=message.attachments.all|length %}{{ n }} file{% plural %}{{ n }} files{% endblocktranslate %}{% endif %}</span>
+          <span class="group-ticket-body">{{ message.body|truncatewords:60|linebreaksbr }}</span>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn-lav">{% translate "Split" %}</button>
+    <a class="btn btn-ghost" href="{% url 'tickets:ticket_detail' ticket.pk %}">{% translate "Cancel" %}</a>
+  </form>
+  {% else %}
+  <p>{% translate "There are no messages to move." %}</p>
+  {% endif %}
+</div>
+{% endblock %}

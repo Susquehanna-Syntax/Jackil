@@ -36,6 +36,8 @@ def email_requester_on_status(sender, ticket, actor, new_status, **kwargs):
     so installs that consider status internal can stay quiet."""
     if not settings.NOTIFY_STATUS_EMAILS or new_status not in ("resolved", "closed"):
         return
+    if ticket.merged_into_id:  # Their request goes on in the other ticket.
+        return
     if _is_staff(actor) and not _is_requester(ticket, actor):
         rate = new_status == "resolved" and feature_enabled("csat")
         context = {"rating_links": rating_links(ticket) if rate else []}

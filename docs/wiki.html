@@ -648,6 +648,11 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
         </table>
       </div>
       <div class="prose">
+        <h3>Several tickets at once</h3>
+        <p>Check tickets in the list to change their status, priority or assignee, add a tag, or merge them. Tickets that were merged, or that have open child tickets, are skipped when you close many at once.</p>
+        <p><strong>Merge</strong> moves the messages, files, logged time and tags to the ticket that stays and closes the others. Email replies to them arrive on the ticket that stays. If the tickets are from different people, you have to confirm that they may read each other&rsquo;s messages; the others are then added to CC. A merge cannot be undone.</p>
+        <p><strong>Split</strong> moves the messages you choose to a new ticket for the same requester.</p>
+        <p>A ticket can be a <strong>child</strong> of another one. When you resolve or close a parent, Jackil asks whether its open children should be finished too. Rules, macros and the API do not ask.</p>
         <h3>Approvals</h3>
         <p><strong>Ask for approval</strong> on a ticket and choose who decides: one of them, or everybody. A request form can require approval for each of its tickets, and an automation rule can ask with <code>request_approval</code>. The SLA clock stands still until they answer. Approved or rejected, the ticket is then open again and its requester and assignees are told. Only staff can approve, nobody approves their own request, and staff who change the status earlier move the ticket on without the approval; the ticket&rsquo;s conversation says so.</p>
         <p>The ticket list can show what is <strong>waiting for my approval</strong>.</p>

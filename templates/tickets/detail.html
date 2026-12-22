@@ -82,6 +82,16 @@
   {% endwith %}
   </div>
   <div class="td-col td-main">
+  {% if ticket.merged_into_id %}
+  <div class="form-card ticket-merged">
+    {% if merged_link %}
+    {% translate "Merged into" %} <a href="{% url 'tickets:ticket_detail' merged_link.pk %}">{{ merged_link.display_key }}</a>. {% translate "The conversation goes on there." %}
+    {% else %}
+    {% translate "This request goes on in another ticket. Answer one of our emails about it, or open a new ticket." %}
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if can_manage %}<p class="ticket-viewers" id="ticket_viewers" data-url="{% url 'tickets:ticket_presence' ticket.pk %}" data-one="{% translate "{names} is also viewing" %}" data-many="{% translate "{names} are also viewing" %}" role="status" hidden></p>{% endif %}
   {% if approvals %}{% include "tickets/_approvals.html" %}{% endif %}
 
   {% if rating %}
@@ -154,6 +164,7 @@
   {% endfor %}
   </div>
 
+  {% if not ticket.merged_into_id %}
   <form method="post" enctype="multipart/form-data" class="composer" id="composer">
     {% csrf_token %}
     <input type="hidden" name="action" value="message">
@@ -202,6 +213,7 @@
       <button type="submit" class="btn btn-lav composer-send" id="composer_send">{% translate "Send Reply" %}</button>
     </div>
   </form>
+  {% endif %}
 </div>
   {% if history %}
   <details class="form-card ticket-history" style="margin-top: 14px;">
@@ -269,7 +281,7 @@
     </div>
     {% endif %}
     {% if can_log_time %}
-    <div class="form-card" style="margin-top: 14px;">
+    <div class="form-card time-card" style="margin-top: 14px;">
       <div class="form-card-title">Time</div>
       <div class="form-card-hint">{{ time_total_minutes }} minutes logged, {{ time_billable_minutes }} billable.</div>
       {% if running_timer %}
@@ -286,7 +298,7 @@
         <button type="submit" class="btn btn-mint btn-sm">Start timer</button>
       </form>
       {% endif %}
-      <form method="post" action="{% url 'timetracking:ticket-time-add' ticket.pk %}">
+      <form method="post" action="{% url 'timetracking:ticket-time-add' ticket.pk %}" class="time-form">
         {% csrf_token %}
         {{ time_form.as_p }}
         <button type="submit" class="btn btn-lav btn-sm">Log time</button>
@@ -306,6 +318,7 @@
       {% endfor %}
     </div>
     {% endif %}
+    {% if can_manage %}{% include "tickets/_related.html" %}{% endif %}
     {% links_panel "ticket" ticket.pk %}
   {% if suggestions %}
   <div class="form-card suggested-articles">

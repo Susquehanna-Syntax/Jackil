@@ -81,4 +81,28 @@
 </div>
 
 <div class="fade-in d3">{% include "tickets/_results.html" %}</div>
+
+<form method="post" action="{% url 'tickets:ticket_bulk' %}" id="bulk_form" class="bulk-bar" data-merge-url="{% url 'tickets:ticket_merge' %}" hidden>
+  {% csrf_token %}
+  <input type="hidden" name="query" value="{{ current_query }}" data-live-query>
+  <span class="bulk-count" aria-live="polite"><strong data-bulk-count>0</strong> {% translate "selected" %}</span>
+  <select name="status" class="form-select" aria-label="{% translate "Status" %}">
+    <option value="">{% translate "Status" %}…</option>
+    {% for value, label in pickable_statuses %}<option value="{{ value }}">{% translate label %}</option>{% endfor %}
+  </select>
+  <select name="priority" class="form-select" aria-label="{% translate "Priority" %}">
+    <option value="">{% translate "Priority" %}…</option>
+    {% for value, label in priorities %}<option value="{{ value }}">{% translate label %}</option>{% endfor %}
+  </select>
+  <select name="assign" class="form-select" aria-label="{% translate "Assign to" %}">
+    <option value="">{% translate "Assign to" %}…</option>
+    {% for person in agents %}<option value="{{ person.pk }}">{% firstof person.get_full_name person.username %}</option>{% endfor %}
+  </select>
+  <input type="text" name="tag" class="form-input" placeholder="{% translate "Add tag" %}" aria-label="{% translate "Add tag" %}">
+  <button type="submit" class="btn btn-lav">{% translate "Apply" %}</button>
+  <button type="button" class="btn btn-outline" data-bulk-merge>{% translate "Merge" %}…</button>
+  <button type="button" class="btn btn-ghost" data-bulk-clear>{% translate "Clear" %}</button>
+</form>
 {% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/tickets-list.js' %}" defer></script>{% endblock %}

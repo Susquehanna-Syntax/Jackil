@@ -287,7 +287,12 @@ def _strip_subject_tokens(subject, inbox):
 def find_ticket(parsed, inbox=None):
     """The ticket this email replies to, or None to open a new one: by what only
     people who were sent the thread know, else by its number."""
-    return _by_secret(parsed) or _by_number(parsed, inbox)
+    return _going_on_in(_by_secret(parsed) or _by_number(parsed, inbox))
+
+
+def _going_on_in(ticket):
+    """Mail to a merged ticket belongs on the one it was merged into."""
+    return ticket.merged_into or ticket if ticket else None
 
 
 def _by_secret(parsed):
@@ -444,7 +449,7 @@ def ingest_email(raw_bytes, inbox=None):
 
     ticket = _by_secret(parsed)
     was_sent_the_thread = ticket is not None
-    ticket = ticket or _by_number(parsed, inbox)
+    ticket = _going_on_in(ticket or _by_number(parsed, inbox))
     automatic = is_automatic_reply(parsed)
     if ticket is None and automatic:
         # Automatic mail that isn't answering a ticket of ours is dropped: no

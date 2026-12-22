@@ -45,6 +45,9 @@ ROWS = {
     "tickets:ticket_assign": lambda t: [t.theirs.pk],
     "tickets:ticket_rate": lambda t: [t.theirs.pk],
     "tickets:ticket_watch": lambda t: [t.theirs.pk],
+    "tickets:ticket_split": lambda t: [t.theirs.pk],
+    "tickets:ticket_parent": lambda t: [t.theirs.pk],
+    "tickets:ticket_presence": lambda t: [t.theirs.pk],
     "tickets:attachment_download": lambda t: [t.attachment.pk],
     "console:inbox_edit": lambda t: [t.inbox_b.pk],
     "console:inbox_delete": lambda t: [t.inbox_b.pk],
@@ -203,6 +206,7 @@ LISTS = {
     "tickets:ticket_list": (_none, ""),
     "tickets:ticket_create": (_none, ""),
     "tickets:user_search": (_none, "?q=b"),
+    "tickets:ticket_merge": (_none, "?ids={ticket}"),
     "tickets:ticket_export": (_none, ""),
     "tickets:activity_log": (_none, ""),
     "tickets:audit_log": (_none, ""),
@@ -316,6 +320,8 @@ SHARED = {
     "reports:report_create",
     "tenancy:switch_org",
     "tickets:saved_view_create",
+    "tickets:ticket_bulk",  # changes only; test_bulk.py
+    "tickets:ticket_duplicates",  # the requester's own; test_presence.py
     "wiki:preview",
     "tickets:ticket_rate_link",  # a signed link from an email; test_csat_link.py
     # For clients, by a token or as the quote's own contact; apps/crm/test_answers.py

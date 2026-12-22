@@ -275,3 +275,27 @@
     }
   });
 })();
+
+/* Who else has this ticket open: say so, and ask, every 30 seconds. */
+(function () {
+  const line = document.getElementById('ticket_viewers');
+  if (!line) return;
+  const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+  function ask() {
+    if (document.hidden) return;
+    fetch(line.dataset.url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': token } })
+      .then(function (response) { return response.ok ? response.json() : { viewers: [] }; })
+      .then(function (data) {
+        const names = data.viewers;
+        const text = names.length === 1 ? line.dataset.one : line.dataset.many;
+        line.textContent = text.replace('{names}', names.join(', '));
+        line.hidden = !names.length;
+      })
+      .catch(function () {});
+  }
+
+  ask();
+  setInterval(ask, 30000);
+  document.addEventListener('visibilitychange', ask);
+})();

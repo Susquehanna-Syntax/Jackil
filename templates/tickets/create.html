@@ -34,7 +34,8 @@
 
     <div class="form-group">
       <label class="form-label" for="id_title">{% translate "Title" %}</label>
-      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" required>
+      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" data-duplicates-url="{% url 'tickets:ticket_duplicates' %}" required>
+      <p class="field-help" id="duplicate_hint" data-text="{% translate "Looks like an open ticket" %}:" role="status" hidden></p>
     </div>
 
     <div class="form-group">

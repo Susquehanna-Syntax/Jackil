@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import Department, User
 from apps.items.models import Item
+from apps.tickets.family import set_parent
 from apps.tickets.models import Attachment, Ticket
 from apps.tickets.permissions import can_download_attachment
 from apps.tickets.services import (
@@ -29,6 +30,8 @@ from .serializers import (
     TicketSerializer,
     UserSerializer,
 )
+
+MERGED = {"detail": "This ticket was merged; write on the ticket in merged_into."}
 
 
 class IsStaff(permissions.BasePermission):
@@ -103,6 +106,8 @@ class TicketViewSet(viewsets.ModelViewSet):
         # already rejected invalid values with a 400.
         status = serializer.validated_data.pop("status", None)
         priority = serializer.validated_data.pop("priority", None)
+        parent = serializer.validated_data.pop("parent", serializer.instance.parent)
+        set_parent(serializer.instance, parent, self.request.user)
         old_type = serializer.instance.ticket_type
         ticket = serializer.save()
         record_type_change(ticket, self.request.user, old_type)
@@ -132,6 +137,8 @@ class TicketViewSet(viewsets.ModelViewSet):
                 kind = "reply"
             if not body:
                 return Response({"detail": "body is required."}, status=400)
+            if ticket.merged_into_id:
+                return Response(MERGED, status=409)
             msg = post_message(ticket, request.user, body, kind=kind)
             return Response(TicketMessageSerializer(msg).data, status=201)
         qs = ticket.messages.select_related("author").prefetch_related("attachments")
@@ -159,6 +166,8 @@ class TicketViewSet(viewsets.ModelViewSet):
         files = request.FILES.getlist("files")
         if not files:
             return Response({"detail": "files is required."}, status=400)
+        if ticket.merged_into_id:
+            return Response(MERGED, status=409)
         kind = "reply" if request.data.get("kind") == "reply" else "note"
         body = request.data.get("body", "").strip()
         try:

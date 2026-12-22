@@ -235,6 +235,9 @@ ALLOW_REGISTRATION = config("ALLOW_REGISTRATION", default=False, cast=bool)
 # Email customers when their ticket is resolved or closed (issue #45). Turn
 # off where status is considered internal; replies are always emailed.
 NOTIFY_STATUS_EMAILS = config("NOTIFY_STATUS_EMAILS", default=True, cast=bool)
+# A customer whose ticket was merged sees which ticket it went on in, if that
+# one is theirs too.
+SHOW_MERGED_LINK_TO_CUSTOMERS = config("SHOW_MERGED_LINK_TO_CUSTOMERS", default=False, cast=bool)
 LOGIN_REDIRECT_URL = "tickets:dashboard"
 LOGOUT_REDIRECT_URL = "accounts:login"
 

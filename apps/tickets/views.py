@@ -34,13 +34,16 @@ from .approvals import (
     request_approval,
 )
 from .csat_links import read_rating_token
+from .duplicates import find_possible_duplicates
 from .events import ticket_department_changed
+from .family import close_children, open_children
 from .filters import filter_tickets, tag_matches
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
 from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
     CLOSED_STATUSES,
     AttachmentTooLarge,
+    assign_to,
     attachment_response,
     change_status_and_priority,
     post_message,
@@ -219,6 +222,9 @@ def ticket_list(request):
         "total": total,
         **params,
         "saved_views": saved_views,
+        "pickable_statuses": Ticket.PICKABLE_STATUSES,
+        "priorities": Ticket.PRIORITY_CHOICES,
+        "agents": staff_of(request.organization).filter(is_active=True).order_by("username"),
         "current_query": current_query,
     }
     return render_live(request, "tickets/list.html", "tickets/_results.html", ctx)
@@ -287,6 +293,9 @@ def ticket_detail(request, pk):
     if request.method == "POST":
         action = request.POST.get("action", "message")
         if action == "manage" and permissions.can_manage_ticket(request.user):
+            question = _ask_about_children(request, ticket, _wanted_status(request))
+            if question:
+                return question
             _handle_manage(request, ticket)
             return redirect("tickets:ticket_detail", pk=pk)
         if action == "approve":
@@ -328,11 +337,15 @@ def ticket_detail(request, pk):
         "rating": rating,
         "escalate_projects": escalate_projects,
         "suggestions": _suggestions(ticket, request.user, request),
+        "merged_link": _merged_link(request, ticket),
         "can_rate": feature_enabled("csat")
+        and not ticket.merged_into_id
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
     if permissions.can_manage_ticket(request.user):
+        ctx["children"] = ticket.children.select_related("organization")
+        ctx["merged_from"] = ticket.merged_from.all()
         ctx["history"] = ticket.events.select_related("actor")
         ctx["approvals"] = ticket.approvals.select_related("approver")
         ctx["my_approval"] = approval_for(ticket, request.user)
@@ -349,6 +362,16 @@ def ticket_detail(request, pk):
             if sees_crm(request.user):
                 ctx["crm_company"] = CompanyProfile.of(ticket.organization)
     return render(request, "tickets/detail.html", ctx)
+
+
+def _merged_link(request, ticket):
+    """The ticket this one went on in, if the reader may know which."""
+    target = ticket.merged_into
+    if target is None or not permissions.can_view_ticket(request.user, target):
+        return None
+    if permissions.is_customer(request.user) and not settings.SHOW_MERGED_LINK_TO_CUSTOMERS:
+        return None
+    return target
 
 
 @login_required
@@ -386,6 +409,9 @@ def _suggestions(ticket, user, request=None):
 
 def _handle_message(request, ticket):
     """Create a reply or internal note from the composer form."""
+    if ticket.merged_into_id:
+        messages.error(request, "This ticket was merged into another one; write there.")
+        return
     body = request.POST.get("body", "").strip()
     files = request.FILES.getlist("attachments")
     kind = request.POST.get("message_kind", "reply")
@@ -448,7 +474,7 @@ def _apply_macros(macros, ticket, actor):
     was_done = ticket.status in CLOSED_STATUSES
     changed = [apply_macro(macro, ticket, actor) for macro in macros]
     if any(changed) and not was_done and ticket.status in CLOSED_STATUSES:
-        _notify_requester_resolution(ticket, actor)
+        notify_requester_resolution(ticket, actor)
 
 
 def _manage_assignees(request, ticket):
@@ -471,7 +497,7 @@ def _manage_assignees(request, ticket):
     set_assignees(ticket, after, actor)
 
 
-def _notify_requester_resolution(ticket, actor):
+def notify_requester_resolution(ticket, actor):
     """Tell the requester their ticket is done. The acting agent gets nothing;
     they are the one who closed it."""
     from apps.notifications.service import notify
@@ -510,20 +536,43 @@ def _handle_approval_request(request, ticket):
         messages.error(request, "They were asked already, or the ticket is finished.")
 
 
+def _wanted_status(request):
+    """The status the manage panel asks for. Resolve and Close are one-click
+    actions; they win over the status select, which always posts one."""
+    if request.POST.get("close"):
+        return "closed"
+    if request.POST.get("resolve"):
+        return "resolved"
+    return request.POST.get("status", "")
+
+
+def _ask_about_children(request, ticket, status):
+    """The page that asks what to do with open children, when this change would
+    finish their parent. None once it was answered, or if there is no need."""
+    if status not in CLOSED_STATUSES or ticket.status in CLOSED_STATUSES:
+        return None
+    if request.POST.get("override") or request.POST.get("close_children"):
+        return None
+    children = open_children(ticket)
+    if not children:
+        return None
+    posted = [
+        (name, value)
+        for name, values in request.POST.lists()
+        if name != "csrfmiddlewaretoken"
+        for value in values
+    ]
+    ctx = {"ticket": ticket, "children": children, "posted": posted, "status": status}
+    return render(request, "tickets/close_parent.html", ctx)
+
+
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
-    # Resolve/Close are one-click actions in the manage panel; they win over
-    # the status select, which always posts the ticket's current status. The
-    # service treats a blank (or absent) value as "no change". Reject bad ones
-    # before anything is mutated, so the whole change — assignees and due date
-    # included — is a no-op.
-    if request.POST.get("close"):
-        new_status = "closed"
-    elif request.POST.get("resolve"):
-        new_status = "resolved"
-    else:
-        new_status = request.POST.get("status", "")
+    # The service treats a blank (or absent) value as "no change". Reject bad
+    # ones before anything is mutated, so the whole change — assignees and due
+    # date included — is a no-op.
+    new_status = _wanted_status(request)
     new_priority = request.POST.get("priority", "")
     if new_status and new_status not in dict(ticket.status_options):
         messages.error(request, f"Invalid status: {new_status}")
@@ -560,8 +609,10 @@ def _handle_manage(request, ticket):
     status_changed, _ = change_status_and_priority(
         ticket, actor, status=new_status, priority=new_priority
     )
+    if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
+        close_children(ticket, actor)
     if status_changed and not was_resolved and new_status in ("resolved", "closed"):
-        _notify_requester_resolution(ticket, actor)
+        notify_requester_resolution(ticket, actor)
     messages.success(request, f"Ticket {ticket.display_key} updated.")
 
 
@@ -734,6 +785,9 @@ def ticket_edit(request, pk):
             if status not in dict(ticket.status_options):
                 messages.error(request, f"Invalid status: {status}")
                 return _render_edit_page(ticket, departments, request, status=400)
+            question = _ask_about_children(request, ticket, status)
+            if question:
+                return question
             if priority not in dict(Ticket.PRIORITY_CHOICES):
                 messages.error(request, f"Invalid priority: {priority}")
                 return _render_edit_page(ticket, departments, request, status=400)
@@ -771,6 +825,8 @@ def ticket_edit(request, pk):
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
             record_type_change(ticket, request.user, old_type)
+            if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
+                close_children(ticket, request.user)
             if new_requester:
                 record_system_event(
                     ticket,
@@ -799,19 +855,6 @@ def _render_edit_page(ticket, departments, request, status=200):
     )
 
 
-def _record_assignee_event(ticket, actor, before, after):
-    if before == after:
-        return
-    record_event(
-        ticket,
-        actor,
-        "assignee",
-        "assigned_to",
-        before.username if before else "",
-        after.username if after else "",
-    )
-
-
 @login_required
 def ticket_assign(request, pk):
     ticket = _ticket_or_404(request, pk)
@@ -826,42 +869,51 @@ def ticket_assign(request, pk):
         # assigned_users is what the header and the lists render; assigned_to
         # stays as the lead for filters, SLA and load reports. Assigning moves
         # the whole assignment to the new agent; unassigning clears both.
-        previous = ticket.assigned_to
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
-            ticket.assigned_to = target
-            # An M2M write on an unsaved row is buffered and then dropped by
-            # save(), so the row has to exist before set().
-            ticket.save()
-            ticket.assigned_users.set([target])
-            _record_assignee_event(ticket, request.user, previous, target)
-            record_system_event(
-                ticket,
-                request.user,
-                f"Assigned to {target.get_full_name() or target.username}",
-            )
-            from apps.notifications.email import email_assigned
-            from apps.notifications.service import notify
-
-            email_assigned(ticket, [target], request.user)
-            notify(
-                target, f"You were assigned to “{ticket.title}”", actor=request.user, ticket=ticket
-            )
+            assign_to(ticket, target, request.user)
             messages.success(
                 request,
                 f"Ticket {ticket.display_key} assigned to {target.get_full_name() or target.username}.",
             )
         else:
+            previous = ticket.assigned_to
             ticket.assigned_to = None
             ticket.save(update_fields=["assigned_to"])
             ticket.assigned_users.clear()
-            _record_assignee_event(ticket, request.user, previous, None)
+            if previous:
+                record_event(ticket, request.user, "assignee", "assigned_to", previous.username, "")
             messages.success(request, f"Ticket {ticket.display_key} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
     agents = staff_of(request.organization)
     ctx = {"ticket": ticket, "agents": agents}
     return render(request, "tickets/assign.html", ctx)
+
+
+@login_required
+def ticket_duplicates(request):
+    """Open tickets that look like the one being written, as a hint."""
+    requester = request.user
+    if permissions.is_staff(request.user) and request.GET.get("requester", "").isdecimal():
+        people = _requester_queryset(request.organization)
+        requester = get_object_or_404(people, pk=request.GET["requester"])
+    found = find_possible_duplicates(
+        requester, request.GET.get("title", "")[:255], request.organization
+    )
+    return JsonResponse(
+        {
+            "tickets": [
+                {
+                    "id": ticket.pk,
+                    "key": ticket.display_key,
+                    "title": ticket.title,
+                    "url": reverse("tickets:ticket_detail", args=[ticket.pk]),
+                }
+                for ticket in found
+            ]
+        }
+    )
 
 
 @login_required

@@ -2869,3 +2869,41 @@ a { text-decoration: none; }
 .crm-gauge.full::-moz-progress-bar { background: var(--rose); }
 .crm-gauge-cell { width: 38%; min-width: 150px; }
 .crm-check[hidden] { display: none; }
+
+/* Several tickets at once (#52): the list's checkboxes and bar, merge, split. */
+.ticket-row { display: flex; align-items: center; gap: 12px; }
+.ticket-row > .form-check { flex-shrink: 0; margin-left: 4px; }
+.ticket-row > .ticket-list-item { flex: 1; min-width: 0; }
+.bulk-bar { position: fixed; right: 40px; bottom: 20px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+            padding: 14px 18px; border-radius: var(--r-md); background: var(--s2); border: 1px solid var(--border); }
+.bulk-bar[hidden] { display: none; }
+.bulk-bar .form-select, .bulk-bar .form-input { width: 125px; min-width: 0; }
+.bulk-count { font-size: 13px; color: var(--text-2); margin-right: 6px; }
+.ticket-group { max-width: 760px; }
+.ticket-group .page-title { margin-top: 12px; }
+.group-lead { font-size: 14px; line-height: 1.6; color: var(--text-2); margin: 10px 0 28px; }
+.group-add { margin-bottom: 28px; max-width: 380px; }
+.group-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+.group-ticket { display: flex; align-items: flex-start; gap: 16px; cursor: pointer; }
+.group-ticket input { margin-top: 3px; flex-shrink: 0; }
+.group-ticket-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.group-ticket-body { font-size: 13px; line-height: 1.6; color: var(--text-2); margin-top: 6px; }
+.group-warning { margin-bottom: 24px; border: 1px solid var(--peach); }
+.group-warning p { font-size: 13px; line-height: 1.6; margin: 8px 0 12px; }
+.related-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; }
+.related-row a { min-width: 0; overflow-wrap: anywhere; }
+.ticket-related .form-label { margin-top: 14px; }
+.ticket-related .ticket-detail-actions { margin: 16px 0 0; }
+.ticket-viewers { font-size: 13px; color: var(--peach-ink); margin: 0 0 14px; }
+.ticket-merged { margin-bottom: 18px; }
+/* So the last row can be scrolled out from under it. */
+.main:has(.bulk-bar:not([hidden])) { padding-bottom: 120px; }
+@media (max-width: 860px) {
+  .main:has(.bulk-bar:not([hidden])) { padding-bottom: 320px; }
+  .bulk-bar { left: 16px; right: 16px; bottom: 76px; padding: 12px; }
+  .bulk-bar .form-select, .bulk-bar .form-input { flex: 1 1 40%; }
+}
+
+.time-form p { margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.time-form label { font-size: 12px; color: var(--text-3); }
+.time-card .form-card-hint { margin-bottom: 10px; }

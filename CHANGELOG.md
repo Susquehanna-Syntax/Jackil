@@ -123,6 +123,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Settings, SLA, Manage schedules and holidays.
 - **Ratings by email**: the email about a resolved ticket has a link for each score, so
   customers without an account can rate too.
+- #52: **Merge and split tickets.** The conversation, files, logged time and tags move to the
+  ticket that stays, and email replies follow. Tickets of different people are only merged
+  when the agent confirms that they may read each other's messages. Splitting moves chosen
+  messages to a new ticket. `SHOW_MERGED_LINK_TO_CUSTOMERS=1` tells customers the number.
+- #52: **Parent and child tickets.** Finishing a parent asks what to do with open children.
+- #52: **Change many tickets at once** from the list: status, priority, assignee, tag, merge.
+- #52: **Who else is looking** at a ticket is shown to staff, and a new ticket that looks like
+  an open one of the same person gets a hint.
 - #57: **Accounts from Entra ID or LDAP.** `manage.py sync_directory` creates and updates
   accounts, makes the members of two groups agents and admins, and can switch off accounts
   of people who left. `DIRECTORY_SYNC_EVERY_MINUTES` runs it on a schedule. New

@@ -5,6 +5,7 @@ from rest_framework import serializers
 from apps.accounts.models import Department, User
 from apps.items.models import Item
 from apps.tenancy.addresses import customer_url
+from apps.tickets.family import NotAParent, check_parent
 from apps.tickets.models import Attachment, Tag, Ticket, TicketMessage
 from apps.tickets.services import CLOSED_STATUSES
 from apps.tickets.signals import deferred_ticket_created
@@ -38,6 +39,13 @@ class TicketMessageSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "author", "created_at"]
 
 
+class ParentField(serializers.PrimaryKeyRelatedField):
+    """Another ticket of the same organization, by id."""
+
+    def get_queryset(self):
+        return Ticket.objects.for_org(self.context["request"].organization)
+
+
 class TicketSerializer(serializers.ModelSerializer):
     created_by = serializers.StringRelatedField(read_only=True)
     assigned_to = serializers.StringRelatedField(read_only=True)
@@ -45,6 +53,7 @@ class TicketSerializer(serializers.ModelSerializer):
     message_count = serializers.IntegerField(source="messages.count", read_only=True)
     # Version 1 of the API keeps tags as one comma-separated string.
     tags = serializers.CharField(source="tag_text", required=False, allow_blank=True)
+    parent = ParentField(queryset=Ticket.objects.none(), required=False, allow_null=True)
 
     class Meta:
         model = Ticket
@@ -62,6 +71,8 @@ class TicketSerializer(serializers.ModelSerializer):
             "department",
             "requester_email",
             "tags",
+            "parent",
+            "merged_into",
             "message_count",
             "first_response_due",
             "resolution_due",
@@ -75,6 +86,7 @@ class TicketSerializer(serializers.ModelSerializer):
             "created_by",
             "assigned_to",
             "department",
+            "merged_into",
             "message_count",
             "first_response_due",
             "resolution_due",
@@ -87,7 +99,19 @@ class TicketSerializer(serializers.ModelSerializer):
         now = self.instance.status if self.instance else ""
         if value == "awaiting_approval" and value != now:
             raise serializers.ValidationError("A ticket waits for approval once it is asked for.")
+        if self.instance and self.instance.merged_into_id and value != now:
+            raise serializers.ValidationError("A merged ticket stays closed.")
         return value
+
+    def validate_parent(self, parent):
+        if parent and self.instance:
+            try:
+                check_parent(self.instance, parent)
+            except NotAParent as exc:
+                raise serializers.ValidationError(str(exc)) from exc
+        elif parent and parent.merged_into_id:
+            raise serializers.ValidationError("That ticket was merged into another one.")
+        return parent
 
     def create(self, validated_data):
         text = validated_data.pop("tag_text", "")

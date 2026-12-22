@@ -4,6 +4,8 @@
 {% if tickets %}
 <div class="ticket-list" data-live-results data-count-label="{{ total }} ticket{{ total|pluralize }}">
   {% for ticket in tickets %}
+  <div class="ticket-row">
+  <input type="checkbox" class="form-check" name="ids" value="{{ ticket.pk }}" form="bulk_form" aria-label="{% blocktranslate with number=ticket.display_key %}Choose {{ number }}{% endblocktranslate %}">
   <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="ticket-list-item">
     <div class="ticket-list-dot" style="background: var(--{{ ticket.color_class }});"></div>
     <div class="ticket-list-content">
@@ -29,6 +31,7 @@
       <span class="ticket-list-status tag tag-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
     </div>
   </a>
+  </div>
   {% endfor %}
   {# Inside data-live-results so the live filter swaps the pager in with the rows. #}
   {% include "partials/pager.html" %}

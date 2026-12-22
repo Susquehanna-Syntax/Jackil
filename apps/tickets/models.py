@@ -178,6 +178,21 @@ class Ticket(models.Model):
     # Each organization counts for itself, so two may have a TKT-1.
     key = models.CharField(max_length=32, blank=True, editable=False)
 
+    # Set through family.py, which refuses circles.
+    parent = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="children"
+    )
+    # Where the conversation went on (merge.py). Always a ticket that is not
+    # merged itself.
+    merged_into = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="merged_from",
+    )
+
     # Tenant scope (issue #16): .for_org() in views and widgets.
     objects = TenantManager()
 
@@ -251,6 +266,8 @@ class Ticket(models.Model):
     @property
     def status_options(self):
         """The statuses somebody can pick for it, with the one it has."""
+        if self.merged_into_id:
+            return [(self.status, self.get_status_display())]
         if self.status == "awaiting_approval":
             return self.STATUS_CHOICES
         return self.PICKABLE_STATUSES
@@ -485,6 +502,22 @@ class TicketRating(OrganizationChild, models.Model):
 
     def __str__(self):
         return f"{self.score}★ on #{self.ticket_id}"
+
+
+class TicketPresence(models.Model):
+    """Who has a ticket open right now (issue #52)."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="presence")
+    user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="+")
+    last_seen = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "user"], name="uniq_ticket_presence")
+        ]
+
+    def __str__(self):
+        return f"{self.user} on #{self.ticket_id}"
 
 
 class SavedView(models.Model):
