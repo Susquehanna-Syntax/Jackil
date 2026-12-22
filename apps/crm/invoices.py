@@ -154,6 +154,22 @@ def pay(invoice, amount, *, user=None, **data):
 
 
 @transaction.atomic
+def receive(invoice, amount, *, external_id, **data):
+    """Write down money that a payment provider has taken. It came in whatever the
+    invoice looks like by now, so nothing is refused. None if it was written down
+    before: providers repeat themselves."""
+    invoice = Invoice.objects.select_for_update().get(pk=invoice.pk)
+    if Payment.objects.filter(external_id=external_id).exists():
+        return None
+    payment = Payment.objects.create(
+        invoice=invoice, amount=amount, external_id=external_id, **data
+    )
+    if invoice.status != Invoice.VOID:
+        _settle(invoice)
+    return payment
+
+
+@transaction.atomic
 def unpay(payment):
     """Take back a payment that was written down by mistake."""
     invoice = _locked(payment.invoice, Invoice.SENT, Invoice.PAID)

@@ -8,7 +8,10 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from . import answers
+from apps.tenancy.addresses import mailed_url
+from apps.tenancy.models import Organization
+
+from . import answers, stripe
 from . import quotes as writing
 from .access import (
     can_add_companies,
@@ -26,6 +29,7 @@ from .forms import (
     QuoteForm,
     QuoteLines,
     SettingsForm,
+    StripeForm,
     TaxRateForm,
 )
 from .models import CatalogItem, CrmSettings, Quote, TaxRate
@@ -224,6 +228,36 @@ def crm_settings(request):
         return redirect("crm:settings")
     context = {"form": form, "own": own, "rates": TaxRate.objects.all()}
     return render(request, "crm/settings.html", context)
+
+
+@owner_page
+def stripe_settings(request):
+    own = CrmSettings.get_solo()
+    if request.method == "POST" and "turn_off" in request.POST:
+        own.stripe_secret_key = own.stripe_webhook_secret = ""
+        own.save(update_fields=["stripe_secret_key", "stripe_webhook_secret"])
+        messages.success(request, "Card payments are off.")
+        return redirect("crm:stripe")
+    form = StripeForm(request.POST or None, own=own)
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Saved. Invoices can be paid by card now.")
+        return redirect("crm:stripe")
+    problem = ""
+    if stripe.is_on(own) and not form.is_bound:
+        try:
+            stripe.check(own.stripe_secret_key)
+        except stripe.StripeError as exc:
+            problem = str(exc)
+    context = {
+        "form": form,
+        "on": stripe.is_on(own),
+        "problem": problem,
+        "test_mode": "_test_" in own.stripe_secret_key[:9],
+        "webhook": mailed_url(Organization.default(), "quotes:stripe_webhook"),
+        "events": stripe.PAID_EVENTS,
+    }
+    return render(request, "crm/stripe.html", context)
 
 
 @owner_page

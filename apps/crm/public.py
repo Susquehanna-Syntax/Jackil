@@ -5,6 +5,8 @@ bytes, so it is not guessed; the limit below keeps one visitor from keeping the
 server busy. Nothing here says whether a token was ever valid.
 """
 
+import json
+import logging
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
@@ -12,17 +14,22 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.accounts.throttle import client_ip
 from apps.licensing import service as licensing
 
-from . import answers, invoices
+from . import answers, invoices, stripe
 from .access import contracts_for_client, invoices_for_client, quotes_for_client
 from .contracts import usage
 from .forms import AnswerForm
 from .models import CrmSettings, Quote
 
+logger = logging.getLogger("jackil.crm")
+
+#: The most bytes of one event from Stripe. Theirs are a few thousand.
+MAX_EVENT = 512 * 1024
 #: Requests in one minute from one address, and for one quote. The second one
 #: holds behind a proxy too, where the visitor's address may not be known.
 PER_MINUTE = 60
@@ -94,6 +101,7 @@ def billing(request):
         "quotes": quotes,
         "contracts": contracts,
         "invoices": invoices_for_client(request.user).defer("pdf"),
+        "by_card": stripe.is_on(),
     }
     return render(request, "crm/public/list.html", context)
 
@@ -104,13 +112,68 @@ def invoice(request, token):
     found = _invoice(token)
     if _too_many(f"invoice-{found.pk}"):
         return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    return _show(request, found, token)
+
+
+def _show(request, found, token, status=200, **extra):
+    own = CrmSettings.get_solo()
     context = {
         "invoice": found,
-        "own": CrmSettings.get_solo(),
+        "own": own,
         "lines": found.lines.all(),
         "token": token,
+        # Only a word of thanks. What was paid is what Stripe tells the webhook.
+        "just_paid": "paid" in request.GET,
+        "can_pay": stripe.can_pay(found, own),
     }
-    return render(request, "crm/public/invoice.html", context)
+    return render(request, "crm/public/invoice.html", context | extra, status=status)
+
+
+@client_page
+@require_GET
+def pay(request, token):
+    """On to Stripe. A link and not a form: form-action in our CSP also holds for
+    where a form's answer sends the browser."""
+    found = _invoice(token)
+    if _too_many(f"pay-{found.pk}"):
+        return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    if not stripe.can_pay(found):
+        return redirect("quotes:invoice", token)
+    try:
+        return redirect(stripe.checkout_url(found))
+    except stripe.StripeError as exc:
+        logger.warning("invoice %s could not be paid by card: %s", found.pk, exc)
+        return _show(request, found, token, 502, pay_failed=True)
+
+
+@login_required
+@client_page
+@require_GET
+def my_invoice_pay(request, pk):
+    found = invoices_for_client(request.user).filter(pk=pk).first()
+    if found is None:
+        raise Http404("No such invoice.")
+    return redirect("quotes:invoice_pay", invoices.token(found))
+
+
+@csrf_exempt
+@require_POST
+def stripe_webhook(request):
+    """Works without the licence too: what was paid was paid."""
+    secret = CrmSettings.get_solo().stripe_webhook_secret
+    if not secret:
+        raise Http404
+    body = request.read(MAX_EVENT + 1)
+    if len(body) > MAX_EVENT:
+        return HttpResponse(status=413)
+    if not stripe.is_signed(body, request.headers.get("Stripe-Signature", ""), secret):
+        return HttpResponse(status=400)
+    try:
+        event = json.loads(body)
+    except ValueError:
+        return HttpResponse(status=400)
+    stripe.handle(event)
+    return HttpResponse(status=200)
 
 
 def _invoice(token):

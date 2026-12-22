@@ -5,6 +5,7 @@ from . import contract_views, invoice_views, quote_views, views
 app_name = "crm"
 
 urlpatterns = [
+    path("settings/stripe/", quote_views.stripe_settings, name="stripe"),
     path("companies/", views.company_list, name="company_list"),
     path("companies/new/", views.company_create, name="company_create"),
     path("company/<slug:slug>/", views.company_detail, name="company_detail"),

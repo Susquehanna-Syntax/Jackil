@@ -13,6 +13,10 @@
   <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
 </form>
 <section class="form-card crm-form">
+  <div class="crm-card-head"><h2 class="form-card-title">{% translate "Card payments" %}</h2><a href="{% url 'crm:stripe' %}" class="btn btn-outline">{% if own.stripe_secret_key %}{% translate "Change" %}{% else %}{% translate "Connect Stripe" %}{% endif %}</a></div>
+  <p class="form-card-hint">{% if own.stripe_secret_key %}{% translate "On: clients can pay their invoices by card." %}{% else %}{% translate "Off. With a Stripe account, clients can pay their invoices by card." %}{% endif %}</p>
+</section>
+<section class="form-card crm-form">
   <div class="crm-card-head"><h2 class="form-card-title">{% translate "Tax rates" %}</h2><a href="{% url 'crm:tax_rate_create' %}" class="btn btn-outline">{% translate "New tax rate" %}</a></div>
   {% if rates %}<table class="rt-table crm-table"><tbody>{% for rate in rates %}<tr><td><a href="{% url 'crm:tax_rate_edit' rate.pk %}">{{ rate.name }}</a></td><td>{{ rate.percent|plain }}%</td><td>{% if rate.is_default %}<span class="pill tc-lav">{% translate "On new lines" %}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
   {% else %}<p class="form-card-hint">{% translate "None yet, so new lines have no tax." %}</p>{% endif %}

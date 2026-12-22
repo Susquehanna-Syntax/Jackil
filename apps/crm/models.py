@@ -15,6 +15,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.tenancy.managers import TenantManager, TenantQuerySet
+from config.crypto import EncryptedCharField
 
 from .numbers import cents
 
@@ -375,6 +376,12 @@ class CrmSettings(models.Model):
         "bill time worked from",
         default=timezone.localdate,
         help_text="Time before this day never gets on an invoice.",
+    )
+
+    # Only together: without the second one nobody would hear of a payment.
+    stripe_secret_key = EncryptedCharField(max_length=1024, blank=True, default="", editable=False)
+    stripe_webhook_secret = EncryptedCharField(
+        max_length=1024, blank=True, default="", editable=False
     )
 
     class Meta:

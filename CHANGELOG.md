@@ -144,6 +144,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and hours beyond the contract, together with other billable time and the one-time lines of
   accepted quotes. Nothing is billed twice. Send them as a PDF with a link, record payments,
   write credit notes, remind clients of late ones and see who owes what.
+- **CRM: card payments** (SQSY Business). Connect a Stripe account under CRM settings, and
+  clients can pay an invoice by card from its email or their Billing page. They pay on
+  Stripe's page; the payment is written down here by itself.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a

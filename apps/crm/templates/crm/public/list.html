@@ -7,7 +7,7 @@
 <div class="page-title">{% translate "Billing" %}</div>
 {% if invoices %}
 <section class="form-card crm-card crm-form"><h2 class="form-card-title">{% translate "Invoices" %}</h2><table class="rt-table crm-table"><tbody>
-  {% for invoice in invoices %}<tr><td><a href="{% url 'quotes:my_invoice_file' invoice.pk %}" target="_blank" rel="noopener">{{ invoice.name }}</a><div class="crm-sub">{{ invoice.issue_date|date:"j F Y" }}</div></td><td>{% include "crm/_invoice_status.html" %}</td><td class="crm-end">{% if invoice.credit_of_id %}-{% endif %}{{ invoice.total|money }}{% if invoice.state == "partial" or invoice.state == "overdue" %}<div class="crm-sub">{% blocktranslate with amount=invoice.balance|money %}{{ amount }} open{% endblocktranslate %}</div>{% endif %}</td></tr>{% endfor %}
+  {% for invoice in invoices %}<tr><td><a href="{% url 'quotes:my_invoice_file' invoice.pk %}" target="_blank" rel="noopener">{{ invoice.name }}</a><div class="crm-sub">{{ invoice.issue_date|date:"j F Y" }}</div></td><td>{% include "crm/_invoice_status.html" %}</td><td class="crm-end">{% if invoice.credit_of_id %}-{% endif %}{{ invoice.total|money }}{% if invoice.state == "partial" or invoice.state == "overdue" %}<div class="crm-sub">{% blocktranslate with amount=invoice.balance|money %}{{ amount }} open{% endblocktranslate %}</div>{% endif %}</td><td class="crm-end">{% if by_card and invoice.status == "sent" and invoice.balance > 0 %}<a href="{% url 'quotes:my_invoice_pay' invoice.pk %}" class="btn btn-lav btn-sm">{% translate "Pay by card" %}</a>{% endif %}</td></tr>{% endfor %}
 </tbody></table></section>
 {% endif %}
 {% if contracts %}

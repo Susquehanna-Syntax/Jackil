@@ -301,6 +301,9 @@ SHARED = {
     "quotes:quote_file",
     "quotes:billing",
     "quotes:invoice",
+    "quotes:invoice_pay",
+    "quotes:my_invoice_pay",
+    "quotes:stripe_webhook",  # signed by Stripe; apps/crm/test_stripe.py
     "quotes:invoice_file",
     "quotes:my_invoice_file",
     "quotes:my_quote",
@@ -308,6 +311,7 @@ SHARED = {
     # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
     "crm:settings",
     "crm:settings_logo",
+    "crm:stripe",
     "crm:tax_rate_create",
     "crm:tax_rate_edit",
     "crm:catalog",

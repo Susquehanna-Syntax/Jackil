@@ -14,7 +14,7 @@ from apps.sla.models import SLAPolicy
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
 
-from . import deals
+from . import deals, stripe
 from .access import team_of
 from .models import (
     Activity,
@@ -466,6 +466,56 @@ class PaymentForm(forms.ModelForm):
         methods = [row for row in Payment.METHOD_CHOICES if row[0] != Payment.CREDIT]
         self.fields["method"].choices = methods
         _style(self.fields)
+
+
+class StripeForm(forms.Form):
+    """What is there already is never sent back to the browser. A field that is
+    left empty keeps it."""
+
+    secret_key = forms.CharField(
+        label="Secret or restricted key",
+        max_length=255,
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+        help_text="Starts with sk_ or rk_. A restricted key needs Checkout Sessions: write "
+        "and Balance: read.",
+    )
+    webhook_secret = forms.CharField(
+        label="Signing secret of the webhook",
+        max_length=255,
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+        help_text="Starts with whsec_.",
+    )
+
+    def __init__(self, *args, own, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.own = own
+        _style(self.fields)
+
+    def _kept(self, name, starts):
+        typed, there = self.cleaned_data[name], getattr(self.own, f"stripe_{name}")
+        if typed and not (typed.startswith(starts) and typed.isascii() and typed.isprintable()):
+            raise forms.ValidationError(f"This should start with {' or '.join(starts)}.")
+        if not typed and not there:
+            raise forms.ValidationError("This is needed.")
+        return typed or there
+
+    def clean_secret_key(self):
+        key = self._kept("secret_key", ("sk_", "rk_"))
+        try:
+            stripe.check(key)
+        except stripe.StripeError as exc:
+            raise forms.ValidationError(str(exc)) from None
+        return key
+
+    def clean_webhook_secret(self):
+        return self._kept("webhook_secret", ("whsec_",))
+
+    def save(self):
+        self.own.stripe_secret_key = self.cleaned_data["secret_key"]
+        self.own.stripe_webhook_secret = self.cleaned_data["webhook_secret"]
+        self.own.save(update_fields=["stripe_secret_key", "stripe_webhook_secret"])
 
 
 class VoidForm(forms.Form):
