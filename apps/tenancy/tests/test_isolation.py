@@ -16,7 +16,16 @@ from django.utils import timezone
 from apps.accounts.models import Department, User
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
-from apps.crm.models import Activity, Contract, Deal, Invoice, Payment, Quote, Stage
+from apps.crm.models import (
+    AccountingConnection,
+    Activity,
+    Contract,
+    Deal,
+    Invoice,
+    Payment,
+    Quote,
+    Stage,
+)
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -71,6 +80,7 @@ ROWS = {
     "crm:invoice_issue": lambda t: [t.invoice.pk],
     "crm:invoice_delete": lambda t: [t.invoice.pk],
     "crm:invoice_void": lambda t: [t.invoice.pk],
+    "crm:accounting_settle": lambda t: [t.synced.pk],
     "crm:invoice_credit": lambda t: [t.invoice.pk],
     "crm:invoice_copy": lambda t: [t.invoice.pk],
     "crm:payment_create": lambda t: [t.invoice.pk],
@@ -315,6 +325,12 @@ SHARED = {
     "crm:settings",
     "crm:settings_logo",
     "crm:stripe",
+    "crm:accounting",
+    "crm:accounting_connect",
+    "crm:accounting_callback",
+    "crm:accounting_off",
+    "crm:accounting_again",
+    "crm:accounting_log",  # rows of their own companies: apps/crm/test_accounting.py
     "crm:tax_rate_create",
     "crm:tax_rate_edit",
     "crm:catalog",
@@ -380,6 +396,10 @@ class IsolationTests(OneOfEach):
         self.invoice = Invoice.objects.create(organization=self.org_b, subtotal=5)
         paid = Invoice.objects.create(organization=self.org_b, number="INV-1", status="paid")
         self.payment = Payment.objects.create(invoice=paid, amount=1)
+        books = AccountingConnection.objects.create(provider="xero", remote_id="t")
+        self.synced = books.rows.create(
+            organization=self.org_b, kind="invoice", object_id=paid.pk, name="INV-1"
+        )
         self.contract = Contract.objects.create(
             organization=self.org_b,
             title="Beta contract",

@@ -19,6 +19,7 @@ from .access import (
     invoice_or_404,
     invoices,
 )
+from .accounting_views import in_books
 from .drafts import draft_for
 from .forms import InvoiceForm, InvoiceLineForm, InvoiceLines, PaymentForm, VoidForm
 from .models import Invoice, Payment
@@ -135,6 +136,7 @@ def invoice_detail(request, pk):
         "may_credit": sent,
         "may_pay": sent and invoice.balance,
         "may_void": invoice.status == Invoice.SENT and not payments,
+        "books": in_books(invoice),
     }
     return render(request, "crm/invoice_detail.html", context)
 

@@ -32,7 +32,7 @@ from .forms import (
     StripeForm,
     TaxRateForm,
 )
-from .models import CatalogItem, CrmSettings, Quote, TaxRate
+from .models import AccountingConnection, CatalogItem, CrmSettings, Quote, TaxRate
 from .pdf import quote_pdf
 
 
@@ -226,7 +226,12 @@ def crm_settings(request):
         form.save()
         messages.success(request, "Settings saved.")
         return redirect("crm:settings")
-    context = {"form": form, "own": own, "rates": TaxRate.objects.all()}
+    context = {
+        "form": form,
+        "own": own,
+        "rates": TaxRate.objects.all(),
+        "books": AccountingConnection.current(),
+    }
     return render(request, "crm/settings.html", context)
 
 

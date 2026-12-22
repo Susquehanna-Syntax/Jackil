@@ -332,6 +332,8 @@ LOGGING = {
     },
     "loggers": {
         "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # Thirty lines for every PDF.
+        "fontTools": {"level": "WARNING"},
         "apps": {
             "handlers": ["console"],
             "level": config("LOG_LEVEL", default="INFO"),

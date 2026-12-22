@@ -1,10 +1,18 @@
 from django.urls import path
 
-from . import contract_views, invoice_views, quote_views, views
+from . import accounting_views, contract_views, invoice_views, quote_views, views
 
 app_name = "crm"
 
 urlpatterns = [
+    path("settings/accounting/", accounting_views.accounting, name="accounting"),
+    path("settings/accounting/connect/", accounting_views.connect, name="accounting_connect"),
+    # Registered with Intuit and Xero: accounting.client.redirect_uri has it as well.
+    path("settings/accounting/callback/", accounting_views.callback, name="accounting_callback"),
+    path("settings/accounting/off/", accounting_views.disconnect, name="accounting_off"),
+    path("settings/accounting/log/", accounting_views.log, name="accounting_log"),
+    path("settings/accounting/again/", accounting_views.again, name="accounting_again"),
+    path("settings/accounting/log/<int:pk>/", accounting_views.settle, name="accounting_settle"),
     path("settings/stripe/", quote_views.stripe_settings, name="stripe"),
     path("companies/", views.company_list, name="company_list"),
     path("companies/new/", views.company_create, name="company_create"),

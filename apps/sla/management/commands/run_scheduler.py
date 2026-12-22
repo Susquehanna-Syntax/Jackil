@@ -32,13 +32,16 @@ def _env_seconds(name, default):
 
 
 #: Jobs of apps an installation can leave out.
-OPTIONAL_JOBS = ["crm_reminders", "crm_generate_invoices"] if apps.is_installed("apps.crm") else []
+CRM = apps.is_installed("apps.crm")
+OPTIONAL_JOBS = ["crm_reminders", "crm_generate_invoices"] if CRM else []
+#: These wait for somebody else's server.
+OPTIONAL_SENDERS = ["crm_accounting_sync"] if CRM else []
 
 
 class Command(BaseCommand):
     help = (
         "Run poll_inbox, process_outbox, check_sla, run_automation_timers, "
-        "send_scheduled_reports, crm_reminders, crm_generate_invoices and deliver_webhooks "
+        "send_scheduled_reports, crm_reminders, crm_generate_invoices, crm_accounting_sync and deliver_webhooks "
         "on an interval until stopped."
     )
 
@@ -87,6 +90,7 @@ class Command(BaseCommand):
                 "run_automation_timers",
                 "send_scheduled_reports",
                 *OPTIONAL_JOBS,
+                *OPTIONAL_SENDERS,
                 "deliver_webhooks",
             ):
                 self._run_job(name)
@@ -100,6 +104,7 @@ class Command(BaseCommand):
             for name, intervals in (
                 ("jackil-webhooks", {"deliver_webhooks": webhook_interval}),
                 ("jackil-outbox", {"process_outbox": inbox_interval}),
+                *((f"jackil-{name}", {name: TIMER_SECONDS}) for name in OPTIONAL_SENDERS),
             )
         ]
         for sender in senders:

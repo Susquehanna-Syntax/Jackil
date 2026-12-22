@@ -58,6 +58,7 @@
         {% if invoice.contact %}<dt>{% translate "Contact" %}</dt><dd>{{ invoice.contact.get_full_name|default:invoice.contact.username }}</dd>{% endif %}
         {% if invoice.issue_date %}<dt>{% translate "Date" %}</dt><dd>{{ invoice.issue_date|date:"j M Y" }}</dd>{% endif %}
         {% if not invoice.credit_of_id %}{% if invoice.due_date %}<dt>{% translate "Due" %}</dt><dd>{{ invoice.due_date|date:"j M Y" }}</dd>{% else %}<dt>{% translate "To be paid within" %}</dt><dd>{% blocktranslate count days=invoice.terms_days %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</dd>{% endif %}{% endif %}
+        {% if books %}<dt>{{ books.connection.get_provider_display }}</dt><dd>{{ books.get_state_display }}{% if books.note %}<div class="crm-sub">{{ books.note }}</div>{% endif %}</dd>{% endif %}
         <dt>{% translate "Written by" %}</dt><dd>{% if invoice.created_by %}{{ invoice.created_by.get_full_name|default:invoice.created_by.username }}{% else %}{% translate "Jackil, for the contracts that were due" %}{% endif %}</dd>
       </dl>
     </section>

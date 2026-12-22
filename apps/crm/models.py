@@ -5,6 +5,7 @@ rows only add to them. Either may have no row yet: ``of()`` then answers with an
 unsaved one.
 """
 
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -980,3 +981,95 @@ class InvoiceReminder(models.Model):
 
     def __str__(self):
         return f"{self.invoice}: {self.days} days"
+
+
+class AccountingConnection(models.Model):
+    """The books of the consultancy at an accounting service. One is active at a
+    time. A row stays when it is disconnected: signing in to the same books again
+    goes on with it, and nothing is sent there twice."""
+
+    PROVIDERS = [("qbo", "QuickBooks"), ("xero", "Xero")]
+
+    provider = models.CharField(max_length=10, choices=PROVIDERS)
+    #: What the service calls this set of books: a realm or a tenant.
+    remote_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=200, blank=True, default="")
+    country = models.CharField(max_length=10, blank=True, default="")
+    active = models.BooleanField(default=True)
+    # Encrypted ones are longer, and Intuit's go up to 4,096 characters.
+    access_token = EncryptedCharField(max_length=12000, blank=True, default="")
+    refresh_token = EncryptedCharField(max_length=4000, blank=True, default="")
+    expires_at = models.DateTimeField(null=True)
+    #: Invoices from this day on are sent. Empty until the settings were saved
+    #: once, and until then nothing is sent.
+    since = models.DateField(null=True)
+    #: Which of their products, accounts and tax codes ours go to.
+    maps = models.JSONField(default=dict, blank=True)
+    #: Why nothing is sent although it is active.
+    problem = models.CharField(max_length=300, blank=True, default="")
+    busy_until = models.DateTimeField(null=True)
+    connected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    connected_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "remote_id"], name="uniq_crm_books"),
+            models.UniqueConstraint(
+                fields=["active"], condition=models.Q(active=True), name="one_active_crm_books"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_provider_display()})"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(active=True).first()
+
+
+class SyncedRow(models.Model):
+    """One of our companies, invoices or payments, and what it is in the books.
+    It says that the two have to be made the same, not what to do: that is worked
+    out from how ours looks when its turn comes."""
+
+    COMPANY, INVOICE, PAYMENT = "company", "invoice", "payment"
+    KINDS = [(COMPANY, "Company"), (INVOICE, "Invoice"), (PAYMENT, "Payment")]
+    WAITING, DONE, FAILED = "waiting", "done", "failed"
+    STATES = [(WAITING, "Waiting"), (DONE, "Sent"), (FAILED, "Not sent")]
+
+    connection = models.ForeignKey(
+        AccountingConnection, on_delete=models.CASCADE, related_name="rows"
+    )
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.CASCADE, related_name="+"
+    )
+    kind = models.CharField(max_length=10, choices=KINDS)
+    #: Not a foreign key: a payment that was removed here has to go there too.
+    object_id = models.PositiveBigIntegerField()
+    name = models.CharField(max_length=200)
+    remote_id = models.CharField(max_length=64, blank=True, default="")
+    #: The same one is sent when we do not know whether the last try worked.
+    key = models.UUIDField(default=uuid.uuid4, editable=False)
+    state = models.CharField(max_length=10, choices=STATES, default=WAITING)
+    note = models.CharField(max_length=400, blank=True, default="")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt = models.DateTimeField(default=timezone.now)
+    #: Changes when it is queued again, also while it is being sent.
+    queued_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "kind", "object_id"], name="uniq_crm_synced_row"
+            )
+        ]
+        indexes = [models.Index(fields=["state", "next_attempt"], name="crm_synced_due")]
+
+    def __str__(self):
+        return self.name

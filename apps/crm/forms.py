@@ -16,6 +16,7 @@ from apps.tenancy.slugs import free_slug
 
 from . import deals, stripe
 from .access import team_of
+from .accounting.client import percent_key
 from .models import (
     Activity,
     CatalogItem,
@@ -516,6 +517,78 @@ class StripeForm(forms.Form):
         self.own.stripe_secret_key = self.cleaned_data["secret_key"]
         self.own.stripe_webhook_secret = self.cleaned_data["webhook_secret"]
         self.own.save(update_fields=["stripe_secret_key", "stripe_webhook_secret"])
+
+
+class AccountingForm(forms.Form):
+    """Where things go in the books. *choices* is what is there now."""
+
+    since = forms.DateField(
+        label="Send invoices from",
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        help_text="Older ones are left out, and so are their payments. Pick a day from which "
+        "nothing was entered over there by hand.",
+    )
+
+    def __init__(self, *args, connection, choices, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.connection, maps = connection, connection.maps
+        qbo = connection.provider == "qbo"
+        items = [("", "Choose one"), *choices["items"]]
+        self.fields["item"] = forms.ChoiceField(
+            label="Product or service for invoice lines" if qbo else "Account for invoice lines",
+            choices=items,
+        )
+        self.fields["bank"] = forms.ChoiceField(
+            label="Payments go to",
+            choices=[("", "Undeposited funds" if qbo else "Choose one"), *choices["banks"]],
+            required=not qbo,
+        )
+        self.initial = {
+            "since": connection.since or timezone.localdate(),
+            "item": maps.get("item"),
+            "bank": maps.get("bank"),
+        }
+        self.rates, self.sold = {}, {}
+        if choices["taxes"] is not None:
+            codes = [("", "Choose one"), *((code, name) for code, name, _ in choices["taxes"])]
+            for percent in self._percents():
+                key = percent_key(percent)
+                same = [code for code, _, rate in choices["taxes"] if rate == float(percent)]
+                name = f"tax_{key.replace('.', '_')}"
+                self.rates[name] = key
+                self.fields[name] = forms.ChoiceField(label=f"Tax of {key}%", choices=codes)
+                known = (maps.get("tax") or {}).get(key)
+                self.initial[name] = known or (same[0] if len(same) == 1 else "")
+        for item in CatalogItem.objects.filter(active=True):
+            name = f"sold_{item.pk}"
+            self.sold[name] = str(item.pk)
+            self.fields[name] = forms.ChoiceField(
+                label=item.name, choices=[("", "As above"), *items[1:]], required=False
+            )
+            self.initial[name] = (maps.get("items") or {}).get(str(item.pk))
+        _style(self.fields)
+
+    @staticmethod
+    def _percents():
+        used = InvoiceLine.objects.order_by().values_list("tax_rate", flat=True).distinct()
+        return sorted({Decimal(0), *TaxRate.objects.values_list("percent", flat=True), *used})
+
+    def main_fields(self):
+        return [self[name] for name in ("since", "item", "bank", *self.rates)]
+
+    def item_fields(self):
+        return [self[name] for name in self.sold]
+
+    def save(self):
+        data = self.cleaned_data
+        self.connection.since = data["since"]
+        self.connection.maps = {
+            "item": data["item"],
+            "bank": data["bank"],
+            "tax": {key: data[name] for name, key in self.rates.items()},
+            "items": {key: data[name] for name, key in self.sold.items() if data[name]},
+        }
+        self.connection.save(update_fields=["since", "maps"])
 
 
 class VoidForm(forms.Form):

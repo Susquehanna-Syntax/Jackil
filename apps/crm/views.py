@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
@@ -34,6 +35,7 @@ from .access import (
     status_filter,
     team_of,
 )
+from .accounting.queue import put_company
 from .contracts import usage
 from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
 from .models import (
@@ -117,7 +119,8 @@ def company_edit(request, slug):
         staff_in=organization,
     )
     if form.is_valid():
-        form.save()
+        with transaction.atomic():
+            put_company(form.save().organization)
         messages.success(request, "Company saved.")
         return redirect("crm:company_detail", slug)
     context = {"form": form, "title": f"Edit {organization.name}", "company": organization}

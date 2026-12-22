@@ -151,6 +151,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **CRM: card payments** (SQSY Business). Connect a Stripe account under CRM settings, and
   clients can pay an invoice by card from its email or their Billing page. They pay on
   Stripe's page; the payment is written down here by itself.
+- **CRM: accounting** (SQSY Business). Connect QuickBooks Online or Xero under CRM settings:
+  invoices, voids, credit notes and payments go there by themselves, with a log of what
+  was sent and what was refused. Refunds are entered there by hand.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
   A macro can also set the status and priority, assign the ticket and add tags; that

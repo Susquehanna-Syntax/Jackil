@@ -19,6 +19,7 @@ from apps.notifications.email import queue_mail, render_notice
 from apps.tenancy.addresses import mailed_url
 from apps.tenancy.models import Organization
 
+from .accounting.queue import put_invoice, put_payment
 from .models import (
     CompanyProfile,
     CrmSettings,
@@ -110,6 +111,7 @@ def issue(invoice, user=None):
     invoice.number = f"INV-{today.year}-{take(f'invoice-{today.year}'):04d}"
     invoice.pdf = invoice_pdf(invoice)
     invoice.save()
+    put_invoice(invoice)
     return invoice
 
 
@@ -120,7 +122,7 @@ def _use_credit(credit, user):
     if credit.total <= 0 or credit.total > original.total - (used or 0):
         raise ValidationError("That is more than there is left to credit.")
     credit.status, credit.due_date = Invoice.PAID, credit.issue_date
-    Payment.objects.create(
+    payment = Payment.objects.create(
         invoice=original,
         amount=credit.total,
         date=credit.issue_date,
@@ -128,6 +130,7 @@ def _use_credit(credit, user):
         credit=credit,
         created_by=user,
     )
+    put_payment(payment)
     _settle(original)
 
 
@@ -150,6 +153,7 @@ def pay(invoice, amount, *, user=None, **data):
         amount = -amount
     payment = Payment.objects.create(invoice=invoice, amount=amount, created_by=user, **data)
     _settle(invoice)
+    put_payment(payment)
     return payment
 
 
@@ -166,6 +170,7 @@ def receive(invoice, amount, *, external_id, **data):
     )
     if invoice.status != Invoice.VOID:
         _settle(invoice)
+    put_payment(payment)
     return payment
 
 
@@ -175,8 +180,10 @@ def unpay(payment):
     invoice = _locked(payment.invoice, Invoice.SENT, Invoice.PAID)
     if payment.credit_id or payment.external_id:
         raise ValidationError("Only a payment that was written down by hand can be removed.")
+    pk = payment.pk
     payment.delete()
     _settle(invoice)
+    put_payment(payment, pk)
 
 
 @transaction.atomic
@@ -187,6 +194,7 @@ def void(invoice, reason):
         raise ValidationError("Something was paid on it. Write a credit note instead.")
     invoice.status, invoice.void_reason = Invoice.VOID, reason
     invoice.save(update_fields=["status", "void_reason", "updated_at"])
+    put_invoice(invoice)
     return invoice
 
 
