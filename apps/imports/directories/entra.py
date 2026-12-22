@@ -13,7 +13,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from decouple import config
 
 from apps.api.outbound import open_url
-from apps.inbox.oauth import TOKEN_ENDPOINT, OAuthError, post_token
+from apps.inbox.oauth import MICROSOFT, OAuthError, post_token
 
 from . import DirectoryError, Person, role_for
 
@@ -65,7 +65,9 @@ class Client:
             "scope": "https://graph.microsoft.com/.default",
         }
         try:
-            _, answer = post_token(TOKEN_ENDPOINT.format(tenant=quote(self.tenant, "")), fields)
+            _, answer = post_token(
+                MICROSOFT.token_address.format(tenant=quote(self.tenant, "")), fields
+            )
         except OAuthError as exc:
             raise DirectoryError(f"Microsoft sign-in failed: {exc.code}") from None
         if not answer.get("access_token"):

@@ -161,6 +161,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - #56: **More webhook events**: replies, status and priority changes, missed SLA targets
   and ratings. A webhook can listen for several, or for all of them. Payloads carry the
   ticket's key. `ticket.updated` still works; its new name is `ticket.status_changed`.
+- #56: The API also lists projects, their issues, and logged time (`/api/v1/projects/`,
+  `/api/v1/issues/`, `/api/v1/time/`). They are read only.
 - **API reference**: staff can read and try the API at `/api/v1/docs/`; its OpenAPI schema
   is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its
@@ -228,6 +230,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1`. (#51)
 - Microsoft 365 mailboxes: connect an inbox with a Microsoft sign-in from
   Settings, Email. The setup is in `docs/guides/m365-oauth.md`. (#46)
+- Gmail and Google Workspace mailboxes connect the same way, with a Google
+  sign-in. The setup is in `docs/guides/gmail-oauth.md`. (#46)
 - Each inbox can set the department, priority and assignee of the tickets it
   opens. (#46)
 - A Content-Security-Policy: the browser runs no script that is not Jackil's
@@ -242,6 +246,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a default policy for everything else. Existing targets become the default
   policy. Moving an open ticket to another department recalculates its
   deadlines. (#48)
+- The report card **Tickets by client** counts what each client company opened,
+  had solved and still has open. It comes with the CRM. (#55)
 - Reports by email, daily or weekly, with each card attached as CSV, and three
   new cards: agent performance, backlog age and department breakdown. From
   cron, add `python manage.py send_scheduled_reports`. (#55)

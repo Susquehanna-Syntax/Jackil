@@ -327,7 +327,9 @@ class NumbersTests(OneOfEach):
             organization=self.org_a,
             owner=both,
             name="Ours",
-            widgets=[{"kind": kind} for kind in REPORT_WIDGETS],
+            # That card is about the clients the reader works for, on purpose; who
+            # may have it is tested with the CRM.
+            widgets=[{"kind": kind} for kind in REPORT_WIDGETS if kind != "crm_tickets_by_client"],
         )
         empty = json.dumps(self.numbers(both, report, view), default=str)
         self.fill(self.org_b, both)

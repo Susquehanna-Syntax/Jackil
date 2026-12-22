@@ -9,11 +9,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.tenancy.models import Organization
+from apps.tickets.models import Ticket
+from apps.tickets.services import CLOSED_STATUSES
 from apps.timetracking.reports import entries_between
 
 from .access import companies_of
@@ -178,6 +180,30 @@ def revenue_by_month(user, start, end):
     return [f"{month:%Y-%m}" for month in months], [
         (name, [float(sums[month]) if month in sums else None for month in months])
         for name, sums in (("Invoiced", invoiced), ("Received", paid))
+    ]
+
+
+def tickets_by_client(user, start, end):
+    """Tickets each client opened and had closed in the window, and has open now.
+
+    The busiest first; a client with none of the three is left out."""
+    count = {
+        "created": Q(created_at__date__range=(start, end)),
+        "resolved": Q(status__in=CLOSED_STATUSES, closed_at__date__range=(start, end)),
+        "open_now": ~Q(status__in=CLOSED_STATUSES),
+    }
+    clients = (
+        _of(user, Ticket)
+        .order_by()
+        .values("organization__name")
+        .annotate(**{name: Count("pk", filter=which) for name, which in count.items()})
+    )
+    rows = [row for row in clients if any(row[name] for name in count)]
+    rows.sort(key=lambda row: (-row["created"], row["organization__name"].casefold()))
+    return [row["organization__name"] for row in rows], [
+        ("Created", [row["created"] for row in rows]),
+        ("Resolved", [row["resolved"] for row in rows]),
+        ("Open now", [row["open_now"] for row in rows]),
     ]
 
 

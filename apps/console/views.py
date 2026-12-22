@@ -66,7 +66,7 @@ def _inbox_form(request, inbox):
     ctx = {
         "form": form,
         "inbox": inbox,
-        "microsoft_available": bool(oauth.client_id()),
+        "sign_in_with": [p for p in oauth.PROVIDERS.values() if p.client_id()],
         "section": "email",
     }
     return render(request, "console/inbox_form.html", ctx)

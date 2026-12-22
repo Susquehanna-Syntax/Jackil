@@ -1,6 +1,6 @@
 """The CRM on dashboards and reports: the sums, and who sees them."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -13,6 +13,7 @@ from apps.reports.compute import compute, csv_for, validate_report
 from apps.reports.models import Report
 from apps.reports.widgets import REPORT_WIDGETS
 from apps.tenancy.models import OrganizationMembership
+from apps.tickets.models import Ticket
 
 from .deals import move
 from .invoices import create, credit, issue, pay
@@ -22,6 +23,10 @@ from .test_invoices import InvoiceCase, row
 
 WIDGETS = [kind for kind, spec in WIDGET_REGISTRY.items() if spec["group"] == "crm"]
 CARDS = [kind for kind, spec in REPORT_WIDGETS.items() if spec["group"] == "crm"]
+
+
+def noon(day):
+    return timezone.make_aware(datetime.combine(day, time(12)))
 
 
 class FigureCase(InvoiceCase):
@@ -176,6 +181,24 @@ class CardTests(FigureCase):
         report = self.report("crm_revenue_by_client", range_days=90)
         csv = csv_for(report, 0, self.admin_a, today=date(2026, 3, 20))
         self.assertEqual(csv, "Client,Received\nBeta,99.5\n")
+
+    def test_tickets_by_client(self):
+        def ticket(organization, created, closed=None):
+            row = Ticket.objects.create(title="T", description="D", organization=organization)
+            times = {"created_at": noon(created), "closed_at": closed and noon(closed)}
+            status = "resolved" if closed else "open"
+            Ticket.objects.filter(pk=row.pk).update(status=status, **times)
+
+        long_ago, inside = date(2025, 6, 1), date(2026, 3, 2)
+        ticket(self.org_b, inside, closed=inside)
+        ticket(self.org_b, inside)
+        ticket(self.org_b, long_ago, closed=inside)
+        ticket(self.org_b, long_ago, closed=long_ago)
+        ticket(self.org_a, inside)  # our own
+        ticket(self.gamma, inside)  # a client the reader does not work for
+        labels, values = self.series("tickets_by_client")
+        self.assertEqual(labels, ["Beta"])
+        self.assertEqual(values, {"Created": [2], "Resolved": [2], "Open now": [1]})
 
     def test_deals_by_source(self):
         for kind, source in (("won", "referral"), ("won", "referral"), ("lost", "website")):

@@ -2,15 +2,16 @@
 
 {% block settings_content %}
 <a href="{% url 'console:inbox_edit' inbox.pk %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Back to inbox</a>
-<div class="section-heading">Connect {{ inbox.name }} to Microsoft 365</div>
+<div class="section-heading">Connect {{ inbox.name }} to {{ provider.label }}</div>
 
 <div class="form-card">
-  <p class="form-card-hint">Sign in with the account that owns <strong>{{ inbox.mailbox }}</strong>. If that is a shared
-  mailbox, sign in with an account that has Full Access and Send As on it.</p>
-  <p class="form-card-hint">Jackil asks to read that account's mail over IMAP and to send mail for it.</p>
+  <p class="form-card-hint">Sign in with the account that owns <strong>{{ inbox.mailbox }}</strong>.{% if provider.key == "oauth_microsoft" %} If that is a shared
+  mailbox, sign in with an account that has Full Access and Send As on it.{% endif %}</p>
+  <p class="form-card-hint">Jackil asks to read that account's mail and to send mail for it.{% if provider.key == "oauth_google" %} Google shows this as full
+  access to Gmail, because it has no smaller permission for mail programs.{% endif %}</p>
   <div class="inbox-form-actions">
     <a href="{% url 'console:inbox_edit' inbox.pk %}" class="btn btn-outline">Cancel</a>
-    <a href="{{ microsoft_url }}" rel="noreferrer" class="btn btn-mint">Continue to Microsoft</a>
+    <a href="{{ sign_in_url }}" rel="noreferrer" class="btn btn-mint">Continue to {{ provider.label }}</a>
   </div>
 </div>
 {% endblock %}

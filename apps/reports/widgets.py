@@ -378,6 +378,23 @@ REPORT_WIDGETS: dict[str, dict] = {
         "source": "crm",
         "needs": "crm",
     },
+    "crm_tickets_by_client": {
+        "title": "Tickets by client",
+        "description": "Tickets created and resolved in the window, and open now, per client.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Client",
+        "y_label": "Tickets",
+        "how": (
+            "Each client company you work for is counted three ways: tickets created "
+            "in the window, tickets closed in it, and tickets still open."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
     "crm_contract_hours": {
         "title": "Contract hours",
         "description": "Hours used and agreed on, for each running contract.",
@@ -447,6 +464,7 @@ QUERIES = {
     "crm_revenue_by_month": _crm("revenue_by_month"),
     "crm_revenue_by_client": _crm("revenue_by_client"),
     "crm_deals_by_source": _crm("deals_by_source"),
+    "crm_tickets_by_client": _crm("tickets_by_client"),
     "crm_contract_hours": _crm("contract_hours"),
     "crm_aging": _crm("owed_by_age"),
 }

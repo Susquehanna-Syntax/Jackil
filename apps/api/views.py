@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import Department, User
 from apps.items.models import Item
+from apps.projects.models import Column, Issue, Project
 from apps.tickets.family import set_parent
 from apps.tickets.models import Attachment, Ticket
 from apps.tickets.permissions import can_download_attachment
@@ -25,7 +26,9 @@ from apps.wiki.models import Page
 from .serializers import (
     ArticleSerializer,
     DepartmentSerializer,
+    IssueSerializer,
     ItemSerializer,
+    ProjectSerializer,
     TicketMessageSerializer,
     TicketSerializer,
     UserSerializer,
@@ -249,3 +252,45 @@ class ItemViewSet(viewsets.ReadOnlyModelViewSet):
         if kind := self.request.query_params.get("kind"):
             own = own.filter(kind__slug=kind)
         return own.select_related("kind", "owner", "department").order_by("name", "pk")
+
+
+class ProjectViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Project.objects.none()
+    serializer_class = ProjectSerializer
+    permission_classes = [IsStaff]
+
+    def get_queryset(self):
+        own = Project.objects.for_org(self.request.organization)
+        return own.select_related("lead", "department").order_by("key")
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "project", OpenApiTypes.STR, OpenApiParameter.QUERY, description="Key of a project."
+            ),
+            OpenApiParameter(
+                "status",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=[value for value, _ in Column.CATEGORY_CHOICES],
+            ),
+        ]
+    )
+)
+class IssueViewSet(viewsets.ReadOnlyModelViewSet):
+    """The work in projects. What it costs is not here: only some staff may see that."""
+
+    queryset = Issue.objects.none()
+    serializer_class = IssueSerializer
+    permission_classes = [IsStaff]
+
+    def get_queryset(self):
+        issues = Issue.objects.for_org(self.request.organization)
+        if key := self.request.query_params.get("project"):
+            issues = issues.filter(project__key=key.upper())
+        if status := self.request.query_params.get("status"):
+            issues = issues.filter(column__category=status)
+        related = issues.select_related("project", "column", "sprint", "assignee", "reporter")
+        return related.order_by("project__key", "number")

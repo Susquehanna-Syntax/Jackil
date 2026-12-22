@@ -15,15 +15,16 @@ GROUPINGS = {
 }
 
 
-def entries_between(start, end, organizations):
-    """Finished entries dated in [start, end] on those organizations' tickets.
+def finished():
+    """Every entry but the running timers, which have no time yet."""
+    return TimeEntry.objects.filter(Q(started_at=None) | Q(ended_at__isnull=False))
 
-    A running timer has no time yet, so it is left out."""
+
+def entries_between(start, end, organizations):
+    """Finished entries dated in [start, end] on those organizations' tickets."""
     return (
-        TimeEntry.objects.filter(
-            entry_date__range=(start, end), ticket__organization__in=organizations
-        )
-        .filter(Q(started_at=None) | Q(ended_at__isnull=False))
+        finished()
+        .filter(entry_date__range=(start, end), ticket__organization__in=organizations)
         .select_related("user", "ticket__department", "ticket__organization")
         .order_by("entry_date", "pk")
     )

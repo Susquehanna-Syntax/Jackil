@@ -32,8 +32,8 @@
       </div>
     </div>
     <div class="inbox-row-meta">
-      {% if inbox.uses_microsoft %}
-      <span class="inbox-flag on">Microsoft 365 ✓</span>
+      {% if inbox.oauth_provider %}
+      <span class="inbox-flag on">{{ inbox.oauth_provider.label }} ✓</span>
       {% else %}
       <span class="inbox-flag{% if inbox.smtp_host %} on{% endif %}">SMTP {% if inbox.smtp_host %}✓{% else %}—{% endif %}</span>
       <span class="inbox-flag{% if inbox.imap_host %} on{% endif %}">IMAP {% if inbox.imap_host %}✓{% else %}—{% endif %}</span>
