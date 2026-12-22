@@ -215,6 +215,10 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Max upload size for ticket attachments (default 25 MB).
 MAX_ATTACHMENT_SIZE = config("MAX_ATTACHMENT_SIZE", default=25 * 1024 * 1024, cast=int)
+# Total size of files attached to one outgoing email (default 20 MB).
+OUTBOUND_ATTACHMENT_BUDGET = config(
+    "OUTBOUND_ATTACHMENT_BUDGET", default=20 * 1024 * 1024, cast=int
+)
 
 AUTH_USER_MODEL = "accounts.User"
 

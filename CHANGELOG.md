@@ -1,12 +1,18 @@
 # Changelog
 
+All notable changes to this project are documented in this file. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
 ## 2027.1.0
 
 ### Upgrade notes
 
-- **`docker-compose.yml` is now the production setup.** It pulls the published
-  image and reads its settings from `.env`. Development moved to
-  `docker-compose.dev.yml`. Coming from the old file, before the first start:
+- #9: **Production compose is now the default; development uses
+  `docker-compose.dev.yml`, and `DEBUG` is off by default.** The production
+  `docker-compose.yml` pulls the published image and reads its settings from
+  `.env`. Coming from the old file, before the first start:
   1. `cp .env.example .env` and fill it in.
   2. The database keeps its old password until you change it. Either set
      `POSTGRES_PASSWORD=jackil123` for now, or run
@@ -14,80 +20,87 @@
   3. Uploads used to live in `./media` in the checkout. Copy them in:
      `docker compose cp ./media/. web:/app/media/`, then run the `chown`
      command below.
-- **The image no longer runs as root.** It runs as UID 10001, so a media
+- #10: **The image no longer runs as root.** It runs as UID 10001, so a media
   volume from an older version has to change owner once:
   `docker compose run --rm --no-deps -u root --entrypoint chown web -R 10001:10001 /app/media`.
   Until then the container stops at start and prints this command.
-- **Sign-in needs https when `DEBUG` is off.** Session and CSRF cookies are
+- #9: **Sign-in needs https when `DEBUG` is off.** Session and CSRF cookies are
   marked Secure. If people reach Jackil over plain http, set
   `SECURE_COOKIES=0`.
 
-- **Tickets get readable numbers.** `TKT-1042` replaces `#1042` on screen and
-  in email subjects. An existing ticket keeps its number (`#42` becomes
-  `TKT-42`), links do not change, and replies to old `[#42]` subjects still
-  land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you want
-  a prefix other than `TKT`.
+- #15: **Ticket keys are now readable numbers.** `TKT-1042` replaces `#1042` on
+  screen and in email subjects. An existing ticket keeps its number (`#42`
+  becomes `TKT-42`), links do not change, and replies to old `[#42]` subjects
+  still land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you
+  want a prefix other than `TKT`.
 
-- **Mailbox passwords are encrypted** in the database. The key is created in
-  `/app/data`, so back up that volume together with the database, or set your
-  own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
-  from `SECRET_KEY`, so keep that unchanged.
+- #12: **Mailbox passwords are encrypted** in the database. The key is created in
+  `/app/data`; back up the key in `/app/data` together with the database, or set
+  your own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is
+  derived from `SECRET_KEY`, so keep that unchanged.
 
-- **Debug mode is off by default, and a server refuses a weak `JACKIL_SECRET_KEY`**: one
-  under 50 characters or starting with `django-insecure-`. **If yours is short,
-  set a new one and put the old one in `JACKIL_SECRET_KEY_FALLBACKS`**, or two-factor
-  sign-in and stored passwords stop working; everyone signs in again once. New
-  installs can leave it empty: Jackil makes one and keeps it in the
-  `app_data` volume. Development needs `JACKIL_DEBUG=1`. (#9)
+- #9: **Debug mode is off by default, and a server refuses a weak
+  `JACKIL_SECRET_KEY`**: one under 50 characters or starting with
+  `django-insecure-`. **If yours is short, set a new one and put the old one in
+  `JACKIL_SECRET_KEY_FALLBACKS`**, or two-factor sign-in and stored passwords
+  stop working; everyone signs in again once. New installs can leave it empty:
+  Jackil makes one and keeps it in the `app_data` volume. Development needs
+  `JACKIL_DEBUG=1`.
 
-- **Settings have `JACKIL_` names**: `JACKIL_DEBUG`, `JACKIL_SECRET_KEY`,
+- #17: **Settings have `JACKIL_` names**: `JACKIL_DEBUG`, `JACKIL_SECRET_KEY`,
   `JACKIL_ALLOWED_HOSTS`, `JACKIL_TRUST_PROXY` (was `TRUST_X_FORWARDED_PROTO`)
-  and `JACKIL_DB_*`. The old names still work, and Jackil logs which ones to
-  rename. A later release removes them. (#17)
+  and `JACKIL_DB_*`. The old names still work but warn; Jackil logs which ones
+  to rename. A later release removes them.
 
-- **Ticket tags are lowercase and listed alphabetically**: `VPN` and `vpn` are
-  now the same tag. The upgrade converts the tags you have. The API still reads
-  and writes them as one comma-separated string. (#15)
+- #15: **Ticket tags are lowercase and listed alphabetically**: `VPN` and `vpn`
+  are now the same tag. The upgrade converts the tags you have; the tag
+  migration is one-way. The API still reads and writes them as one
+  comma-separated string.
 
-- **API keys are stored as hashes.** Existing keys keep working, but the full
-  key can no longer be shown again; lists show its first 8 characters. New keys
-  start with `jk_`.
-- **Sign-in limits wrong guesses**: 5 per account and 20 per address in 15
+- #20: **API keys are stored as hashes.** Existing keys keep working, but the
+  full key can no longer be shown again; lists show its first 8 characters. New
+  keys start with `jk_`.
+- #19: **Sign-in limits wrong guesses**: 5 per account and 20 per address in 15
   minutes, for passwords and second-factor codes. Behind a proxy only the
   per-account limit applies unless you set `TRUST_X_FORWARDED_FOR=1`.
 
-- **Replies by email go through a queue.** They are sent by the scheduler
+- #13: **Replies by email go through a queue.** They are sent by the scheduler
   within a minute, and retried for about 14 hours if the mail server is down.
   The `scheduler` service does this for you. **If you run the jobs from cron,
   add `python manage.py process_outbox`**, every minute; without it no reply
   leaves Jackil.
-- **Customers are emailed when staff resolve or close their ticket**, and
+- #45: **Customers are emailed when staff resolve or close their ticket**, and
   assignees when a customer answers. Set `NOTIFY_STATUS_EMAILS=0` to keep
   status changes to yourselves. Replies posted through the API are now emailed
   like those on the website, and customers no longer get a copy of their own.
 
-- **Organizations.** Everything you have moves into one organization called
+- #16: **Organizations.** Everything you have moves into one organization called
   Default during the upgrade; nothing changes on screen yet. The upgrade
   touches every ticket row once, so on a large install it takes a while.
-- Staff can work in several organizations and switch between them from the sidebar.
-  They see one organization's tickets at a time; a customer only ever sees their
-  own. Add people to an organization in the admin. (#16)
-- Each organization has its own settings, ticket numbers, API keys, reports,
+- #16: Staff can work in several organizations and switch between them from the
+  sidebar. They see one organization's tickets at a time; a customer only ever
+  sees their own. Add people to an organization in the admin.
+- #16: Each organization has its own settings, ticket numbers, API keys, reports,
   wiki, items and projects. An API key works only in its own organization.
-- Customers of an organization open it at `/o/<slug>/`. It can also have its own
-  domain: set it in the admin, add it to `JACKIL_ALLOWED_HOSTS` and point its
+- #16: Customers of an organization open it at `/o/<slug>/`. It can also have its
+  own domain: set it in the admin, add it to `JACKIL_ALLOWED_HOSTS` and point its
   DNS at Jackil. Civil and SAML sign-in need that domain registered with the
-  identity provider too. Plain addresses keep working. (#16)
+  identity provider too. Plain addresses keep working.
 
-- **Webhook deliveries are signed.** Each webhook has a secret, encrypted in the
-  database, and the migration gives one to every existing webhook. Receivers
+- #42: **Webhook deliveries are signed.** Each webhook has a secret, encrypted in
+  the database, and the migration gives one to every existing webhook. Receivers
   should check `X-Jackil-Signature` and `X-Jackil-Timestamp` before trusting a
   POST (see the README). The full secret is shown once, when the webhook is
   created or its secret rotated; lists show its last 4 characters.
 
-- **Webhooks no longer follow redirects.** A redirect used to turn the POST into
-  a GET without the event. If a webhook's last status is `http 301` or similar,
-  enter the address it redirects to.
+- #42: **Webhooks no longer follow redirects.** A redirect used to turn the POST
+  into a GET without the event. If a webhook's last status is `http 301` or
+  similar, enter the address it redirects to.
+
+- #44: **Files on a staff reply are emailed to the customer.** One email carries up to
+  20 MB (`OUTBOUND_ATTACHMENT_BUDGET`), or 2 MB through Microsoft 365. The rest
+  are listed in it with a link to the ticket. The link starts with `SITE_URL`,
+  so set that to the address your customers use.
 
 ### Fixed
 

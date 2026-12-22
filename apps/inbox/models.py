@@ -208,7 +208,7 @@ class OutboundEmail(models.Model):
     body = models.TextField()
     headers = models.JSONField(default=dict)
     html_body = models.TextField(blank=True, default="")
-    # [[file name, text, MIME type]]; emptied once the email is out.
+    # [[file name, text or base64:-prefixed content, MIME type]]; emptied once sent.
     attachments = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued")
     attempts = models.PositiveSmallIntegerField(default=0)
