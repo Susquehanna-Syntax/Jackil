@@ -151,6 +151,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Stripe's page; the payment is written down here by itself.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
+  A macro can also set the status and priority, assign the ticket and add tags; that
+  happens when the reply is sent, and the reply box shows it before.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a
   new contact, and say whether it came by phone or in person. The ticket shows up under
   that person's tickets and names who logged it. The requester can be changed on the

@@ -248,11 +248,28 @@
               .then(function(data) {
                 input.value = input.value ? input.value + '\n\n' + data.body : data.body;
                 input.focus();
+                if (data.does) willDo(item.dataset.macroId, data.does);
                 if (data.unknown.length) alert('Not filled in, please check: ' + data.unknown.join(', '));
               })
               .catch(() => alert('The macro could not be loaded. Try again.'));
           }
         });
+        // What the macro will do to the ticket, with its id for the form. Taking
+        // it off leaves the text.
+        const does = document.getElementById('composer_does');
+        function willDo(id, text) {
+          if (does.querySelector('input[value="' + CSS.escape(id) + '"]')) return;
+          const chip = document.createElement('button');
+          const field = document.createElement('input');
+          chip.type = 'button';
+          chip.className = 'attachment-chip';
+          chip.title = 'Leave this out';
+          chip.textContent = 'Also: ' + text + ' ×';
+          field.type = 'hidden'; field.name = 'macro'; field.value = id;
+          chip.append(field);
+          chip.addEventListener('click', () => { chip.remove(); input.focus(); });
+          does.append(chip);
+        }
         document.addEventListener('click', () => { macroMenu.hidden = true; });
       }
     }

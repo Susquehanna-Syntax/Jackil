@@ -38,6 +38,7 @@ from .services import (
     record_event,
     record_system_event,
     record_type_change,
+    set_assignees,
 )
 
 # Both ticket lists page at this size; the staff list used to stop at 50.
@@ -371,7 +372,8 @@ def _handle_message(request, ticket):
     # Only agents/admins may post internal notes.
     if kind == "note" and not permissions.can_post_internal(request.user):
         kind = "reply"
-    if not body and not files:
+    macros = _posted_macros(request)
+    if not body and not files and not macros:
         return
     bcc = []
     try:
@@ -380,18 +382,53 @@ def _handle_message(request, ticket):
             ticket.cc = join_addresses(clean_addresses(request.POST["cc"]))
         if kind == "reply" and permissions.is_staff(request.user):
             bcc = clean_addresses(request.POST.get("bcc", ""))
-        post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+        # The message and what its macros do: both or neither.
+        with transaction.atomic():
+            if body or files:
+                post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+                ticket.save(update_fields=["cc", "updated_at"])
+            _apply_macros(macros, ticket, request.user)
     except ValidationError as exc:
         messages.error(request, f"Reply not sent. {exc.messages[0]}")
         return
     except AttachmentTooLarge as exc:
         messages.error(request, f"Attachment '{exc.name}' exceeds the size limit.")
         return
-    ticket.save(update_fields=["cc", "updated_at"])
-    if kind == "note":
+    if not body and not files:
+        messages.success(request, f"Ticket {ticket.display_key} updated.")
+    elif kind == "note":
         messages.success(request, "Internal note added.")
     else:
         messages.success(request, "Reply posted.")
+
+
+def _macros_of(request):
+    """The macros this agent can use."""
+    from apps.automation.models import Macro
+
+    own = Macro.objects.for_org(request.organization)
+    return own.filter(Q(is_shared=True) | Q(created_by=request.user))
+
+
+def _posted_macros(request):
+    """The macros in the message that change the ticket."""
+    wanted = [pk for pk in request.POST.getlist("macro") if pk.isdecimal() and len(pk) < 19]
+    if (
+        not wanted
+        or not permissions.can_manage_ticket(request.user)
+        or not feature_enabled("automation")
+    ):
+        return []
+    return list(_macros_of(request).filter(pk__in=wanted))
+
+
+def _apply_macros(macros, ticket, actor):
+    from apps.automation.macros import apply_macro
+
+    was_done = ticket.status in CLOSED_STATUSES
+    changed = [apply_macro(macro, ticket, actor) for macro in macros]
+    if any(changed) and not was_done and ticket.status in CLOSED_STATUSES:
+        _notify_requester_resolution(ticket, actor)
 
 
 def _manage_assignees(request, ticket):
@@ -411,31 +448,7 @@ def _manage_assignees(request, ticket):
     # on the ticket may stay.
     after = set(staff_of(request.organization).filter(pk__in=ids).values_list("pk", flat=True))
     after |= before & set(ids)
-    if after == before:
-        return
-    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
-    old_usernames = ", ".join(usernames.all())
-    ticket.assigned_users.set(after)
-    record_event(
-        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
-    )
-    names = (
-        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
-    )
-    record_system_event(ticket, actor, f"Assignees set to {names}")
-
-    from apps.notifications.email import email_assigned
-    from apps.notifications.service import notify
-
-    added = User.objects.filter(pk__in=after - before)
-    if added:
-        email_assigned(ticket, added, actor)
-        notify(
-            added,
-            f"You were assigned to “{ticket.title}”",
-            actor=actor,
-            ticket=ticket,
-        )
+    set_assignees(ticket, after, actor)
 
 
 def _notify_requester_resolution(ticket, actor):
@@ -1018,11 +1031,7 @@ def macro_list(request):
 
     if not feature_enabled("automation"):
         return JsonResponse({"macros": []})
-    from apps.automation.models import Macro
-
-    own = Macro.objects.for_org(request.organization)
-    macros = own.filter(Q(is_shared=True) | Q(created_by=request.user)).values("id", "name", "body")
-    return JsonResponse({"macros": list(macros)})
+    return JsonResponse({"macros": list(_macros_of(request).values("id", "name", "body"))})
 
 
 @login_required
@@ -1033,18 +1042,14 @@ def macro_render(request):
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=405)
 
-    from apps.automation.macros import render_macro
-    from apps.automation.models import Macro
+    from apps.automation.macros import describe, render_macro
 
-    macros = Macro.objects.for_org(request.organization).filter(
-        Q(is_shared=True) | Q(created_by=request.user)
-    )
     wanted = [request.GET.get(name, "") for name in ("macro", "ticket")]
     if not all(pk.isdecimal() and len(pk) < 19 for pk in wanted):
         raise Http404
-    macro = get_object_or_404(macros, pk=wanted[0])
+    macro = get_object_or_404(_macros_of(request), pk=wanted[0])
     ticket = _ticket_or_404(request, wanted[1])
     if not permissions.can_view_ticket(request.user, ticket):
         raise PermissionDenied
     body, unknown = render_macro(macro.body, ticket, request.user)
-    return JsonResponse({"body": body, "unknown": unknown})
+    return JsonResponse({"body": body, "unknown": unknown, "does": describe(macro)})

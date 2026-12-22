@@ -100,6 +100,35 @@ def record_system_event(ticket, actor, text):
     )
 
 
+def set_assignees(ticket, people, actor):
+    """Make *people* (ids) the ticket's assignees, and tell those who are new."""
+    from apps.accounts.models import User
+    from apps.notifications.email import email_assigned
+    from apps.notifications.service import notify
+
+    before, after = set(ticket.assigned_users.values_list("pk", flat=True)), set(people)
+    if after == before:
+        return
+    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
+    old_usernames = ", ".join(usernames.all())
+    ticket.assigned_users.set(after)
+    record_event(
+        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
+    )
+    names = (
+        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
+    )
+    record_system_event(ticket, actor, f"Assignees set to {names}")
+    added = User.objects.filter(pk__in=after - before)
+    if added:
+        email_assigned(ticket, added, actor)
+        notify(added, f"You were assigned to “{ticket.title}”", actor=actor, ticket=ticket)
+
+
+def add_assignee(ticket, person, actor):
+    set_assignees(ticket, {person.pk, *ticket.assigned_users.values_list("pk", flat=True)}, actor)
+
+
 def record_type_change(ticket, actor, old_type):
     """Note that the ticket used to be of *old_type*, if it was."""
     if ticket.ticket_type != old_type:
@@ -190,6 +219,7 @@ def change_status_and_priority(
             actor=actor,
             old_priority=old_priority,
             new_priority=priority,
+            automated=automated,
         )
     if status_changed:
         from .events import ticket_status_changed

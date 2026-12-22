@@ -76,8 +76,13 @@ class InboxForm(TenantFormMixin, forms.ModelForm):
 
 
 def macro_form_class():
-    from apps.automation.macros import PLACEHOLDERS
+    from apps.accounts.models import User
+    from apps.automation.macros import ACTION_TYPES, PLACEHOLDERS, wanted
     from apps.automation.models import Macro
+    from apps.tenancy.access import staff_of
+    from apps.tickets.models import Ticket
+
+    unchanged = [("", "No change")]
 
     class MacroForm(TenantFormMixin, forms.ModelForm):
         class Meta:
@@ -85,8 +90,28 @@ def macro_form_class():
             fields = ["name", "body", "is_shared"]
             widgets = {"body": forms.Textarea(attrs={"rows": 6})}
 
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
+        # What it does to the ticket: one field for each kind of action.
+        set_status = forms.ChoiceField(
+            label="Set the status to", required=False, choices=unchanged + Ticket.STATUS_CHOICES
+        )
+        set_priority = forms.ChoiceField(
+            label="Set the priority to",
+            required=False,
+            choices=unchanged + Ticket.PRIORITY_CHOICES,
+        )
+        assign = forms.ModelChoiceField(
+            User.objects.none(), label="Assign to", required=False, empty_label="No change"
+        )
+        add_tag = forms.CharField(
+            label="Add tags", required=False, max_length=200, help_text="With commas between them."
+        )
+
+        def __init__(self, *args, organization, **kwargs):
+            super().__init__(*args, organization=organization, **kwargs)
+            people = staff_of(organization).filter(is_active=True).order_by("username")
+            self.fields["assign"].queryset = people
+            self.fields["assign"].label_from_instance = lambda p: p.get_full_name() or p.username
+            self.initial = {**wanted(self.instance), **self.initial}
             self.fields["body"].help_text = "Placeholders: " + ", ".join(
                 "{{" + name + "}}" for name in PLACEHOLDERS
             )
@@ -96,8 +121,20 @@ def macro_form_class():
                     w.attrs.setdefault("class", "form-check")
                 elif isinstance(w, forms.Textarea):
                     w.attrs.setdefault("class", "form-textarea")
+                elif isinstance(w, forms.Select):
+                    w.attrs.setdefault("class", "form-select")
                 else:
                     w.attrs.setdefault("class", "form-input")
+
+        def clean(self):
+            data = super().clean()
+            values = {name: data.get(name) for name in ACTION_TYPES}
+            if values["assign"]:
+                values["assign"] = values["assign"].pk
+            self.instance.actions = [
+                {"type": name, "value": value} for name, value in values.items() if value
+            ]
+            return data
 
     return MacroForm
 

@@ -21,5 +21,10 @@ def record_status_changed(
 
 
 @receiver(ticket_priority_changed)
-def record_priority_changed(sender, ticket, actor, old_priority, new_priority, **kwargs):
-    record_event(ticket, actor, "priority", "priority", old_priority, new_priority)
+def record_priority_changed(
+    sender, ticket, actor, old_priority, new_priority, automated=False, **kwargs
+):
+    if automated:
+        record_event(ticket, None, "automation", "priority", old_priority, new_priority)
+    else:
+        record_event(ticket, actor, "priority", "priority", old_priority, new_priority)

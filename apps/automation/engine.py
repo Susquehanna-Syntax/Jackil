@@ -194,7 +194,11 @@ def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
     from apps.tickets.models import Tag
-    from apps.tickets.services import record_event, record_system_event
+    from apps.tickets.services import (
+        change_status_and_priority,
+        record_event,
+        record_system_event,
+    )
 
     actions = rule.actions if isinstance(rule.actions, list) else []
     applied = []
@@ -208,10 +212,8 @@ def apply_actions(rule, ticket, actor=None):
         atype = act.get("type")
         value = act.get("value", "")
         if atype == "set_priority" and value in ("critical", "high", "medium", "low"):
-            if ticket.priority != value:
-                changes.append(("priority", ticket.priority, value))
-            ticket.priority = value
-            changed_fields.append("priority")
+            # The service tells the SLA clock and writes the history.
+            change_status_and_priority(ticket, actor, priority=value, automated=True)
             applied.append(atype)
         elif atype == "set_status":
             if _set_status(ticket, actor, value):
