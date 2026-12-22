@@ -21,6 +21,8 @@ class SamlConfig(models.Model):
     name_attribute = models.CharField(max_length=120, blank=True, default="name")
     new_user_role = models.CharField(max_length=10, choices=ROLE_CHOICES, default="customer")
     allow_new_users = models.BooleanField(default=True)
+    # Off unless an admin says so: it trusts the address the provider sends.
+    link_synced_accounts = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"saml:{self.idp_entity_id or '(unset)'} ({'on' if self.enabled else 'off'})"
@@ -36,7 +38,8 @@ class SamlIdentity(models.Model):
 
     The mapping row — never a username match — is what lets SAML adopt an
     install safely: an admin links accounts by hand, and creating a local
-    "alice" can never be claimed by the IdP's alice.
+    "alice" can never be claimed by the IdP's alice. The one exception is an
+    account that the directory sync made, if the settings allow it.
     """
 
     user = models.OneToOneField(

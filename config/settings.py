@@ -137,6 +137,7 @@ INSTALLED_APPS = [
     "apps.dashboards",
     "apps.links",
     "apps.items",
+    "apps.imports",
     "apps.wiki",
     "apps.projects",
     "apps.vigil",

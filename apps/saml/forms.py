@@ -17,6 +17,7 @@ class SamlConfigForm(forms.ModelForm):
             "name_attribute",
             "new_user_role",
             "allow_new_users",
+            "link_synced_accounts",
         ]
         widgets = {
             "idp_entity_id": forms.TextInput(

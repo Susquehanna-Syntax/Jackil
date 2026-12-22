@@ -28,3 +28,5 @@ webauthn>=3.0,<4
 cryptography==50.0.2
 # S3 copy for manage.py backup; imported only when BACKUP_S3_BUCKET is set.
 boto3==1.44.13
+# manage.py sync_directory --source ldap (Active Directory and others).
+ldap3==2.9.1

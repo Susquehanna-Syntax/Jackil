@@ -7,12 +7,14 @@ builder because it produces our own XML offline."""
 from datetime import timedelta
 from unittest import mock
 
+from django.db import transaction
 from django.http import HttpResponse
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.imports.models import ExternalRecord
 from apps.mfa.views import PENDING_KEY
 from apps.saml import service, views
 from apps.saml.models import SamlConfig, SamlIdentity, SamlUsedRequest
@@ -338,6 +340,58 @@ class AcsTests(SamlTestCase):
         self.assertEqual(alice.email, "alice@local.example")
         self.assertTrue(alice.has_usable_password())
         self.assertNotEqual(int(self.client.session["_auth_user_id"]), alice.pk)
+
+    def synced(self, email="alice@example.com", source="entra", created=True, **extra):
+        user = User.objects.create_user("alice", email, None, **extra)
+        ExternalRecord.objects.create(
+            organization=user.organization,
+            source=source,
+            external_id="1",
+            model="user",
+            object_id=user.pk,
+            created=created,
+        )
+        FakeAuth.attributes = {"email": ["Alice@example.com"]}
+        return user
+
+    def sign_in(self):
+        self.client.post(reverse("saml-acs"), {"SAMLResponse": "x"})
+        identity = SamlIdentity.objects.filter(name_id="alice@example.com").first()
+        return identity and identity.user
+
+    def test_a_synced_account_is_linked_if_the_settings_say_so(self):
+        SamlConfig.objects.filter(pk=1).update(link_synced_accounts=True, allow_new_users=False)
+        user = self.synced()
+        self.assertEqual(self.sign_in(), user)
+
+    def test_a_synced_account_is_not_linked_by_default(self):
+        user = self.synced()
+        self.assertNotIn(self.sign_in(), (user, None))
+
+    def test_no_other_account_is_ever_linked(self):
+        SamlConfig.objects.filter(pk=1).update(link_synced_accounts=True, allow_new_users=False)
+        for change in ({"created": False}, {"source": "csv"}, {"email": "al@example.com"}):
+            with self.subTest(change), transaction.atomic():
+                self.synced(**change)
+                self.assertIsNone(self.sign_in())
+                transaction.set_rollback(True)
+
+    def test_a_synced_account_with_a_password_or_an_identity_is_not_linked(self):
+        SamlConfig.objects.filter(pk=1).update(link_synced_accounts=True, allow_new_users=False)
+        user = self.synced()
+        SamlIdentity.objects.create(user=user, name_id="somebody-else")
+        self.assertIsNone(self.sign_in())
+        SamlIdentity.objects.all().delete()
+        user.set_password("pw")
+        user.save()
+        self.assertIsNone(self.sign_in())
+
+    def test_a_switched_off_account_gets_no_second_one(self):
+        SamlConfig.objects.filter(pk=1).update(link_synced_accounts=True)
+        user = self.synced(is_active=False)
+        self.sign_in()
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(User.objects.filter(email__iexact=user.email).count(), 1)
 
     def test_acs_refuses_new_users_when_not_allowed(self):
         SamlConfig.objects.filter(pk=1).update(allow_new_users=False)

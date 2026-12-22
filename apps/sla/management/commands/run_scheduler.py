@@ -14,6 +14,8 @@ logger = logging.getLogger("jackil.scheduler")
 POLL_INBOX_SECONDS_ENV = "JACKIL_POLL_INBOX_SECONDS"
 CHECK_SLA_SECONDS_ENV = "JACKIL_CHECK_SLA_SECONDS"
 WEBHOOK_SECONDS_ENV = "JACKIL_WEBHOOK_SECONDS"
+# Off until it is set.
+DIRECTORY_MINUTES_ENV = "DIRECTORY_SYNC_EVERY_MINUTES"
 
 DEFAULT_POLL_INBOX_SECONDS = 60
 DEFAULT_CHECK_SLA_SECONDS = 300
@@ -38,11 +40,19 @@ OPTIONAL_JOBS = ["crm_reminders", "crm_generate_invoices"] if CRM else []
 OPTIONAL_SENDERS = ["crm_accounting_sync"] if CRM else []
 
 
+def _senders():
+    """The jobs that wait for other servers, with their seconds in between."""
+    jobs = dict.fromkeys(OPTIONAL_SENDERS, TIMER_SECONDS)
+    if minutes := _env_seconds(DIRECTORY_MINUTES_ENV, 0):
+        jobs["sync_directory"] = minutes * 60
+    return jobs
+
+
 class Command(BaseCommand):
     help = (
         "Run poll_inbox, process_outbox, check_sla, run_automation_timers, "
-        "send_scheduled_reports, crm_reminders, crm_generate_invoices, crm_accounting_sync and deliver_webhooks "
-        "on an interval until stopped."
+        "send_scheduled_reports, crm_reminders, crm_generate_invoices, crm_accounting_sync, sync_directory and "
+        "deliver_webhooks on an interval until stopped."
     )
 
     def __init__(self, *args, **kwargs):
@@ -90,7 +100,7 @@ class Command(BaseCommand):
                 "run_automation_timers",
                 "send_scheduled_reports",
                 *OPTIONAL_JOBS,
-                *OPTIONAL_SENDERS,
+                *_senders(),
                 "deliver_webhooks",
             ):
                 self._run_job(name)
@@ -104,7 +114,7 @@ class Command(BaseCommand):
             for name, intervals in (
                 ("jackil-webhooks", {"deliver_webhooks": webhook_interval}),
                 ("jackil-outbox", {"process_outbox": inbox_interval}),
-                *((f"jackil-{name}", {name: TIMER_SECONDS}) for name in OPTIONAL_SENDERS),
+                *((f"jackil-{name}", {name: every}) for name, every in _senders().items()),
             )
         ]
         for sender in senders:

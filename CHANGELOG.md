@@ -123,6 +123,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Settings, SLA, Manage schedules and holidays.
 - **Ratings by email**: the email about a resolved ticket has a link for each score, so
   customers without an account can rate too.
+- #57: **Accounts from Entra ID or LDAP.** `manage.py sync_directory` creates and updates
+  accounts, makes the members of two groups agents and admins, and can switch off accounts
+  of people who left. `DIRECTORY_SYNC_EVERY_MINUTES` runs it on a schedule. New
+  dependency: `ldap3`. See `docs/guides/directory-sync.md`.
+- #57: **CSV imports.** `manage.py import_contacts` and `import_items` read a client's
+  contacts and items, for any organization, with a dry run first.
 - #56: **More of the API.** Read departments, users, help center articles and items, add
   files to a ticket and download them. Email addresses of users are for admins only.
 - #56: **More webhook events**: replies, status and priority changes, missed SLA targets
