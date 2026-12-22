@@ -136,6 +136,7 @@ LISTS = {
     "tickets:user_search": (_none, "?q=b"),
     "tickets:ticket_export": (_none, ""),
     "tickets:activity_log": (_none, ""),
+    "tickets:audit_log": (_none, ""),
     "tickets:global_search": (_none, "?q=beta"),
     "tickets:macro_list": (_none, ""),
     "tenancy:organizations": (_none, ""),

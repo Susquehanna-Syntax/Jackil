@@ -251,12 +251,14 @@ def apply_actions(rule, ticket, actor=None):
         record_event(ticket, None, "automation", field, old, new)
     if assign_targets:
         # M2M writes need the row saved first.
+        from apps.notifications.email import email_assigned
         from apps.notifications.service import notify
 
         agents = list(assign_targets.values())
         ticket.assigned_users.add(*agents)
         for agent in agents:
             notify(agent, f'You were assigned to "{ticket.title}"', actor=actor, ticket=ticket)
+        email_assigned(ticket, agents, actor)
     # Last, so they tell of the ticket as the whole rule left it.
     for atype, value in sending:
         if outgoing.run(atype, value, ticket, actor):

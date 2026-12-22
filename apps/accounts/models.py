@@ -61,6 +61,8 @@ class Department(models.Model):
     )
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
+    # Told about new tickets nobody has yet (#45). Empty: every agent is.
+    members = models.ManyToManyField(User, blank=True, related_name="departments")
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = TenantManager()

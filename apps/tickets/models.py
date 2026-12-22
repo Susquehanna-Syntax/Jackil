@@ -108,6 +108,8 @@ class Ticket(models.Model):
     SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
     requester_email = models.EmailField(blank=True, default="")
+    # Who else gets the replies (#44); see recipients.py for the format.
+    cc = models.TextField(blank=True, default="")
     # The inbox this ticket arrived on. Replies leave from it (falling back to
     # the default inbox when unset, e.g. for web/API tickets).
     inbox = models.ForeignKey(
@@ -295,6 +297,9 @@ class TicketMessage(OrganizationChild, models.Model):
     # Email metadata (blank for non-email messages)
     from_email = models.CharField(max_length=255, blank=True, default="")
     to_email = models.CharField(max_length=255, blank=True, default="")
+    cc = models.TextField(blank=True, default="")
+    # Shown to staff only.
+    bcc = models.TextField(blank=True, default="")
     message_id = models.CharField(max_length=255, blank=True, default="", db_index=True)
     in_reply_to = models.CharField(max_length=255, blank=True, default="")
     email_status = models.CharField(

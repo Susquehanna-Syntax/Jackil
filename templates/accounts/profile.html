@@ -45,6 +45,14 @@
           {% endfor %}
         </div>
       </div>
+      {% if email_choices %}
+      <div class="form-group" style="margin-top:14px;">
+        <span class="form-label">Email me when</span>
+        {% for event, label, on in email_choices %}
+        <label class="check-field"><input type="checkbox" class="form-check" name="email_{{ event }}" {% if on %}checked{% endif %}> <span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
 
     <div class="inbox-form-actions">

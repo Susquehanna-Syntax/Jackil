@@ -202,6 +202,8 @@ class OutboundEmail(models.Model):
     )
     inbox = models.ForeignKey(Inbox, on_delete=models.SET_NULL, null=True)
     to_addr = models.EmailField()
+    cc = models.JSONField(default=list, blank=True)
+    bcc = models.JSONField(default=list, blank=True)
     subject = models.CharField(max_length=255)
     body = models.TextField()
     headers = models.JSONField(default=dict)

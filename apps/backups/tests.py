@@ -134,3 +134,25 @@ class S3Tests(TestCase):
             with patch.object(archive, "_s3_client") as make_client:
                 archive.upload_s3(Path("jackil-20261213T000000Z.tar.gz"))
         make_client.assert_not_called()
+
+
+class UpgradeVerifyTests(TestCase):
+    """scripts/upgrade_verify.py, which CI runs around a real upgrade."""
+
+    def test_notices_what_an_upgrade_lost(self):
+        from apps.accounts.models import User
+        from apps.tickets.models import Ticket, TicketMessage
+        from scripts.upgrade_verify import broken_pages, differences, snapshot
+
+        User.objects.create_user("root", password="pw", role="admin")
+        ticket = Ticket.objects.create(title="Printer", description="d")
+        TicketMessage.objects.create(ticket=ticket, body="Hello")
+        before = json.loads(json.dumps(snapshot()))
+        self.assertEqual(differences(before, snapshot()), [])
+        self.assertEqual(broken_pages(), [])
+        Ticket.objects.filter(pk=ticket.pk).update(title="Other")
+        TicketMessage.objects.all().delete()
+        self.assertEqual(
+            [line.partition(":")[0] for line in differences(before, snapshot())],
+            ["tickets", "messages"],
+        )
