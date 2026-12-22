@@ -10,6 +10,7 @@ lands where the UI reads assignees.
 """
 
 import logging
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.db import transaction
@@ -211,84 +212,155 @@ def _request_approval(ticket, value, actor):
     return bool(people) and bool(request_approval(ticket, people, actor))
 
 
+# One function per kind of action. Each takes what the rule says (its type and
+# value), the ticket, who set the rule off, and `work`: what the rule leaves to be
+# done once all its actions ran. Each returns whether it did anything.
+
+
+@dataclass
+class _Work:
+    changed_fields: set = field(default_factory=set)  # of the ticket, not saved yet
+    changes: list = field(default_factory=list)  # (field, old, new) for the history
+    assigned: dict = field(default_factory=dict)  # id: agent, to tell
+    sending: list = field(default_factory=list)  # (type, value) of mails and webhooks
+
+
+def _set_priority_action(_atype, value, ticket, actor, _work):
+    if value not in ("critical", "high", "medium", "low"):
+        return False
+    from apps.tickets.services import change_status_and_priority
+
+    # The service tells the SLA clock and writes the history.
+    change_status_and_priority(ticket, actor, priority=value, automated=True)
+    return True
+
+
+def _set_status_action(_atype, value, ticket, actor, _work):
+    return _set_status(ticket, actor, value)
+
+
+def _add_tag_action(_atype, value, ticket, _actor, _work):
+    if not value:
+        return False
+    from apps.tickets.models import Tag
+
+    ticket.tags.add(*Tag.from_text(value))
+    return True
+
+
+def _assign_action(_atype, value, ticket, _actor, work):
+    if not value:
+        return False
+    agent = staff_of(ticket.organization).filter(pk=value).first()
+    if not agent:
+        return False
+    # assigned_users is what the header and the ticket lists render;
+    # assigned_to stays the lead for filters and load reports.
+    if ticket.assigned_to_id != agent.pk:
+        before = ticket.assigned_to.username if ticket.assigned_to else ""
+        work.changes.append(("assigned_to", before, agent.username))
+    ticket.assigned_to = agent
+    work.changed_fields.add("assigned_to")
+    work.assigned[agent.pk] = agent
+    return True
+
+
+def _assign_group_action(_atype, value, ticket, actor, work):
+    if not value:
+        return False
+    previous = ticket.assigned_to
+    agent = _assign_from_group(ticket, value, actor)
+    if not agent:
+        return False
+    if previous != agent:
+        before = previous.username if previous else ""
+        work.changes.append(("assigned_to", before, agent.username))
+    work.assigned[agent.pk] = agent
+    return True
+
+
+def _add_note_action(_atype, value, ticket, actor, _work):
+    if not value:
+        return False
+    from apps.tickets.services import record_system_event
+
+    record_system_event(ticket, actor, f"Automation note: {value}")
+    return True
+
+
+def _request_approval_action(_atype, value, ticket, actor, _work):
+    if not value:
+        return False
+    return _request_approval(ticket, value, actor)
+
+
+def _send_later_action(atype, value, _ticket, _actor, work):
+    # It counts as applied when it is sent, not now.
+    work.sending.append((atype, value))
+    return False
+
+
+_ACTION_HANDLERS = {
+    "set_priority": _set_priority_action,
+    "set_status": _set_status_action,
+    "add_tag": _add_tag_action,
+    "assign": _assign_action,
+    "assign_group": _assign_group_action,
+    "add_note": _add_note_action,
+    "request_approval": _request_approval_action,
+    **dict.fromkeys(outgoing.TYPES, _send_later_action),
+}
+
+
+def _finish_actions(ticket, actor, work):
+    """Save the ticket, then write its history and tell whoever got it."""
+    from apps.tickets.services import record_event
+
+    if work.changed_fields:
+        ticket.save(update_fields=sorted(work.changed_fields))
+    for name, old, new in work.changes:
+        record_event(ticket, None, "automation", name, old, new)
+    if work.assigned:
+        # M2M writes need the row saved first.
+        from apps.notifications.email import email_assigned
+        from apps.notifications.service import notify
+
+        agents = list(work.assigned.values())
+        ticket.assigned_users.add(*agents)
+        for agent in agents:
+            notify(agent, f'You were assigned to "{ticket.title}"', actor=actor, ticket=ticket)
+        email_assigned(ticket, agents, actor)
+
+
+def _run_sending_actions(ticket, actor, work):
+    """Last, so that mails and webhooks tell of the ticket as the whole rule left it."""
+    applied = []
+    for atype, value in work.sending:
+        if outgoing.run(atype, value, ticket, actor):
+            applied.append(atype)
+    return applied
+
+
 def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
-    from apps.tickets.models import Tag
-    from apps.tickets.services import (
-        change_status_and_priority,
-        record_event,
-        record_system_event,
-    )
-
     actions = rule.actions if isinstance(rule.actions, list) else []
+    work = _Work()
     applied = []
-    changed_fields = []
-    changes = []  # (field, old, new), recorded once the ticket is saved
-    assign_targets = {}
-    sending = []
     for act in actions:
         if not isinstance(act, dict):
             continue
         atype = act.get("type")
         value = act.get("value", "")
-        if atype == "set_priority" and value in ("critical", "high", "medium", "low"):
-            # The service tells the SLA clock and writes the history.
-            change_status_and_priority(ticket, actor, priority=value, automated=True)
+        try:
+            handler = _ACTION_HANDLERS.get(atype)
+        except TypeError:
+            # Malformed JSON can contain an unhashable action type.
+            continue
+        if handler is not None and handler(atype, value, ticket, actor, work):
             applied.append(atype)
-        elif atype == "set_status":
-            if _set_status(ticket, actor, value):
-                applied.append(atype)
-        elif atype == "add_tag" and value:
-            ticket.tags.add(*Tag.from_text(value))
-            applied.append(atype)
-        elif atype == "assign" and value:
-            agent = staff_of(ticket.organization).filter(pk=value).first()
-            if agent:
-                # assigned_users is what the header and the ticket lists render;
-                # assigned_to stays the lead for filters and load reports.
-                if ticket.assigned_to_id != agent.pk:
-                    before = ticket.assigned_to.username if ticket.assigned_to else ""
-                    changes.append(("assigned_to", before, agent.username))
-                ticket.assigned_to = agent
-                changed_fields.append("assigned_to")
-                applied.append(atype)
-                assign_targets[agent.pk] = agent
-        elif atype == "assign_group" and value:
-            previous = ticket.assigned_to
-            agent = _assign_from_group(ticket, value, actor)
-            if agent:
-                if previous != agent:
-                    before = previous.username if previous else ""
-                    changes.append(("assigned_to", before, agent.username))
-                applied.append(atype)
-                assign_targets[agent.pk] = agent
-        elif atype == "add_note" and value:
-            record_system_event(ticket, actor, f"Automation note: {value}")
-            applied.append(atype)
-        elif atype == "request_approval" and value:
-            if _request_approval(ticket, value, actor):
-                applied.append(atype)
-        elif atype in outgoing.TYPES:
-            sending.append((atype, value))
-    if changed_fields:
-        ticket.save(update_fields=list(set(changed_fields)))
-    for field, old, new in changes:
-        record_event(ticket, None, "automation", field, old, new)
-    if assign_targets:
-        # M2M writes need the row saved first.
-        from apps.notifications.email import email_assigned
-        from apps.notifications.service import notify
-
-        agents = list(assign_targets.values())
-        ticket.assigned_users.add(*agents)
-        for agent in agents:
-            notify(agent, f'You were assigned to "{ticket.title}"', actor=actor, ticket=ticket)
-        email_assigned(ticket, agents, actor)
-    # Last, so they tell of the ticket as the whole rule left it.
-    for atype, value in sending:
-        if outgoing.run(atype, value, ticket, actor):
-            applied.append(atype)
+    _finish_actions(ticket, actor, work)
+    applied.extend(_run_sending_actions(ticket, actor, work))
     return applied
 
 

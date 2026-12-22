@@ -149,6 +149,31 @@ _HEADER_FROM_RE = re.compile(r"^\s*\*?From:\*?\s+\S", re.IGNORECASE)
 _HEADER_NEXT_RE = re.compile(r"^\s*\*?(?:Sent|Date):\*?\s+\S", re.IGNORECASE)
 
 
+def _is_quote_start(lines, index):
+    """Whether the older mail begins at this line: "On … wrote:", "Original
+    message", or a From line with a date under it."""
+    line = lines[index]
+    folded = line.strip().lower()
+    attribution = folded.startswith("on ") and folded.endswith(" wrote:")
+    if attribution or _ORIGINAL_MESSAGE_RE.match(line):
+        return True
+    if not _HEADER_FROM_RE.match(line):
+        return False
+    following = [nxt for nxt in lines[index + 1 : index + 3] if nxt.strip()]
+    return bool(following) and bool(_HEADER_NEXT_RE.match(following[0]))
+
+
+def _reply_above_quote(lines, index, body):
+    above = lines[:index]
+    while above and not above[-1].strip():
+        above.pop()
+    # Outlook draws a rule above its header block.
+    if above and _RULE_RE.fullmatch(above[-1]):
+        above.pop()
+    kept = "\n".join(above).rstrip()
+    return kept if kept.strip() else (body or "").strip()
+
+
 def strip_quoted_reply(body):
     """Cut the quoted history off a reply.
 
@@ -157,31 +182,13 @@ def strip_quoted_reply(body):
     is often the whole point of it. If nothing would be left above the
     marker, the body is returned untouched."""
     lines = (body or "").split("\n")
-    for i, line in enumerate(lines):
-        folded = line.strip().lower()
-        attribution = folded.startswith("on ") and folded.endswith(" wrote:")
-        quote_start = attribution or bool(_ORIGINAL_MESSAGE_RE.match(line))
-        if not quote_start and _HEADER_FROM_RE.match(line):
-            following = [nxt for nxt in lines[i + 1 : i + 3] if nxt.strip()]
-            quote_start = bool(following) and bool(_HEADER_NEXT_RE.match(following[0]))
-        if quote_start:
-            above = lines[:i]
-            while above and not above[-1].strip():
-                above.pop()
-            # Outlook draws a rule above its header block.
-            if above and _RULE_RE.fullmatch(above[-1]):
-                above.pop()
-            kept = "\n".join(above).rstrip()
-            return kept if kept.strip() else (body or "").strip()
+    for i in range(len(lines)):
+        if _is_quote_start(lines, i):
+            return _reply_above_quote(lines, i, body)
     return (body or "").strip()
 
 
-def parse_email(raw_bytes):
-    msg = message_from_bytes(raw_bytes, policy=default_policy)
-    from_name, from_addr = parseaddr(msg.get("From", ""))
-    to_headers = " ".join(
-        filter(None, [msg.get("To", ""), msg.get("Cc", ""), msg.get("Delivered-To", "")])
-    )
+def _email_body(msg):
     # Prefer the plain-text body; otherwise convert the HTML to text.
     body = ""
     try:
@@ -194,6 +201,10 @@ def parse_email(raw_bytes):
                 body = html_to_text(html_part.get_content())
     except Exception:
         body = ""
+    return body
+
+
+def _email_attachments(msg):
     attachments = []
     for att in msg.iter_attachments():
         filename = att.get_filename()
@@ -209,23 +220,39 @@ def parse_email(raw_bytes):
                 "content": payload,
             }
         )
-    mid = (msg.get("Message-ID") or "").strip()
+    return attachments
+
+
+def _stripped_header(msg, name):
+    return (msg.get(name, "") or "").strip()
+
+
+def parse_email(raw_bytes):
+    msg = message_from_bytes(raw_bytes, policy=default_policy)
+    from_name, from_addr = parseaddr(msg.get("From", ""))
+    to_headers = " ".join(
+        filter(None, [msg.get("To", ""), msg.get("Cc", ""), msg.get("Delivered-To", "")])
+    )
+    body = _email_body(msg)
+    attachments = _email_attachments(msg)
     return {
         "from_name": from_name,
         "from_addr": from_addr.lower(),
         "to_headers": to_headers,
         "cc": [address.lower() for _name, address in getaddresses(msg.get_all("Cc", []))],
         "subject": msg.get("Subject", "") or "",
-        "message_id": mid or HASH_PREFIX + hashlib.sha256(raw_bytes).hexdigest(),
-        "in_reply_to": (msg.get("In-Reply-To", "") or "").strip(),
-        "references": (msg.get("References", "") or "").strip(),
+        # Mail without an ID is told apart by its content.
+        "message_id": _stripped_header(msg, "Message-ID")
+        or HASH_PREFIX + hashlib.sha256(raw_bytes).hexdigest(),
+        "in_reply_to": _stripped_header(msg, "In-Reply-To"),
+        "references": _stripped_header(msg, "References"),
         "body": (body or "").strip(),
         "attachments": attachments,
-        "auto_submitted": (msg.get("Auto-Submitted", "") or "").strip(),
-        "precedence": (msg.get("Precedence", "") or "").strip(),
-        "x_autoreply": (msg.get("X-Autoreply", "") or "").strip(),
+        "auto_submitted": _stripped_header(msg, "Auto-Submitted"),
+        "precedence": _stripped_header(msg, "Precedence"),
+        "x_autoreply": _stripped_header(msg, "X-Autoreply"),
         # "<>" is the null sender every bounce carries (RFC 5321 §4.5.5).
-        "return_path": (msg.get("Return-Path", "") or "").strip(),
+        "return_path": _stripped_header(msg, "Return-Path"),
     }
 
 
@@ -431,33 +458,183 @@ def _add_cc(ticket, addresses):
         ticket.save(update_fields=["cc"])
 
 
-def ingest_email(raw_bytes, inbox=None):
-    from apps.tickets.events import ticket_replied
-    from apps.tickets.models import Attachment, Ticket, TicketMessage
-    from apps.tickets.services import attachment_max_size, change_status_and_priority
-
-    from .email_service import recipient_for
-
-    parsed = parse_email(raw_bytes)
-    mid = parsed["message_id"]
-    if mid and TicketMessage.objects.filter(message_id=mid).exists():
-        return {"status": "duplicate", "ticket": None, "message": None}
-    if "@" not in parsed["from_addr"]:
-        # Nobody to answer, and a blank address would match any account that
-        # has none.
-        return {"status": "no_sender", "ticket": None, "message": None}
-
+def _find_ingest_ticket(parsed, inbox):
+    """The ticket this mail answers, and whether its sender was sent the thread:
+    they hold its secret address, where a number in a subject can be guessed."""
     ticket = _by_secret(parsed)
     was_sent_the_thread = ticket is not None
     ticket = _going_on_in(ticket or _by_number(parsed, inbox))
+    return ticket, was_sent_the_thread
+
+
+def _skip_status(parsed, inbox):
+    """Why this mail is not taken in (or None), and what was learned while checking:
+    the ticket it answers, whether its sender was sent the thread, and whether a
+    machine wrote it."""
+    from apps.tickets.models import TicketMessage
+
+    mid = parsed["message_id"]
+    if mid and TicketMessage.objects.filter(message_id=mid).exists():
+        return "duplicate", None, False, False
+    if "@" not in parsed["from_addr"]:
+        # Nobody to answer, and a blank address would match any account that
+        # has none.
+        return "no_sender", None, False, False
+
+    ticket, was_sent_the_thread = _find_ingest_ticket(parsed, inbox)
     automatic = is_automatic_reply(parsed)
     if ticket is None and automatic:
         # Automatic mail that isn't answering a ticket of ours is dropped: no
         # reply goes back, and no autoresponder opens tickets or accounts.
         # Automatic mail that threads onto a ticket is still recorded below.
-        return {"status": "auto_reply", "ticket": None, "message": None}
+        return "auto_reply", None, False, automatic
+    return None, ticket, was_sent_the_thread, automatic
 
-    created_ticket = False
+
+def _notify_new_assignee(ticket, assignee):
+    from apps.notifications.email import email_assigned
+    from apps.notifications.service import notify
+
+    # assigned_users is what the header and the ticket lists show.
+    ticket.assigned_users.add(assignee)
+    notify(assignee, f"You were assigned to “{ticket.title}”", actor=None, ticket=ticket)
+    email_assigned(ticket, [assignee])
+
+
+def _make_ticket(parsed, inbox, requester, organization):
+    from apps.tickets.models import Ticket
+
+    subject = _strip_subject_tokens(parsed["subject"], inbox) or "(no subject)"
+    ticket = Ticket.objects.create(
+        title=subject[:255],
+        description=parsed["body"],
+        created_by=requester,
+        source="email",
+        requester_email=parsed["from_addr"],
+        status="open",
+        inbox=inbox,
+        organization=organization,
+        **_routing(inbox),
+    )
+    assignee = ticket.assigned_to if inbox else None
+    if assignee is not None and assignee == inbox.default_assignee:
+        _notify_new_assignee(ticket, assignee)
+    return ticket
+
+
+def _adopt_inbox(ticket, inbox):
+    if (
+        inbox is not None
+        and ticket.inbox_id is None
+        and ticket.organization_id == inbox.organization_id
+    ):
+        # Threaded onto a ticket that never recorded an inbox: adopt this one
+        # so replies leave from where the customer actually reached us.
+        ticket.inbox = inbox
+        ticket.save(update_fields=["inbox"])
+
+
+def _is_staff_note(parsed, ticket, requester, created_ticket):
+    from .email_service import recipient_for
+
+    # Staff get notices they may answer from their mailbox. Unless the ticket
+    # is their own, that answer is for colleagues: the customer never sees it.
+    # From is easily forged, so the note names no author; the page shows the
+    # address and that nobody checked it.
+    return (
+        not created_ticket
+        and requester is not None
+        and requester.role in STAFF_ROLES
+        and in_organization(requester, ticket.organization_id)
+        and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
+    )
+
+
+def _make_message(parsed, ticket, requester, created_ticket, staff_note, cc, mid):
+    from apps.tickets.models import TicketMessage
+
+    return TicketMessage.objects.create(
+        ticket=ticket,
+        author=None if staff_note else requester,
+        kind="note" if staff_note else "incoming_email",
+        # A reply quotes what is already on the ticket; a new ticket keeps it all.
+        body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
+        is_public=not staff_note,
+        from_email=parsed["from_addr"],
+        cc=join_addresses(cc),
+        message_id=mid,
+        in_reply_to=parsed["in_reply_to"],
+        created_at=timezone.now(),
+    )
+
+
+def _note_skipped_attachments(message, skipped, max_size):
+    # Leave agents a trace of what was dropped so they can ask for it.
+    notes = "\n".join(
+        f"[Attachment not imported: {a['filename']} ({len(a['content'])} bytes) "
+        f"is over the {max_size}-byte limit]"
+        for a in skipped
+    )
+    message.body = f"{message.body}\n\n{notes}" if message.body else notes
+    message.save(update_fields=["body"])
+
+
+def _store_files(parsed, ticket, message, requester, staff_note):
+    from apps.tickets.models import Attachment
+    from apps.tickets.services import attachment_max_size
+
+    max_size = attachment_max_size()
+    skipped = []
+    for att in parsed["attachments"]:
+        # The same per-file cap web and API uploads get from add_attachments.
+        if len(att["content"]) > max_size:
+            skipped.append(att)
+            continue
+        cf = ContentFile(att["content"], name=att["filename"])
+        Attachment.objects.create(
+            ticket=ticket,
+            message=message,
+            file=cf,
+            original_name=att["filename"][:255],
+            content_type=att["content_type"][:120],
+            size=len(att["content"]),
+            uploaded_by=None if staff_note else requester,
+        )
+    if skipped:
+        _note_skipped_attachments(message, skipped, max_size)
+
+
+def _after_message(ticket, requester, message, created_ticket, automatic, staff_note):
+    """A customer's answer reopens the ticket and tells whoever has it."""
+    from apps.tickets.events import ticket_replied
+    from apps.tickets.models import Ticket
+    from apps.tickets.services import change_status_and_priority
+
+    # Reopen a resolved/closed ticket when the customer replies. An
+    # out-of-office answer to the resolving reply is not the customer coming
+    # back, so automatic mail never reopens.
+    from_customer = not created_ticket and not automatic and not staff_note
+    if from_customer and ticket.status in ("resolved", "closed"):
+        change_status_and_priority(ticket, requester, status="open")
+    if from_customer:
+        ticket_replied.send(
+            sender=Ticket, ticket=ticket, author=requester, message=message, kind=message.kind
+        )
+        from apps.notifications.email import email_assignees
+
+        email_assignees(ticket, requester)
+
+
+def ingest_email(raw_bytes, inbox=None):
+    """Put one mail on a ticket: the one it answers, or a new one.
+
+    Returns ``status`` ("created", "appended", or why it was left alone), and the
+    ticket and message."""
+    parsed = parse_email(raw_bytes)
+    skip, ticket, was_sent_the_thread, automatic = _skip_status(parsed, inbox)
+    if skip is not None:
+        return {"status": skip, "ticket": None, "message": None}
+
     # Ticket, message and attachments go in one transaction: the message row is
     # what the next poll dedupes on, so a partial write (attachment failure
     # after the ticket exists) would leave the mail UNSEEN and a later poll
@@ -467,110 +644,24 @@ def ingest_email(raw_bytes, inbox=None):
         source = ticket or inbox
         organization = source.organization if source else Organization.default()
         requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"], organization)
-        if ticket is None:
-            subject = _strip_subject_tokens(parsed["subject"], inbox) or "(no subject)"
-            ticket = Ticket.objects.create(
-                title=subject[:255],
-                description=parsed["body"],
-                created_by=requester,
-                source="email",
-                requester_email=parsed["from_addr"],
-                status="open",
-                inbox=inbox,
-                organization=organization,
-                **_routing(inbox),
-            )
-            created_ticket = True
-            assignee = ticket.assigned_to if inbox else None
-            if assignee is not None and assignee == inbox.default_assignee:
-                from apps.notifications.email import email_assigned
-                from apps.notifications.service import notify
+        created_ticket = ticket is None
+        if created_ticket:
+            ticket = _make_ticket(parsed, inbox, requester, organization)
+        else:
+            _adopt_inbox(ticket, inbox)
 
-                # assigned_users is what the header and the ticket lists show.
-                ticket.assigned_users.add(assignee)
-                notify(
-                    assignee, f"You were assigned to “{ticket.title}”", actor=None, ticket=ticket
-                )
-                email_assigned(ticket, [assignee])
-        elif (
-            inbox is not None
-            and ticket.inbox_id is None
-            and ticket.organization_id == inbox.organization_id
-        ):
-            # Threaded onto a ticket that never recorded an inbox: adopt this one
-            # so replies leave from where the customer actually reached us.
-            ticket.inbox = inbox
-            ticket.save(update_fields=["inbox"])
-
-        # Staff get notices they may answer from their mailbox. Unless the ticket
-        # is their own, that answer is for colleagues: the customer never sees it.
-        # From is easily forged, so the note names no author; the page shows the
-        # address and that nobody checked it.
-        staff_note = (
-            not created_ticket
-            and requester is not None
-            and requester.role in STAFF_ROLES
-            and in_organization(requester, ticket.organization_id)
-            and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
-        )
+        staff_note = _is_staff_note(parsed, ticket, requester, created_ticket)
         cc = _others(parsed, ticket)
         # Whoever is on CC gets every reply from now on, and anyone can forge a
         # From. So only someone who was sent the thread adds people themselves;
         # the ticket page offers the others to staff (recipients.py, copied_only).
         if was_sent_the_thread and not staff_note and not automatic:
             _add_cc(ticket, cc)
-        message = TicketMessage.objects.create(
-            ticket=ticket,
-            author=None if staff_note else requester,
-            kind="note" if staff_note else "incoming_email",
-            # A reply quotes what is already on the ticket; a new ticket keeps it all.
-            body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
-            is_public=not staff_note,
-            from_email=parsed["from_addr"],
-            cc=join_addresses(cc),
-            message_id=mid,
-            in_reply_to=parsed["in_reply_to"],
-            created_at=timezone.now(),
+        message = _make_message(
+            parsed, ticket, requester, created_ticket, staff_note, cc, parsed["message_id"]
         )
-        max_size = attachment_max_size()
-        skipped = []
-        for att in parsed["attachments"]:
-            # The same per-file cap web and API uploads get from add_attachments.
-            if len(att["content"]) > max_size:
-                skipped.append(att)
-                continue
-            cf = ContentFile(att["content"], name=att["filename"])
-            Attachment.objects.create(
-                ticket=ticket,
-                message=message,
-                file=cf,
-                original_name=att["filename"][:255],
-                content_type=att["content_type"][:120],
-                size=len(att["content"]),
-                uploaded_by=None if staff_note else requester,
-            )
-        if skipped:
-            # Leave agents a trace of what was dropped so they can ask for it.
-            notes = "\n".join(
-                f"[Attachment not imported: {a['filename']} ({len(a['content'])} bytes) "
-                f"is over the {max_size}-byte limit]"
-                for a in skipped
-            )
-            message.body = f"{message.body}\n\n{notes}" if message.body else notes
-            message.save(update_fields=["body"])
-        # Reopen a resolved/closed ticket when the customer replies. An
-        # out-of-office answer to the resolving reply is not the customer coming
-        # back, so automatic mail never reopens.
-        from_customer = not created_ticket and not automatic and not staff_note
-        if from_customer and ticket.status in ("resolved", "closed"):
-            change_status_and_priority(ticket, requester, status="open")
-        if from_customer:
-            ticket_replied.send(
-                sender=Ticket, ticket=ticket, author=requester, message=message, kind=message.kind
-            )
-            from apps.notifications.email import email_assignees
-
-            email_assignees(ticket, requester)
+        _store_files(parsed, ticket, message, requester, staff_note)
+        _after_message(ticket, requester, message, created_ticket, automatic, staff_note)
     return {
         "status": "created" if created_ticket else "appended",
         "ticket": ticket,
