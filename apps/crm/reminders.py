@@ -7,8 +7,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.licensing import service as licensing
-from apps.tenancy.access import staff_of
 
+from .access import team_of
 from .models import Activity
 from .notices import tell
 
@@ -40,7 +40,7 @@ def send_reminders():
 
 @transaction.atomic
 def _remind(task):
-    if not staff_of(task.organization).filter(pk=task.owner_id).exists():
+    if not team_of(task.organization).filter(pk=task.owner_id).exists():
         return False
     unsent = Activity.objects.filter(pk=task.pk, done_at=None, reminded_at=None)
     if not unsent.update(reminded_at=timezone.now()):

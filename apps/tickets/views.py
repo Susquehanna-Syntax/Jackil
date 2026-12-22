@@ -319,9 +319,11 @@ def ticket_detail(request, pk):
 
             ctx.update(ticket_time_context(request.user, ticket))
         if feature_enabled("crm") and not ticket.organization.is_default:
+            from apps.crm.access import sees_crm
             from apps.crm.models import CompanyProfile
 
-            ctx["crm_company"] = CompanyProfile.of(ticket.organization)
+            if sees_crm(request.user):
+                ctx["crm_company"] = CompanyProfile.of(ticket.organization)
     return render(request, "tickets/detail.html", ctx)
 
 

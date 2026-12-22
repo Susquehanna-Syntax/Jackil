@@ -218,7 +218,7 @@ class AlertTests(ContractCase):
         self.time(date(2026, 3, 3), 2)  # past 75 and at 90
         review()
         told = self.told()
-        people = {self.admin_a.username, self.admin_b.username, self.agent.username}
+        people = {self.admin_a.username, self.boss.username, self.agent.username}
         self.assertEqual({name for name, _ in told}, people)
         self.assertTrue(all("90% of the hours of this month" in verb for _, verb in told), told)
         self.assertEqual(len(told), 3)

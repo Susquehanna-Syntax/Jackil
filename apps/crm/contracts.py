@@ -19,10 +19,10 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from apps.licensing import service as licensing
-from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization
 from apps.timetracking.reports import entries_between
 
+from .access import team_of
 from .models import CompanyProfile, Contract, ContractAlert, ContractLine
 from .notices import tell
 from .numbers import take
@@ -263,7 +263,7 @@ def _first(contract, kind, period):
 def _tell(contract, what, now):
     company = contract.organization
     owner = CompanyProfile.of(company).account_owner_id
-    people = staff_of(company).filter(Q(role="admin") | Q(pk=owner), is_active=True)
+    people = team_of(company).filter(Q(role="admin") | Q(pk=owner), is_active=True)
     text = f"{contract.number} {contract.title} ({company.name}): {what}"
     page = ("crm:contract_detail", {"pk": contract.pk})
     for person in people:

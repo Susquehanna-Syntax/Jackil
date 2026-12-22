@@ -11,8 +11,9 @@ from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.tests.test_config_scoping import TwoOrganizations
 from apps.tenancy.tests.test_ticket_scoping import make_org
 
+from .access import team_of
 from .forms import ticket_prefix
-from .models import Activity, CompanyProfile, ContactProfile, Deal, Quote, Stage
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Invoice, Quote, Stage
 
 COMPANY = {"name": "Acme Ltd", "status": "lead", "payment_terms_days": 30}
 CONTACT = {"first_name": "Cy", "last_name": "Young", "email": "Cy@acme.example"}
@@ -27,6 +28,9 @@ class CrmCase(TwoOrganizations):
         self.gamma = make_org("gamma")
         OrganizationMembership.objects.create(user=self.admin_a, organization=self.org_b)
         self.agent = self.person("ann", "agent", self.org_a)
+        # On the consultancy's staff as well, while Ben is only Beta's own admin.
+        self.boss = self.person("bea", "admin", self.org_a)
+        OrganizationMembership.objects.create(user=self.boss, organization=self.org_b)
         OrganizationMembership.objects.create(user=self.agent, organization=self.org_b)
         self.client.force_login(self.admin_a)
 
@@ -69,6 +73,36 @@ class DoorTests(CrmCase):
         yield reverse("crm:activity_edit", args=[task.pk])
         for name in ("contact_detail", "contact_edit"):
             yield reverse(f"crm:{name}", args=[customer])
+
+    def test_a_clients_own_staff_are_kept_out(self):
+        urls = list(self.urls())
+        invoice = Invoice.objects.create(
+            organization=self.org_b, status="sent", due_date=timezone.localdate()
+        )
+        urls += [
+            reverse(f"crm:invoice_{name}", args=[invoice.pk]) for name in ("void", "credit", "file")
+        ]
+        urls += [reverse("crm:payment_create", args=[invoice.pk]), reverse("crm:invoice_list")]
+        for role in ("admin", "agent"):
+            person = self.person(f"beta-{role}", role, self.org_b)
+            self.client.force_login(person)
+            for url in urls:
+                with self.subTest(role=role, url=url):
+                    self.assertEqual(self.client.get(url).status_code, 403)
+                    self.assertEqual(self.client.post(url).status_code, 403)
+            page = self.client.get(
+                reverse("tickets:ticket_detail", args=[self.ticket(self.org_b).pk])
+            )
+            self.assertEqual(page.status_code, 200)
+            self.assertNotContains(page, "/crm/")
+            self.assertNotIn(person, team_of(self.org_b))
+            # Working for the consultancy too is what lets them in.
+            OrganizationMembership.objects.create(user=person, organization=self.org_a)
+            self.client.force_login(User.objects.get(pk=person.pk))
+            self.assertEqual(self.get("company_detail", "beta").status_code, 200)
+            self.assertIn(person, team_of(self.org_b))
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, "sent")
 
     def test_without_business_every_page_says_so_and_nothing_links_there(self):
         urls = list(self.urls())
@@ -116,14 +150,12 @@ class CompanyTests(CrmCase):
         self.assertFalse(in_organization(self.agent, acme.pk))
 
     def test_only_the_consultancys_admins_add_or_rename_one(self):
-        for person in (self.agent, self.admin_b):
-            with self.subTest(person=person.username):
-                self.client.force_login(person)
-                self.assertEqual(self.post("company_create", data=COMPANY).status_code, 403)
-                self.assertNotContains(self.get("company_list"), reverse("crm:company_create"))
-                self.post("company_edit", "beta", data=COMPANY | {"status": "former"})
-                self.org_b.refresh_from_db()
-                self.assertEqual((self.org_b.name, self.org_b.crm.status), ("Beta", "former"))
+        self.client.force_login(self.agent)
+        self.assertEqual(self.post("company_create", data=COMPANY).status_code, 403)
+        self.assertNotContains(self.get("company_list"), reverse("crm:company_create"))
+        self.post("company_edit", "beta", data=COMPANY | {"status": "former"})
+        self.org_b.refresh_from_db()
+        self.assertEqual((self.org_b.name, self.org_b.crm.status), ("Beta", "former"))
 
     def test_the_owner_is_somebody_on_its_staff(self):
         stranger = self.person("sam", "agent", self.gamma)
@@ -188,17 +220,13 @@ class ContactTests(CrmCase):
         self.admin_a.refresh_from_db()
         self.assertEqual((self.admin_a.first_name, self.admin_a.role), ("", "admin"))
 
-    def test_an_agent_or_a_clients_admin_never_changes_an_address(self):
+    def test_an_agent_never_changes_an_address(self):
         person = self.contact()
-        for staff in (self.agent, self.admin_b):
-            with self.subTest(staff=staff.username):
-                self.client.force_login(staff)
-                changed = CONTACT | {"email": "ann@x.com", "phone": "555"}
-                self.assertEqual(
-                    self.post("contact_edit", person.pk, data=changed).status_code, 302
-                )
-                person.refresh_from_db()
-                self.assertEqual((person.email, person.phone), ("cy@acme.example", "555"))
+        self.client.force_login(self.agent)
+        changed = CONTACT | {"email": "ann@x.com", "phone": "555"}
+        self.assertEqual(self.post("contact_edit", person.pk, data=changed).status_code, 302)
+        person.refresh_from_db()
+        self.assertEqual((person.email, person.phone), ("cy@acme.example", "555"))
 
     def test_the_address_is_fixed_once_they_sign_in_with_it(self):
         person = self.contact()

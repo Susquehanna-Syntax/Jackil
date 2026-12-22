@@ -11,11 +11,11 @@ from PIL import Image, UnidentifiedImageError
 from apps.accounts.models import User
 from apps.inbox.ingest import get_or_create_requester
 from apps.sla.models import SLAPolicy
-from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
 
 from . import deals
+from .access import team_of
 from .models import (
     Activity,
     CatalogItem,
@@ -91,7 +91,7 @@ class CompanyForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields["website"].assume_scheme = "https"
-        self.fields["account_owner"].queryset = staff_of(staff_in).order_by("username")
+        self.fields["account_owner"].queryset = team_of(staff_in).order_by("username")
         if self.instance.organization_id:
             self.fields["name"].initial = self.instance.organization.name
         else:
@@ -228,7 +228,7 @@ class ActivityForm(forms.ModelForm):
         self.fields["deal"].queryset = Deal.objects.for_org(organization)
         if activity.is_task:
             self.fields["due_at"].required = True
-            staff = staff_of(organization).filter(is_active=True)
+            staff = team_of(organization).filter(is_active=True)
             self.fields["owner"].queryset = staff.order_by("username")
         else:
             self.fields["kind"].choices = Activity.LOG_KINDS
@@ -280,7 +280,7 @@ class DealForm(forms.ModelForm):
             organization = self.instance.organization
             del self.fields["organization"]
             self.fields["contact"].queryset = people_at(organization)
-            self.fields["owner"].queryset = staff_of(organization).order_by("username")
+            self.fields["owner"].queryset = team_of(organization).order_by("username")
         else:
             # Who can be chosen depends on the company, so that comes after.
             del self.fields["contact"], self.fields["owner"]

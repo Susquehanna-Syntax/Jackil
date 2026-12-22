@@ -13,7 +13,7 @@ from django.urls import get_resolver, reverse
 from django.urls.resolvers import URLResolver
 from django.utils import timezone
 
-from apps.accounts.models import Department
+from apps.accounts.models import Department, User
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
 from apps.crm.models import Activity, Contract, Deal, Invoice, Payment, Quote, Stage
@@ -446,6 +446,17 @@ class IsolationTests(OneOfEach):
                 transaction.set_rollback(True)
         return answers
 
+    def at_home(self, name):
+        """Who sees Beta's rows there. The CRM is for the consultancy's staff only."""
+        if not name.startswith("crm:"):
+            return self.admin_b
+        person = User.objects.filter(username="consultant").first()
+        if person is None:
+            person = self.person("consultant", "admin", self.org_a)
+            person.memberships.create(organization=self.org_b)
+            Activity.objects.filter(pk=self.activity.pk).update(owner=person)
+        return person
+
     def test_every_url_is_classified(self):
         tables = [set(ROWS), set(LISTS), SHARED]
         self.assertEqual(sum(map(len, tables)), len(set.union(*tables)), "in two tables")
@@ -461,7 +472,7 @@ class IsolationTests(OneOfEach):
                 self.assertIn(theirs["get"], (302, 400, 404, 405), theirs)
                 self.assertIn(theirs["post"], (404, 405), theirs)
                 self.assertNotIn(theirs["put"], (200, 201, 204), theirs)
-                self.client.force_login(self.admin_b)
+                self.client.force_login(self.at_home(name))
                 ours = self.ask(name)
                 self.assertLess(set(ours.values()) & {404, 500}, {404}, ours)
 
@@ -472,7 +483,7 @@ class IsolationTests(OneOfEach):
             with self.subTest(name=name):
                 self.client.force_login(self.admin_a)
                 self.assertNotIn("Beta", self.text(url))
-                self.client.force_login(self.admin_b)
+                self.client.force_login(self.at_home(name))
                 if "Beta" not in self.text(url):
                     silent.append(name)
         # A list that names nothing even at home would prove nothing here.

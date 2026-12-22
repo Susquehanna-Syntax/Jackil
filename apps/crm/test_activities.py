@@ -78,7 +78,7 @@ class LogTests(ActivityCase):
         url = reverse("crm:activity_delete", args=[call.pk])
         self.assertNotContains(self.get("activity_edit", call.pk), url)
         self.assertEqual(self.client.post(url).status_code, 403)
-        self.client.force_login(self.admin_b)
+        self.client.force_login(self.boss)
         self.assertContains(self.get("activity_edit", call.pk), url)
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertEqual(self.client.post(url).status_code, 302)

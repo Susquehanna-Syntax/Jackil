@@ -13,10 +13,10 @@ from apps.inbox.models import Inbox
 from apps.notifications.email import queue_mail, render_notice
 from apps.projects.models import Project
 from apps.projects.service import add_project
-from apps.tenancy.access import staff_of
 from apps.tenancy.addresses import mailed_url
 from apps.tenancy.models import Organization
 
+from .access import team_of
 from .deals import move
 from .models import CompanyProfile, CrmSettings, Quote, QuoteAnswer, Stage
 from .notices import tell
@@ -151,5 +151,5 @@ def _tell_owners(quote, name, user):
     text = f"{name} {quote.status} quote {quote.name}: {quote.title}"
     page = ("crm:quote_detail", {"pk": quote.pk})
     # Not somebody who has left the company's team since.
-    for person in staff_of(quote.organization).filter(pk__in=owners, is_active=True):
+    for person in team_of(quote.organization).filter(pk__in=owners, is_active=True):
         tell(person, text, "quote_answer", quote.organization, page, {"quote": quote})

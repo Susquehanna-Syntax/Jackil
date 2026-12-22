@@ -16,10 +16,10 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.licensing import service as licensing
-from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization
 from apps.timetracking.reports import entries_between
 
+from .access import team_of
 from .contracts import entries, month_of, next_month, usage
 from .invoices import create
 from .models import (
@@ -251,5 +251,5 @@ def _tell(invoice):
     owner = CompanyProfile.of(company).account_owner_id
     text = f"An invoice for {company.name} is ready to be checked and sent"
     page = ("crm:invoice_detail", {"pk": invoice.pk})
-    for person in staff_of(company).filter(Q(role="admin") | Q(pk=owner), is_active=True):
+    for person in team_of(company).filter(Q(role="admin") | Q(pk=owner), is_active=True):
         tell(person, text, "invoice", company, page, {"text": text, "invoice": invoice})

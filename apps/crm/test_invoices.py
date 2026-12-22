@@ -215,7 +215,7 @@ class DraftTests(InvoiceCase):
         self.assertEqual(len([one for one in rows if one[2] == 80]), 1)
         self.assertEqual(run(), 0)
         told = Notification.objects.filter(verb__contains="ready to be checked")
-        self.assertEqual({note.recipient for note in told}, {self.admin_a, self.admin_b})
+        self.assertEqual({note.recipient for note in told}, {self.admin_a, self.boss})
 
     def test_a_fixed_fee_includes_the_time(self):
         self.contract(kind="fixed", monthly_fee=700)

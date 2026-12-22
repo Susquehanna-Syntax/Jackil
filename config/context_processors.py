@@ -22,7 +22,8 @@ def business(request):
 
 
 def client(request):
-    """Whether a client has a quote, contract or invoice to look at. Asked only by the sidebar."""
+    """Who the CRM's links are for: a client with something to look at, and the
+    consultancy's staff. Asked only by the sidebar."""
 
     def has_billing():
         if not (apps.is_installed("apps.crm") and feature_enabled("crm")):
@@ -33,4 +34,11 @@ def client(request):
         found = (access.quotes_for_client, access.contracts_for_client, access.invoices_for_client)
         return any(rows(user).exists() for rows in found)
 
-    return {"has_billing": has_billing}
+    def has_crm():
+        if not (apps.is_installed("apps.crm") and feature_enabled("crm")):
+            return False
+        from apps.crm import access
+
+        return access.sees_crm(request.user)
+
+    return {"has_billing": has_billing, "has_crm": has_crm}

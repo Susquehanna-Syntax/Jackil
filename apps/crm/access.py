@@ -9,19 +9,30 @@ from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import User
 from apps.licensing.gates import business_page
-from apps.tenancy.access import STAFF_ROLES
+from apps.tenancy.access import STAFF_ROLES, in_organization, staff_of
 from apps.tenancy.models import Organization
 
 from .models import Activity, ContactProfile, Contract, Deal, Invoice, Quote
 
 
+def sees_crm(user) -> bool:
+    """Staff of the consultancy, which is the default organization. A client's own
+    agents and admins are staff as well, but the CRM is what we keep about them."""
+    return user.role in STAFF_ROLES and in_organization(user, Organization.default().pk)
+
+
+def team_of(company):
+    """Who of the consultancy works for *company*."""
+    return staff_of(company) & staff_of(Organization.default())
+
+
 def crm_page(view):
-    """Staff only, and only in SQSY Business."""
+    """For the consultancy's staff, and only in SQSY Business."""
 
     @login_required
     @wraps(view)
     def wrapped(request, *args, **kwargs):
-        if request.user.role not in STAFF_ROLES:
+        if not sees_crm(request.user):
             raise PermissionDenied
         return business_page(request, "crm", what="CRM") or view(request, *args, **kwargs)
 
@@ -139,9 +150,8 @@ def owner_page(view):
 
 
 def can_add_companies(request) -> bool:
-    """A new company is a new organization, so only the consultancy's own admins
-    may add one: not the admin of a client's organization."""
-    return request.user.role == "admin" and any(org.is_default for org in request.organizations)
+    """A new company is a new organization, so only the consultancy's admins may add one."""
+    return request.user.role == "admin" and sees_crm(request.user)
 
 
 def status_filter(status):

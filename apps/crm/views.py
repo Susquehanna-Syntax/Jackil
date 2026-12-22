@@ -14,7 +14,6 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.models import User
 from apps.notifications.service import notify
-from apps.tenancy.access import staff_of
 from apps.tenancy.addresses import path_in
 from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket
@@ -33,6 +32,7 @@ from .access import (
     deal_or_404,
     deals,
     status_filter,
+    team_of,
 )
 from .contracts import usage
 from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
@@ -173,7 +173,7 @@ def company_detail(request, slug):
             "contracts": _with_usage(Contract.objects.for_org(organization)),
             "entries": _addressed(request, timeline[:RECENT]),
             "more": timeline.count() > RECENT,
-            "team": staff_of(organization).order_by("username"),
+            "team": team_of(organization).order_by("username"),
         },
     )
 

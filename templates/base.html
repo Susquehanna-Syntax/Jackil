@@ -95,7 +95,7 @@
       <a href="{% url 'projects:project_list' %}" class="sidebar-icon{% if '/projects/' in request.path %} active{% endif %}" data-tip="Projects">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>
         </a>
-    {% if 'crm' in business_features %}
+    {% if has_crm %}
       <a href="{% url 'crm:company_list' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Companies">
           <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16"/><path d="M14 9h4a1 1 0 011 1v11"/><path d="M8 8h3M8 12h3M8 16h3"/></svg>
         </a>
