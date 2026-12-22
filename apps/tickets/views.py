@@ -440,9 +440,9 @@ def ticket_create(request):
     if customfields_on:
         from apps.customfields.service import active_forms, get_form
 
-        forms = list(active_forms())
+        forms = list(active_forms(request.organization))
         form_slug = request.POST.get("form_slug") or request.GET.get("form", "")
-        selected_form = get_form(form_slug) if form_slug else None
+        selected_form = get_form(form_slug, request.organization) if form_slug else None
 
     status = 200
     field_values = {}
@@ -821,7 +821,6 @@ def macro_list(request):
         return JsonResponse({"macros": []})
     from apps.automation.models import Macro
 
-    macros = Macro.objects.filter(Q(is_shared=True) | Q(created_by=request.user)).values(
-        "id", "name", "body"
-    )
+    own = Macro.objects.for_org(request.organization)
+    macros = own.filter(Q(is_shared=True) | Q(created_by=request.user)).values("id", "name", "body")
     return JsonResponse({"macros": list(macros)})

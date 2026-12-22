@@ -10,6 +10,7 @@ from apps.accounts.models import User
 from apps.portals import service
 from apps.portals.forms import PortalForm, parse_status_pages
 from apps.portals.models import Portal
+from apps.tenancy.models import Organization
 from apps.wiki.models import Space
 
 STYLING = {
@@ -72,7 +73,7 @@ class PortalModelTests(TestCase):
 class ServiceTests(TestCase):
     def test_form_choices_empty_without_customfields(self):
         with patch("apps.portals.service.feature_enabled", return_value=False):
-            self.assertEqual(service.form_choices(), [])
+            self.assertEqual(service.form_choices(Organization.default()), [])
 
     def test_form_choices_lists_active_forms_with_customfields(self):
         class FakeForm:
@@ -83,7 +84,9 @@ class ServiceTests(TestCase):
             patch("apps.portals.service.feature_enabled", return_value=True),
             patch("apps.customfields.service.active_forms", return_value=iter([FakeForm()])),
         ):
-            self.assertEqual(service.form_choices(), [("report-a-hole", "Report a hole")])
+            self.assertEqual(
+                service.form_choices(Organization.default()), [("report-a-hole", "Report a hole")]
+            )
 
     def test_can_add_portal_needs_the_first_portal_or_the_feature(self):
         self.assertFalse(service.can_add_portal())
@@ -267,7 +270,7 @@ class PortalFormTests(TestCase):
         self.client.force_login(self.admin)
 
     def test_reserved_slug_is_refused_by_the_form(self):
-        form = PortalForm(data=base_data(slug="admin"))
+        form = PortalForm(data=base_data(slug="admin"), organization=Organization.default())
         self.assertFalse(form.is_valid())
         self.assertIn("slug", form.errors)
 
@@ -311,10 +314,15 @@ class EditFormTests(TestCase):
         portal = Portal.objects.get(is_default=True)
         portal.vigil_status_pages = ["mail", "vpn"]
         portal.save()
-        form = PortalForm(instance=portal)
+        form = PortalForm(instance=portal, organization=portal.organization)
         self.assertEqual(form.initial["vigil_status_pages"], "mail, vpn")
         empty = Portal.objects.create(name="Empty", slug="empty-check")
-        self.assertEqual(PortalForm(instance=empty).initial["vigil_status_pages"], "")
+        self.assertEqual(
+            PortalForm(instance=empty, organization=empty.organization).initial[
+                "vigil_status_pages"
+            ],
+            "",
+        )
 
 
 class PortalListActionTests(TestCase):

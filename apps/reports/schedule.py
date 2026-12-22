@@ -142,7 +142,7 @@ def _retire_if_owner_gone(schedule) -> bool:
 def _deliver(schedule) -> bool:
     """Queue one schedule's email; False when there is nobody to send it to."""
     report = schedule.report
-    inbox = Inbox.get_default()
+    inbox = Inbox.get_default(report.organization)
     if inbox is None:
         logger.warning("Report schedule %s skipped: no inbox is set up to send from.", schedule.pk)
         return False

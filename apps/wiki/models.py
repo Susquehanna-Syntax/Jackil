@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from apps.tenancy.managers import TenantManager, TenantQuerySet
 from apps.tenancy.models import default_organization_id
 
 
@@ -19,6 +20,8 @@ class Space(models.Model):
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["order", "name"]
 
@@ -29,6 +32,10 @@ class Space(models.Model):
         if not self.slug:
             self.slug = slugify(self.name)[:140]
         super().save(*args, **kwargs)
+
+
+class PageQuerySet(TenantQuerySet):
+    organization_path = "space__organization"
 
 
 class Page(models.Model):
@@ -69,6 +76,8 @@ class Page(models.Model):
     )
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = PageQuerySet.as_manager()
 
     class Meta:
         ordering = ["title"]

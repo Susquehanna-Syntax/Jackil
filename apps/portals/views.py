@@ -17,7 +17,7 @@ BUSINESS_HINT = "More than one portal is part of SQSY Business."
 
 @admin_required
 def portal_list(request):
-    portals = list(Portal.objects.prefetch_related("spaces"))
+    portals = list(Portal.objects.for_org(request.organization).prefetch_related("spaces"))
     for portal in portals:
         # The address people are sent to, whole, so it can be copied as is.
         portal.public_url = request.build_absolute_uri(
@@ -38,7 +38,7 @@ def portal_list(request):
 @require_POST
 def portal_publish(request, pk):
     """Publish or unpublish from the list, without opening the editor."""
-    portal = get_object_or_404(Portal, pk=pk)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     publish = request.POST.get("published") == "1"
     if not publish and portal.is_default:
         messages.error(request, "Make another portal the default before unpublishing this one.")
@@ -57,7 +57,7 @@ def portal_publish(request, pk):
 def portal_make_default(request, pk):
     """The default portal is where /portal/ and the help links land, so it
     must be one people can open."""
-    portal = get_object_or_404(Portal, pk=pk)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     if not portal.is_published:
         messages.error(request, "Publish this portal before making it the default.")
         return redirect("console:portal_list")
@@ -74,7 +74,7 @@ def portal_create(request):
         messages.error(request, BUSINESS_HINT)
         return redirect("console:portal_list")
 
-    form = PortalForm(request.POST or None, styling=styling)
+    form = PortalForm(request.POST or None, styling=styling, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
             # Locking the seeded portals stops two admins both claiming the
@@ -97,10 +97,15 @@ def portal_create(request):
 
 @admin_required
 def portal_edit(request, pk):
-    portal = get_object_or_404(Portal, pk=pk)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     styling = service.styling_enabled()
 
-    form = PortalForm(request.POST or None, instance=portal, styling=styling)
+    form = PortalForm(
+        request.POST or None,
+        instance=portal,
+        styling=styling,
+        organization=request.organization,
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, f"Portal “{portal.name}” saved.")
@@ -121,7 +126,7 @@ def portal_edit(request, pk):
 @admin_required
 @require_POST
 def portal_delete(request, pk):
-    portal = get_object_or_404(Portal, pk=pk)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     if portal.is_default:
         messages.error(request, "Make another portal the default first.")
         return redirect("console:portal_list")

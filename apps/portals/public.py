@@ -37,7 +37,7 @@ def _is_staff(user):
 
 
 def _get_portal(request, slug):
-    portal = get_object_or_404(Portal, slug=slug)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), slug=slug)
     # A draft is a preview for staff and no such page for everyone else.
     if not portal.is_published and not _is_staff(request.user):
         raise Http404("No such portal.")
@@ -47,7 +47,8 @@ def _get_portal(request, slug):
 def default_portal_redirect(request):
     """The redirect to the default published portal, or ``None`` when there is
     none — what makes ``/help/`` its own page again."""
-    portal = Portal.objects.filter(is_default=True, is_published=True).first()
+    own = Portal.objects.for_org(request.organization)
+    portal = own.filter(is_default=True, is_published=True).first()
     if portal is None:
         return None
     target = redirect("portals:portal", slug=portal.slug)
@@ -59,35 +60,14 @@ def default_portal_redirect(request):
 
 
 def _space_ids(portal):
-    """The spaces a portal shows: all of them when it selected none."""
-    chosen = list(portal.spaces.values_list("pk", flat=True))
-    if chosen:
-        return chosen
-    return list(Space.objects.values_list("pk", flat=True))
+    """The spaces a portal shows: all of its organization's when it selected none."""
+    chosen = list(portal.spaces.for_org(portal.organization))
+    return [space.pk for space in chosen or Space.objects.for_org(portal.organization)]
 
 
 def _pages(portal, *, internal):
-    queryset = (
-        Page.objects.all() if internal else Page.objects.filter(is_published_to_help_center=True)
-    )
-    return queryset.filter(space_id__in=_space_ids(portal))
-
-
-def _sections(portal):
-    """Per space: the root published pages and their children, as on help home."""
-    spaces = portal.spaces.all() if portal.spaces.exists() else Space.objects.all()
-    published = Page.objects.filter(is_published_to_help_center=True).filter(space__in=spaces)
-    children: dict[int | None, list[Page]] = {}
-    for page in published.filter(parent__isnull=False).order_by("order", "title", "pk"):
-        children.setdefault(page.parent_id, []).append(page)
-    sections = []
-    for space in spaces:
-        roots = list(
-            published.filter(space=space, parent__isnull=True).order_by("order", "title", "pk")
-        )
-        if roots:
-            sections.append((space, [(root, children.get(root.pk, [])) for root in roots]))
-    return sections
+    pages = Page.objects.filter(space_id__in=_space_ids(portal))
+    return pages if internal else pages.filter(is_published_to_help_center=True)
 
 
 def _styling(portal):
@@ -109,26 +89,25 @@ def _my_tickets(request, portal):
     return mine.exclude(status__in=CLOSED_STATUSES)[:5]
 
 
-def _ordered_spaces(portal):
+def _ordered_spaces(portal, organization):
     """The help sections a portal pins, in the admin's order; a portal that
-    pinned none shows every space with published guides."""
-    if portal is not None and portal.spaces.exists():
-        spaces = list(portal.spaces.all())
+    pinned none shows every space of the organization with published guides."""
+    spaces = list(portal.spaces.for_org(organization)) if portal is not None else []
+    if spaces:
         rank = {pk: i for i, pk in enumerate(portal.space_order or [])}
         return sorted(spaces, key=lambda sp: (rank.get(sp.pk, len(rank)), sp.order, sp.name))
     return list(
-        Space.objects.annotate(
-            guides=Count("pages", filter=Q(pages__is_published_to_help_center=True))
-        )
+        Space.objects.for_org(organization)
+        .annotate(guides=Count("pages", filter=Q(pages__is_published_to_help_center=True)))
         .filter(guides__gt=0)
         .order_by("order", "name")
     )
 
 
-def help_sections(portal):
+def help_sections(portal, organization):
     """Per pinned space: its most-read published guides and how many it has."""
     sections = []
-    for space in _ordered_spaces(portal):
+    for space in _ordered_spaces(portal, organization):
         guides = Page.objects.filter(space=space, is_published_to_help_center=True)
         sections.append(
             {
@@ -141,10 +120,10 @@ def help_sections(portal):
     return sections
 
 
-def pinned_forms(portal):
+def pinned_forms(portal, organization):
     """``[(slug, name)]``: the portal's pinned forms in order, or every active
-    form for the ``/help/`` page that has no portal."""
-    choices = form_choices()
+    form of the organization for the ``/help/`` page that has no portal."""
+    choices = form_choices(organization)
     if portal is None:
         return choices
     names = dict(choices)
@@ -153,19 +132,24 @@ def pinned_forms(portal):
 
 def _context(request, portal, query=""):
     staff = getattr(request.user, "role", None) == "admin"
-    pinned_slugs = {slug for slug, _ in pinned_forms(portal)}
-    pinned_spaces = {entry["space"].pk for entry in help_sections(portal)}
+    organization = request.organization
+    forms = pinned_forms(portal, organization)
+    pinned_slugs = {slug for slug, _ in forms}
+    sections = help_sections(portal, organization)
+    pinned_spaces = {entry["space"].pk for entry in sections}
+    other_spaces = Space.objects.for_org(organization).exclude(pk__in=pinned_spaces)
+    other_forms = [form for form in form_choices(organization) if form[0] not in pinned_slugs]
     return {
         "portal": portal,
         "intro_html": render_markdown(portal.intro, user=request.user) if portal else "",
-        "forms": pinned_forms(portal),
+        "forms": forms,
         # A portal offers its own forms only (a department's portal must not
         # list another department's); /help/ with no portal offers every one.
-        "all_forms": pinned_forms(portal),
-        "help": help_sections(portal),
+        "all_forms": forms,
+        "help": sections,
         "can_arrange": staff and portal is not None,
-        "unpinned_forms": [f for f in form_choices() if f[0] not in pinned_slugs] if staff else [],
-        "unpinned_spaces": list(Space.objects.exclude(pk__in=pinned_spaces)) if staff else [],
+        "unpinned_forms": other_forms if staff else [],
+        "unpinned_spaces": list(other_spaces) if staff else [],
         "my_tickets": _my_tickets(request, portal),
         "styling": _styling(portal) if portal else None,
         "status_embeds": status_embeds(portal) if portal and portal.vigil_status_pages else [],
@@ -217,11 +201,15 @@ def suggest(request, slug=None):
     query = request.GET.get("q", "").strip()[:100]
     if len(query) < 2:
         return JsonResponse({"guides": [], "forms": []})
-    spaces = [entry["space"].pk for entry in help_sections(portal)] if portal else None
+    organization = request.organization
+    spaces = (
+        [entry["space"].pk for entry in help_sections(portal, organization)] if portal else None
+    )
     # "wifi" should find "Wi-Fi": compare titles with their hyphens taken out too.
     squashed = query.replace("-", "")
     guides = (
-        Page.objects.filter(is_published_to_help_center=True)
+        Page.objects.for_org(organization)
+        .filter(is_published_to_help_center=True)
         .annotate(bare_title=Replace("title", Value("-"), Value("")))
         .filter(
             Q(title__icontains=query)
@@ -237,7 +225,7 @@ def suggest(request, slug=None):
             "name": name,
             "url": reverse("tickets:ticket_create") + "?" + urlencode({"form": form_slug}),
         }
-        for form_slug, name in form_choices()
+        for form_slug, name in form_choices(organization)
         if query.lower() in name.lower()
     ][:SUGGEST_LIMIT]
     return JsonResponse(
@@ -265,15 +253,15 @@ def save_pins(request, slug):
     so it carries the same rule as that page: admins only."""
     if getattr(request.user, "role", None) != "admin":
         raise PermissionDenied
-    portal = get_object_or_404(Portal, slug=slug)
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), slug=slug)
     try:
         body = json.loads(request.body or b"{}")
     except ValueError:
         return JsonResponse({"error": "Send JSON."}, status=400)
     form_slugs = [str(x) for x in body.get("forms", []) if isinstance(x, str)]
-    known = {slug for slug, _ in form_choices()}
+    known = {slug for slug, _ in form_choices(request.organization)}
     space_ids = [int(x) for x in body.get("spaces", []) if str(x).isdigit()]
-    spaces = list(Space.objects.filter(pk__in=space_ids))
+    spaces = list(Space.objects.for_org(request.organization).filter(pk__in=space_ids))
     portal.request_forms = [s for s in form_slugs if s in known]
     portal.space_order = [pk for pk in space_ids if any(sp.pk == pk for sp in spaces)]
     portal.save(update_fields=["request_forms", "space_order", "updated_at"])

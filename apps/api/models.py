@@ -6,6 +6,7 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 from config.crypto import EncryptedCharField
 
@@ -25,6 +26,8 @@ class ApiKey(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+
+    objects = TenantManager()
 
     raw_key = None  # set on create only, for one-time display; never persisted
 
@@ -72,6 +75,8 @@ class Webhook(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     last_fired_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=60, blank=True, default="")
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["-created_at"]

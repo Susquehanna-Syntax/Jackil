@@ -2,6 +2,7 @@ from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 
 
@@ -58,9 +59,18 @@ class Department(models.Model):
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
-    name = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "name"], name="uniq_department_organization_name"
+            )
+        ]
 
     def __str__(self):
         return self.name

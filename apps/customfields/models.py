@@ -1,6 +1,7 @@
 from django.db import models
 from django.utils.text import slugify
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 
 
@@ -28,6 +29,8 @@ class CustomField(models.Model):
     is_active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["order", "label"]
@@ -66,6 +69,8 @@ class RequestForm(models.Model):
     is_active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["order", "name"]

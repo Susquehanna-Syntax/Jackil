@@ -33,10 +33,12 @@ def recipient_for(ticket):
 
 def inbox_for(ticket):
     """The inbox mail about this ticket leaves from: the one it came in on, or
-    the default when it has none or that one is switched off."""
-    if ticket.inbox is not None and ticket.inbox.active:
-        return ticket.inbox
-    return Inbox.get_default()
+    its organization's default when it has none or that one is switched off. Never
+    another organization's."""
+    inbox = ticket.inbox
+    if inbox is not None and inbox.active and inbox.organization_id == ticket.organization_id:
+        return inbox
+    return Inbox.get_default(ticket.organization)
 
 
 def is_own_inbox(address):

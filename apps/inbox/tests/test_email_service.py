@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 from apps.accounts.models import User
 from apps.inbox.email_service import process_due, send_ticket_reply
 from apps.inbox.models import Inbox
+from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket, TicketMessage
 
 
@@ -44,7 +45,7 @@ class InboxTests(TestCase):
         Inbox.objects.create(
             name="Other", email_address="other@acme.com", is_default=False, active=True
         )
-        default = Inbox.get_default()
+        default = Inbox.get_default(Organization.default())
         self.assertEqual(default.email_address, "default@acme.com")
 
     def test_send_ticket_reply_sends_email(self):

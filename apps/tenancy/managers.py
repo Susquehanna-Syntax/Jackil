@@ -4,11 +4,14 @@ from django.db import models
 
 
 class TenantQuerySet(models.QuerySet):
+    #: The lookup that leads from a row to its organization.
+    organization_path = "organization"
+
     def for_org(self, organization):
         """Rows of *organization* only; a request without one sees nothing."""
         if organization is None:
             return self.none()
-        return self.filter(organization=organization)
+        return self.filter(**{self.organization_path: organization})
 
 
 TenantManager = models.Manager.from_queryset(TenantQuerySet)

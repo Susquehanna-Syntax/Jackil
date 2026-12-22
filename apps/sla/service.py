@@ -90,19 +90,22 @@ PAUSED_STATUSES = {"pending"}
 
 
 def applicable_policy(ticket):
-    """The active policy for the ticket: one naming both its organization and
-    its department, else its organization, else its department, else the
-    default. None when there is no active default either."""
-    active = SLAPolicy.objects.filter(active=True)
-    scoped = active.filter(
-        Q(organization=ticket.organization_id) | Q(organization=None),
-        Q(department=ticket.department_id) | Q(department=None),
-    ).exclude(organization=None, department=None)
+    """The active policy of the ticket's organization for it: its department's,
+    else one for the whole organization, else the default. None when that is
+    not active either."""
+    scoped = SLAPolicy.objects.filter(
+        Q(department=ticket.department_id) | Q(department=None, is_default=False),
+        organization=ticket.organization_id,
+        active=True,
+    )
 
     def closeness(policy):
-        return (policy.organization_id is not None, policy.department_id is not None, -policy.pk)
+        return (policy.department_id is not None, not policy.is_default, -policy.pk)
 
-    return max(scoped, key=closeness, default=None) or active.filter(is_default=True).first()
+    found = max(scoped, key=closeness, default=None)
+    if found is None:
+        found = SLAPolicy.default(ticket.organization)
+    return found if found.active else None
 
 
 def applicable_target(ticket):
@@ -115,7 +118,7 @@ def applicable_target(ticket):
 def applicable_schedule(ticket):
     """The schedule of the ticket's policy, else the active one."""
     policy = applicable_policy(ticket)
-    return (policy and policy.schedule) or BusinessSchedule.active()
+    return (policy and policy.schedule) or BusinessSchedule.active(ticket.organization)
 
 
 def apply_sla(ticket, save=True):

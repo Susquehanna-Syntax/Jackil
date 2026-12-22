@@ -16,6 +16,8 @@ from django.db import transaction
 from django.db.models import Count, F
 from django.utils import timezone
 
+from apps.tenancy.access import staff_of
+
 logger = logging.getLogger(__name__)
 
 # Fields a condition may read off a ticket.
@@ -162,7 +164,9 @@ def _assign_from_group(ticket, group_pk, actor):
         if group is None:
             return None
         candidates = list(
-            group.members.filter(role__in=["agent", "admin"], is_active=True).order_by("pk")
+            staff_of(ticket.organization)
+            .filter(assignment_groups=group, is_active=True)
+            .order_by("pk")
         )
         if not candidates:
             record_system_event(ticket, actor, f"No agent available in {group.name}.")
@@ -205,9 +209,7 @@ def apply_actions(rule, ticket, actor=None):
             ticket.tags.add(*Tag.from_text(value))
             applied.append(atype)
         elif atype == "assign" and value:
-            from apps.accounts.models import User
-
-            agent = User.objects.filter(pk=value, role__in=["agent", "admin"]).first()
+            agent = staff_of(ticket.organization).filter(pk=value).first()
             if agent:
                 # assigned_users is what the header and the ticket lists render;
                 # assigned_to stays the lead for filters and load reports.
@@ -246,13 +248,14 @@ def apply_actions(rule, ticket, actor=None):
 
 
 def run_rules(ticket, event, actor=None):
-    """Run all active rules for ``event`` against ``ticket``. Returns the count
+    """Run the active rules of the ticket's organization for ``event``. Returns the count
     of rules that matched and applied. Never raises."""
     from .models import AutomationRule
 
     matched = 0
     try:
-        rules = list(AutomationRule.objects.filter(is_active=True, trigger=event))
+        own = AutomationRule.objects.filter(organization=ticket.organization_id)
+        rules = list(own.filter(is_active=True, trigger=event))
     except Exception:
         return 0
     for rule in rules:

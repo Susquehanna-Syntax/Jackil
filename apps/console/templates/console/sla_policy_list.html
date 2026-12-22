@@ -11,8 +11,7 @@
 
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
   A policy holds one target per priority. The most specific active policy wins:
-  organization and department, then organization, then department, then the
-  default policy.
+  the department's, then the organization's, then the default policy.
 </p>
 
 {% if policies %}
@@ -27,8 +26,7 @@
           {% if not policy.active %}<span class="tag tag-closed">Inactive</span>{% endif %}
         </div>
         <div class="inbox-addr">
-          {{ policy.organization|default:"All organizations" }}
-          {% if policy.department %} / {{ policy.department }}{% endif %}
+          {{ policy.department|default:"All departments" }}
           &middot; {{ policy.targets.count }} target{{ policy.targets.count|pluralize }}
         </div>
       </div>

@@ -5,7 +5,8 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
-from apps.tenancy.models import default_organization_id
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import Organization, default_organization_id
 
 WEEKDAYS = [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")]
 
@@ -34,13 +35,15 @@ class BusinessSchedule(models.Model):
     )
     is_active = models.BooleanField(default=True)
 
+    objects = TenantManager()
+
     def __str__(self):
         return self.name
 
     @classmethod
-    def active(cls):
-        """The active schedule, or None (None \u21d2 treat as 24/7)."""
-        return cls.objects.filter(is_active=True).order_by("id").first()
+    def active(cls, organization):
+        """The organization's active schedule, or None (None \u21d2 treat as 24/7)."""
+        return cls.objects.for_org(organization).filter(is_active=True).order_by("id").first()
 
     def workday_set(self):
         return {int(x) for x in self.workdays.split(",") if x.strip().isdigit()}
@@ -56,13 +59,13 @@ class BusinessSchedule(models.Model):
 
 
 class SLAPolicy(models.Model):
-    """A named set of SLA targets for an organization and/or a department.
+    """A named set of SLA targets for an organization, or one of its departments.
 
-    The most specific active policy wins (organization + department, then
-    organization, then department); the one default covers everything else."""
+    The most specific active policy wins: the department's, then the
+    organization's, then the organization's default."""
 
     organization = models.ForeignKey(
-        "tenancy.Organization", null=True, blank=True, on_delete=models.PROTECT
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
     department = models.ForeignKey(
         "accounts.Department", null=True, blank=True, on_delete=models.PROTECT
@@ -70,18 +73,20 @@ class SLAPolicy(models.Model):
     name = models.CharField(max_length=100)
     is_default = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
-    #: Null means "whatever schedule is active right now".
+    #: Null means "whatever schedule of the organization is active right now".
     schedule = models.ForeignKey(BusinessSchedule, null=True, blank=True, on_delete=models.SET_NULL)
     #: For the warnings before a breach (#48, part 3).
     warn_at_percent = models.PositiveIntegerField(default=75)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["is_default"],
+                fields=["organization"],
                 condition=models.Q(is_default=True),
-                name="uniq_one_default_sla_policy",
+                name="uniq_default_sla_policy_per_organization",
             )
         ]
 
@@ -92,31 +97,28 @@ class SLAPolicy(models.Model):
         # A new default takes over from the old one, or neither changes.
         with transaction.atomic():
             if self.is_default:
-                SLAPolicy.objects.filter(is_default=True).exclude(pk=self.pk).update(
-                    is_default=False
-                )
+                SLAPolicy.objects.filter(
+                    is_default=True, organization=self.organization_id
+                ).exclude(pk=self.pk).update(is_default=False)
             super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()
         errors = {}
         others = SLAPolicy.objects.exclude(pk=self.pk)
-        if (
-            self.organization_id
-            and self.department_id
-            and self.department.organization_id != self.organization_id
-        ):
-            errors["department"] = "Choose a department that belongs to the selected organization."
+        if self.department_id and self.department.organization_id != self.organization_id:
+            errors["department"] = "Choose a department of this organization."
         elif (
             self.active
-            and (self.organization_id or self.department_id)
+            and not self.is_default
             and others.filter(
-                active=True, organization=self.organization_id, department=self.department_id
+                active=True,
+                is_default=False,
+                organization=self.organization_id,
+                department=self.department_id,
             ).exists()
         ):
-            errors["name"] = (
-                "Another active policy already covers this organization and department."
-            )
+            errors["name"] = "Another active policy already covers the same tickets."
         if self.is_default and not self.active:
             errors["active"] = "The default policy must stay active: it covers every other ticket."
         if not self.is_default and SLAPolicy.objects.filter(pk=self.pk, is_default=True).exists():
@@ -125,15 +127,22 @@ class SLAPolicy(models.Model):
             raise ValidationError(errors)
 
     @classmethod
-    def default(cls):
-        """The fallback policy, created on first use."""
-        return cls.objects.get_or_create(is_default=True, defaults={"name": "Default"})[0]
+    def default(cls, organization):
+        """The organization's fallback policy, created on first use. A new
+        organization starts with the targets of the instance's default one."""
+        with transaction.atomic():
+            policy, created = cls.objects.get_or_create(
+                organization=organization, is_default=True, defaults={"name": "Default"}
+            )
+            if created and not organization.is_default:
+                policy.copy_targets_from(cls.default(Organization.default()))
+        return policy
 
     def copy_targets_from(self, source):
         SLATarget.objects.bulk_create(
             SLATarget(
                 policy=self,
-                organization_id=target.organization_id,
+                organization_id=self.organization_id,
                 name=target.name,
                 priority=target.priority,
                 response_minutes=target.response_minutes,

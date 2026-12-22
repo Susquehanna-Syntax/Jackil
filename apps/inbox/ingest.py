@@ -9,6 +9,9 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
+from apps.tenancy.access import STAFF_ROLES, in_organization
+from apps.tenancy.models import Organization
+
 # Mail with no Message-ID header is deduped by a hash of its raw bytes, stored
 # in TicketMessage.message_id so the existing lookup covers both. A real
 # Message-ID is <...>, so the prefix cannot collide with one.
@@ -232,15 +235,21 @@ def _is_participant(ticket, addr):
     return ticket.messages.filter(kind="incoming_email", from_email__iexact=addr).exists()
 
 
-def _by_legacy_pk(digits):
+def _tickets(inbox):
+    """The tickets that mail to *inbox* may name by number: its organization's."""
+    from apps.tickets.models import Ticket
+
+    tickets = Ticket.objects.select_related("created_by")
+    return tickets.for_org(inbox.organization) if inbox is not None else tickets
+
+
+def _by_legacy_pk(digits, inbox):
     """The ticket whose pk is *digits*, or None when the number is too big to
     be one (some backends reject an out-of-range pk instead of finding nothing).
     """
-    from apps.tickets.models import Ticket
-
     if len(digits.lstrip("0")) > 18:
         return None
-    return Ticket.objects.select_related("created_by").filter(pk=int(digits)).first()
+    return _tickets(inbox).filter(pk=int(digits)).first()
 
 
 def _subject_keys(subject):
@@ -264,7 +273,7 @@ def _strip_subject_tokens(subject):
     return SUBJECT_TOKEN_RE.sub("", subject).strip()
 
 
-def find_ticket(parsed):
+def find_ticket(parsed, inbox=None):
     """The ticket this email replies to, or None to open a new one.
 
     In order of trust:
@@ -276,7 +285,8 @@ def find_ticket(parsed):
        "[#<id>]" in the subject), honoured only when the sender is already on
        that ticket. Keys and pks are sequential, so they get no more trust
        than either alone: anyone else's mail opens a new ticket instead of
-       posting a public reply on someone else's.
+       posting a public reply on someone else's. They only name tickets of the
+       organization whose *inbox* the mail came to.
     """
     from apps.tickets.models import Ticket, TicketMessage
 
@@ -299,19 +309,21 @@ def find_ticket(parsed):
             return sent.ticket
 
     for _text, key in _subject_keys(parsed["subject"]):
-        ticket = Ticket.objects.select_related("created_by").filter(key=key).first()
+        ticket = _tickets(inbox).filter(key=key).first()
         if ticket and _is_participant(ticket, parsed["from_addr"]):
             return ticket
 
     m = PLUS_TOKEN_RE.search(parsed["to_headers"]) or SUBJECT_TOKEN_RE.search(parsed["subject"])
     if m:
-        ticket = _by_legacy_pk(m.group(1))
+        ticket = _by_legacy_pk(m.group(1), inbox)
         if ticket and _is_participant(ticket, parsed["from_addr"]):
             return ticket
     return None
 
 
-def get_or_create_requester(addr, display_name=""):
+def get_or_create_requester(addr, display_name="", organization=None):
+    """The account of whoever wrote. A new one is a customer of *organization*,
+    or they could not see their own ticket."""
     from apps.accounts.models import User
 
     addr = (addr or "").lower()
@@ -331,6 +343,7 @@ def get_or_create_requester(addr, display_name=""):
         role="customer",
         first_name=first[:150],
         last_name=last[:150],
+        organization=organization,
     )
     user.set_unusable_password()
     user.save(update_fields=["password"])
@@ -362,8 +375,12 @@ def _routing(inbox):
         return {}
     assignee = inbox.default_assignee
     # Checked now, not when the inbox was saved: someone since demoted or
-    # deactivated must not keep receiving its tickets.
-    if assignee and not (assignee.is_active and assignee.role in ("admin", "agent")):
+    # deactivated, or gone from the organization, must not keep receiving its tickets.
+    if assignee and not (
+        assignee.is_active
+        and assignee.role in STAFF_ROLES
+        and in_organization(assignee, inbox.organization_id)
+    ):
         assignee = None
     return {
         "department": inbox.default_department,
@@ -387,7 +404,7 @@ def ingest_email(raw_bytes, inbox=None):
         # has none.
         return {"status": "no_sender", "ticket": None, "message": None}
 
-    ticket = find_ticket(parsed)
+    ticket = find_ticket(parsed, inbox)
     automatic = is_automatic_reply(parsed)
     if ticket is None and automatic:
         # Automatic mail that isn't answering a ticket of ours is dropped: no
@@ -401,7 +418,10 @@ def ingest_email(raw_bytes, inbox=None):
     # after the ticket exists) would leave the mail UNSEEN and a later poll
     # would open a duplicate ticket.
     with transaction.atomic():
-        requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
+        # The inbox decides whose ticket and customer this is, never the sender.
+        source = ticket or inbox
+        organization = source.organization if source else Organization.default()
+        requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"], organization)
         if ticket is None:
             subject = _strip_subject_tokens(parsed["subject"]) or "(no subject)"
             ticket = Ticket.objects.create(
@@ -412,6 +432,7 @@ def ingest_email(raw_bytes, inbox=None):
                 requester_email=parsed["from_addr"],
                 status="open",
                 inbox=inbox,
+                organization=organization,
                 **_routing(inbox),
             )
             created_ticket = True
@@ -424,7 +445,11 @@ def ingest_email(raw_bytes, inbox=None):
                 notify(
                     assignee, f"You were assigned to “{ticket.title}”", actor=None, ticket=ticket
                 )
-        elif inbox is not None and ticket.inbox_id is None:
+        elif (
+            inbox is not None
+            and ticket.inbox_id is None
+            and ticket.organization_id == inbox.organization_id
+        ):
             # Threaded onto a ticket that never recorded an inbox: adopt this one
             # so replies leave from where the customer actually reached us.
             ticket.inbox = inbox
@@ -437,7 +462,8 @@ def ingest_email(raw_bytes, inbox=None):
         staff_note = (
             not created_ticket
             and requester is not None
-            and requester.role in ("admin", "agent")
+            and requester.role in STAFF_ROLES
+            and in_organization(requester, ticket.organization_id)
             and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
         )
         message = TicketMessage.objects.create(

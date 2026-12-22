@@ -2,12 +2,14 @@ from django import forms
 from django.db.models import Q
 
 from apps.inbox.models import Inbox
+from apps.tenancy.access import staff_of
+from apps.tenancy.forms import TenantFormMixin
 
 # Password fields we keep unchanged when the admin leaves them blank on edit.
 SECRET_FIELDS = ("smtp_password", "imap_password")
 
 
-class InboxForm(forms.ModelForm):
+class InboxForm(TenantFormMixin, forms.ModelForm):
     class Meta:
         model = Inbox
         fields = [
@@ -73,7 +75,7 @@ class InboxForm(forms.ModelForm):
 def macro_form_class():
     from apps.automation.models import Macro
 
-    class MacroForm(forms.ModelForm):
+    class MacroForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = Macro
             fields = ["name", "body", "is_shared"]
@@ -97,7 +99,7 @@ def assignment_group_form_class():
     from apps.accounts.models import User
     from apps.automation.models import AssignmentGroup
 
-    class AssignmentGroupForm(forms.ModelForm):
+    class AssignmentGroupForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = AssignmentGroup
             fields = ["name", "strategy", "members"]
@@ -108,7 +110,8 @@ def assignment_group_form_class():
             # Only users an assignment could land on are worth picking, but
             # current members stay offered so editing cannot silently drop
             # one that has gone inactive or changed role.
-            eligible = Q(role__in=["agent", "admin"], is_active=True)
+            staff = staff_of(self.instance.organization).filter(is_active=True)
+            eligible = Q(pk__in=staff.values("pk"))
             if self.instance.pk:
                 eligible |= Q(pk__in=self.instance.members.values("pk"))
             self.fields["members"].queryset = User.objects.filter(eligible).order_by("username")
@@ -127,7 +130,7 @@ def assignment_group_form_class():
 def webhook_form_class():
     from apps.api.models import Webhook
 
-    class WebhookForm(forms.ModelForm):
+    class WebhookForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = Webhook
             fields = ["name", "url", "event", "is_active"]
@@ -149,7 +152,7 @@ def webhook_form_class():
 def customfield_form_class():
     from apps.customfields.models import CustomField
 
-    class CustomFieldForm(forms.ModelForm):
+    class CustomFieldForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = CustomField
             fields = [
@@ -182,7 +185,7 @@ def customfield_form_class():
 def requestform_form_class():
     from apps.customfields.models import RequestForm
 
-    class RequestFormForm(forms.ModelForm):
+    class RequestFormForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = RequestForm
             fields = ["name", "description", "intro", "department", "is_active", "order"]
@@ -207,10 +210,10 @@ def requestform_form_class():
 def sla_policy_form_class():
     from apps.sla.models import SLAPolicy
 
-    class SLAPolicyForm(forms.ModelForm):
+    class SLAPolicyForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = SLAPolicy
-            fields = ["name", "organization", "department", "is_default", "active"]
+            fields = ["name", "department", "is_default", "active"]
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)

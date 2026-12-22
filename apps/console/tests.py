@@ -4,6 +4,7 @@ from django.urls import reverse
 from apps.accounts.models import User
 from apps.api.models import ApiKey, Webhook
 from apps.inbox.models import Inbox
+from apps.tenancy.models import Organization
 
 
 class ConsoleAccessTests(TestCase):
@@ -139,7 +140,9 @@ class SlaScheduleTimezoneTests(TestCase):
 
         self.admin = User.objects.create_user("tzadm", "tz@x.com", "pass", role="admin")
         self.client.force_login(self.admin)
-        self.schedule = BusinessSchedule.active() or BusinessSchedule.objects.create()
+        self.schedule = (
+            BusinessSchedule.active(Organization.default()) or BusinessSchedule.objects.create()
+        )
 
     def _post(self, zone):
         return self.client.post(
@@ -315,7 +318,7 @@ class SLAPolicyConsoleTests(TestCase):
         self.default = SLAPolicy.objects.get(is_default=True)
 
     def _create_policy(self, name, **extra):
-        data = {"name": name, "organization": "", "department": "", "active": "on"}
+        data = {"name": name, "department": "", "active": "on"}
         data.update(extra)
         resp = self.client.post(reverse("console:sla_policy_create"), data)
         self.assertEqual(resp.status_code, 302)
@@ -345,7 +348,6 @@ class SLAPolicyConsoleTests(TestCase):
             reverse("console:sla_policy_edit", args=[policy.pk]),
             {
                 "name": "Acme",
-                "organization": "",
                 "department": "",
                 "is_default": "on",
                 "active": "on",
@@ -390,24 +392,22 @@ class SLAPolicyConsoleTests(TestCase):
 
         resp = self.client.post(
             reverse("console:sla_policy_edit", args=[self.default.pk]),
-            {"name": "Default", "organization": "", "department": "", "active": "on"},
+            {"name": "Default", "department": "", "active": "on"},
         )
         self.assertEqual(resp.status_code, 200)
         self.default.refresh_from_db()
         self.assertTrue(self.default.is_default)
         self.assertEqual(SLAPolicy.objects.filter(is_default=True).count(), 1)
 
-    def test_department_must_belong_to_selected_organization(self):
+    def test_department_must_belong_to_the_current_organization(self):
         from apps.accounts.models import Department
         from apps.sla.models import SLAPolicy
-        from apps.tenancy.models import Organization
 
-        alpha = Organization.objects.create(name="Alpha", slug="alpha", ticket_key_prefix="ALP")
         beta = Organization.objects.create(name="Beta", slug="beta", ticket_key_prefix="BET")
         dept = Department.objects.create(name="Beta Desk", organization=beta)
         resp = self.client.post(
             reverse("console:sla_policy_create"),
-            {"name": "Mixed", "organization": alpha.pk, "department": dept.pk, "active": "on"},
+            {"name": "Mixed", "department": dept.pk, "active": "on"},
         )
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(SLAPolicy.objects.filter(name="Mixed").exists())

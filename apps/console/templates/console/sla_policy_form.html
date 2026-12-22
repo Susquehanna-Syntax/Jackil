@@ -14,10 +14,9 @@
 
   <div class="form-card">
     <div class="form-card-title">Scope</div>
-    <p class="form-card-hint">Leave both blank only for the default policy: any other policy without a scope covers no tickets.</p>
+    <p class="form-card-hint">Without a department the policy covers the whole organization.</p>
     <div class="form-grid-2">
       {% include "console/_field.html" with field=form.name %}
-      {% include "console/_field.html" with field=form.organization %}
       {% include "console/_field.html" with field=form.department %}
     </div>
     <div class="form-check-row">
