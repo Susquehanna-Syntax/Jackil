@@ -206,8 +206,9 @@ def _finish(row, status, email_status):
     """Record a final outcome on the row and its ticket message. Written as
     updates: the ticket may have been deleted while the email was going out."""
     row.status = status
+    gone = {"body": "", "html_body": ""} if row.private else {}
     OutboundEmail.objects.filter(pk=row.pk).update(
-        status=status, last_error=row.last_error, sent_at=row.sent_at, attachments=[]
+        status=status, last_error=row.last_error, sent_at=row.sent_at, attachments=[], **gone
     )
     if row.message_id is not None:
         TicketMessage.objects.filter(pk=row.message_id).update(email_status=email_status)

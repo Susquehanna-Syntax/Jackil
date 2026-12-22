@@ -41,6 +41,7 @@ if feature_enabled("timetracking"):
 
 if apps.is_installed("apps.crm"):  # each page answers for itself without Business
     urlpatterns.append(path("crm/", include("apps.crm.urls", namespace="crm")))
+    urlpatterns.append(path("", include("apps.crm.public_urls", namespace="quotes")))
 
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])

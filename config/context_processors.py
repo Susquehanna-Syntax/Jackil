@@ -1,3 +1,5 @@
+from django.apps import apps
+
 from .features import BUSINESS_FEATURES, enabled_features, feature_enabled
 
 
@@ -17,3 +19,16 @@ def business(request):
         return {"business_features": {s for s in BUSINESS_FEATURES if feature_enabled(s)}}
     except Exception:
         return {"business_features": set()}
+
+
+def client(request):
+    """Whether a client has quotes to look at. Asked only by the sidebar."""
+
+    def has_quotes():
+        if not (apps.is_installed("apps.crm") and feature_enabled("crm")):
+            return False
+        from apps.crm.access import quotes_for_client
+
+        return quotes_for_client(request.user).exists()
+
+    return {"has_quotes": has_quotes}

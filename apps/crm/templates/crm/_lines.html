@@ -1,0 +1,11 @@
+{% load i18n crm_tags %}
+      {% if lines %}
+      <table class="rt-table crm-table crm-lines">
+        <thead><tr><th>{% translate "Description" %}</th><th class="crm-end">{% translate "Quantity" %}</th><th class="crm-end">{% translate "Price" %}</th><th class="crm-end">{% translate "Discount" %}</th><th class="crm-end">{% translate "Tax" %}</th><th class="crm-end">{% translate "Amount" %}</th></tr></thead>
+        <tbody>{% for line in lines %}<tr>
+          <td>{{ line.description|linebreaksbr }}{% if line.recurring %}<div class="crm-sub">{% translate "Every month" %}</div>{% endif %}</td>
+          <td class="crm-end" data-label="{% translate 'Quantity' %}">{{ line.quantity|plain }}</td><td class="crm-end" data-label="{% translate 'Price' %}">{{ line.unit_price|money }}</td>
+          <td class="crm-end" data-label="{% translate 'Discount' %}">{% if line.discount %}{{ line.discount|plain }}%{% endif %}</td><td class="crm-end" data-label="{% translate 'Tax' %}">{% if line.tax_rate %}{{ line.tax_rate|plain }}%{% endif %}</td>
+          <td class="crm-end" data-label="{% translate 'Amount' %}">{{ line.net|money }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="form-card-hint">{% translate "No lines yet." %}</p>{% endif %}

@@ -12,7 +12,7 @@ from apps.licensing.gates import business_page
 from apps.tenancy.access import STAFF_ROLES
 from apps.tenancy.models import Organization
 
-from .models import Activity, Deal, Quote
+from .models import Activity, ContactProfile, Deal, Quote
 
 
 def crm_page(view):
@@ -65,8 +65,23 @@ def quotes(request):
     return Quote.objects.filter(organization__in=companies(request))
 
 
+def quotes_for_client(user):
+    """The quotes of their company a client may answer: those written to them, and
+    all of them for its primary and billing contacts. Anybody who ever emailed the
+    help desk is a customer of the company too, and prices are not theirs to see."""
+    if user.role != "customer":
+        return Quote.objects.none()
+    rows = Quote.objects.for_org(user.organization).exclude(sent_at=None)
+    card = ContactProfile.objects.filter(user=user).first()
+    if card is None or not (card.primary or card.billing_contact):
+        rows = rows.filter(contact=user)
+    return rows
+
+
 def quote_or_404(request, pk):
-    rows = quotes(request).select_related("organization", "contact", "deal", "created_by")
+    rows = quotes(request).select_related(
+        "organization", "contact", "deal", "created_by", "answer", "project"
+    )
     return get_object_or_404(rows, pk=pk)
 
 

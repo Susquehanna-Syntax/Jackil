@@ -36,7 +36,9 @@
       <dt>{% translate "Every month, with tax" %}</dt><dd data-total="monthly"></dd>
     </dl>
   </div>
-  <div class="form-card">{% include "console/_field.html" with field=form.terms %}</div>
+  <div class="form-card">{% include "console/_field.html" with field=form.terms %}
+    {% if form.starts_project %}<label class="crm-check">{{ form.starts_project }} {{ form.starts_project.label }}</label>{% endif %}
+  </div>
   <button type="submit" class="btn btn-lav">{% translate "Save draft" %}</button>
 </form>
 <template id="crm-line">{% include "crm/_line.html" with line=lines.empty_form %}</template>

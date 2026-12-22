@@ -1,0 +1,13 @@
+{% autoescape off %}{% if ours %}{{ ours }}: {% endif %}quote {{ quote.name }}, {{ quote.title }}
+
+Hello {{ contact.first_name|default:"there" }},
+
+Here is our quote for {{ quote.title }}. It is attached, and you can read and
+answer it here until {{ quote.valid_until|date:"j F Y" }}:
+
+{{ url }}
+
+The link is only for you: whoever has it can accept the quote.
+{% if ours %}
+{{ ours }}
+{% endif %}{% endautoescape %}

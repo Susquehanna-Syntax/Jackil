@@ -189,7 +189,7 @@ class ReminderTests(ActivityCase):
 
         out = StringIO()
         with (
-            patch("apps.crm.reminders.queue_mail", mail),
+            patch("apps.crm.notices.queue_mail", mail),
             self.assertLogs("jackil.crm", "ERROR"),
         ):
             call_command("crm_reminders", stdout=out)

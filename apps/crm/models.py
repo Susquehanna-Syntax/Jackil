@@ -472,6 +472,17 @@ class Quote(models.Model):
     subtotal_monthly = models.DecimalField(**TOTAL)
     tax_monthly = models.DecimalField(**TOTAL)
     sent_at = models.DateTimeField(null=True, editable=False)
+    #: SHA-256 of the token in the link the client was sent. The link itself is
+    #: kept nowhere: sending again makes a new one and ends the old one.
+    token_hash = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+    starts_project = models.BooleanField("start a project when it is accepted", default=False)
+    project = models.OneToOneField(
+        "projects.Project",
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="crm_quote",
+    )
     #: What the client was sent, byte for byte. Empty while it is a draft.
     pdf = models.BinaryField(default=bytes, editable=False)
     created_by = models.ForeignKey(
@@ -498,6 +509,10 @@ class Quote(models.Model):
     @property
     def name(self):
         return self.number if self.version == 1 else f"{self.number} v{self.version}"
+
+    @property
+    def file_name(self):
+        return f"{self.name.replace(' ', '-')}.pdf"
 
     @property
     def total_one_time(self):
@@ -537,3 +552,25 @@ class QuoteLine(models.Model):
     @property
     def tax(self):
         return cents(self.net * self.tax_rate / 100)
+
+
+class QuoteAnswer(models.Model):
+    """The client's decision, and what they had before them when they made it."""
+
+    quote = models.OneToOneField(Quote, on_delete=models.PROTECT, related_name="answer")
+    accepted = models.BooleanField()
+    name = models.CharField(max_length=150)
+    reason = models.CharField(max_length=500, blank=True, default="")
+    pdf_sha256 = models.CharField(max_length=64)
+    ip = models.GenericIPAddressField(null=True)
+    user_agent = models.CharField(max_length=300, blank=True, default="")
+    #: Who was signed in, if anybody: the client, or staff writing down what the
+    #: client told them.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    by_staff = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.quote}: {'accepted' if self.accepted else 'declined'} by {self.name}"

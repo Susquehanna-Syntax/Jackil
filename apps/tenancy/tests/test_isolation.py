@@ -67,6 +67,8 @@ ROWS = {
     "crm:quote_detail": lambda t: [t.quote.pk],
     "crm:quote_edit": lambda t: [t.quote.pk],
     "crm:quote_file": lambda t: [t.quote.pk],
+    "crm:quote_send": lambda t: [t.quote.pk],
+    "crm:quote_answer": lambda t: [t.quote.pk],
     "crm:quote_sent": lambda t: [t.quote.pk],
     "crm:quote_revise": lambda t: [t.quote.pk],
     "crm:quote_duplicate": lambda t: [t.quote.pk],
@@ -271,6 +273,13 @@ SHARED = {
     "tenancy:switch_org",
     "tickets:saved_view_create",
     "wiki:preview",
+    # For clients, by a token or as the quote's own contact; apps/crm/test_answers.py
+    "quotes:logo",
+    "quotes:quote",
+    "quotes:quote_file",
+    "quotes:my_quotes",
+    "quotes:my_quote",
+    "quotes:my_quote_file",
     # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
     "crm:settings",
     "crm:settings_logo",

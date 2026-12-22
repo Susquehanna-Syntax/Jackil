@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Quotes" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-title">{% translate "Quotes" %}</div>
+{% if quotes %}
+<div class="form-card crm-card crm-form"><table class="rt-table crm-table"><tbody>
+  {% for quote in quotes %}<tr><td><a href="{% url 'quotes:my_quote' quote.pk %}">{{ quote.title }}</a><div class="crm-sub">{{ quote.name }}</div></td><td>{% include "crm/_quote_status.html" %}</td><td class="crm-end">{% include "crm/_amounts.html" with one_time=quote.total_one_time monthly=quote.total_monthly %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<div class="empty-state"><h3>{% translate "No quotes" %}</h3><p>{% translate "Quotes we send you show up here." %}</p></div>{% endif %}
+{% endblock %}

@@ -54,6 +54,11 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       </a>
     {% endif %}
+    {% if user.role == "customer" and has_quotes %}
+      <a href="{% url 'quotes:my_quotes' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'quotes' %} active{% endif %}" data-tip="Quotes">
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+      </a>
+    {% endif %}
       <a href="{% url 'notifications:list' %}" class="sidebar-icon{% if '/notifications/' in request.path %} active{% endif %}" data-tip="Notifications" style="position: relative;">
         <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
         {% if unread_notifications %}<span class="notif-badge">{{ unread_notifications }}</span>{% endif %}

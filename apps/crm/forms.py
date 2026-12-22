@@ -318,15 +318,18 @@ class MoveForm(forms.Form):
 class QuoteForm(forms.ModelForm):
     class Meta:
         model = Quote
-        fields = ["title", "valid_until", "contact", "deal", "intro", "terms"]
+        fields = ["title", "valid_until", "contact", "deal", "intro", "terms", "starts_project"]
         widgets = {
             "valid_until": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "intro": forms.Textarea(attrs={"rows": 3}),
             "terms": forms.Textarea(attrs={"rows": 6}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, may_start_projects, **kwargs):
         super().__init__(*args, **kwargs)
+        # Whoever may not make a project cannot have one made by a quote either.
+        if not may_start_projects:
+            del self.fields["starts_project"]
         self.fields["contact"].queryset = people_at(self.instance.organization)
         self.fields["deal"].queryset = Deal.objects.for_org(self.instance.organization)
         if self.instance.pk is None:
@@ -476,3 +479,32 @@ class SettingsForm(forms.ModelForm):
         elif self.cleaned_data.get("remove_logo"):
             self.instance.logo = b""
         return super().save(commit)
+
+
+class AnswerForm(forms.Form):
+    """The client's decision: a name and a yes to the terms, or a reason."""
+
+    decision = forms.ChoiceField(choices=[("accept", "Accept"), ("decline", "Decline")])
+    name = forms.CharField(label="Your full name", max_length=150)
+    agree = forms.BooleanField(label="I agree to the terms", required=False)
+    reason = forms.CharField(
+        label="Why not? (optional)",
+        max_length=500,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+    def __init__(self, *args, by_staff=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.by_staff = by_staff
+        if by_staff:
+            del self.fields["agree"]
+            self.fields["name"].label = "Who told you"
+            self.fields["reason"].label = "How, or why not"
+        _style(self.fields)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("decision") == "accept" and not self.by_staff and not data.get("agree"):
+            self.add_error("agree", "Tick this to accept the quote.")
+        return data

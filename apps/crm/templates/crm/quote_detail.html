@@ -15,8 +15,14 @@
     <a href="{% url 'crm:quote_file' quote.pk %}" class="btn btn-outline" target="_blank" rel="noopener">{% translate "View PDF" %}</a>
     {% if quote.status == "draft" %}
     <a href="{% url 'crm:quote_edit' quote.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
-    <form method="post" action="{% url 'crm:quote_sent' quote.pk %}" data-confirm="{% translate 'Mark it as sent? It cannot be changed after that, only replaced by a new version.' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Mark as sent" %}</button></form>
-    {% elif may_revise and not newer %}
+    <form method="post" action="{% url 'crm:quote_sent' quote.pk %}" data-confirm="{% translate 'Mark it as sent? It cannot be changed after that, only replaced by a new version.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Mark as sent" %}</button></form>
+    <form method="post" action="{% url 'crm:quote_send' quote.pk %}" data-confirm="{% translate 'Email it to the contact? It cannot be changed after that, only replaced by a new version.' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Send" %}</button></form>
+    {% endif %}
+    {% if open %}
+    <form method="post" action="{% url 'crm:quote_send' quote.pk %}" data-confirm="{% translate 'Send it again? The link they have stops working and they get a new one.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Send again" %}</button></form>
+    <a href="{% url 'crm:quote_answer' quote.pk %}" class="btn btn-outline">{% translate "Record the answer" %}</a>
+    {% endif %}
+    {% if may_revise and not newer %}
     <form method="post" action="{% url 'crm:quote_revise' quote.pk %}">{% csrf_token %}<button class="btn btn-lav">{% translate "New version" %}</button></form>
     {% endif %}
   </div>
@@ -27,26 +33,26 @@
     {% if quote.intro %}<section class="form-card">{{ quote.intro|linebreaks }}</section>{% endif %}
     <section class="form-card crm-card">
       <h2 class="form-card-title">{% translate "Lines" %}</h2>
-      {% if lines %}
-      <table class="rt-table crm-table">
-        <thead><tr><th>{% translate "Description" %}</th><th class="crm-end">{% translate "Quantity" %}</th><th class="crm-end">{% translate "Price" %}</th><th class="crm-end">{% translate "Discount" %}</th><th class="crm-end">{% translate "Tax" %}</th><th class="crm-end">{% translate "Amount" %}</th></tr></thead>
-        <tbody>{% for line in lines %}<tr>
-          <td>{{ line.description|linebreaksbr }}{% if line.recurring %}<div class="crm-sub">{% translate "Every month" %}</div>{% endif %}</td>
-          <td class="crm-end">{{ line.quantity|plain }}</td><td class="crm-end">{{ line.unit_price|money }}</td>
-          <td class="crm-end">{% if line.discount %}{{ line.discount|plain }}%{% endif %}</td><td class="crm-end">{% if line.tax_rate %}{{ line.tax_rate|plain }}%{% endif %}</td>
-          <td class="crm-end">{{ line.net|money }}</td></tr>{% endfor %}</tbody>
-      </table>
-      {% else %}<p class="form-card-hint">{% translate "No lines yet." %}</p>{% endif %}
+      {% include "crm/_lines.html" %}
     </section>
     {% if quote.terms %}<section class="form-card"><h2 class="form-card-title">{% translate "Terms" %}</h2>{{ quote.terms|linebreaks }}</section>{% endif %}
   </div>
   <aside class="td-col">
+    {% if answer %}<section class="form-card">
+      <h2 class="form-card-title">{% if answer.accepted %}{% translate "Accepted" %}{% else %}{% translate "Declined" %}{% endif %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "By" %}</dt><dd>{{ answer.name }}</dd>
+        <dt>{% translate "When" %}</dt><dd>{{ answer.created_at|date:"j M Y, H:i" }}</dd>
+        {% if answer.reason %}<dt>{% translate "Reason" %}</dt><dd>{{ answer.reason }}</dd>{% endif %}
+        {% if answer.by_staff %}<dt>{% translate "Written down by" %}</dt><dd>{% firstof answer.user.get_full_name answer.user.username "—" %}</dd>{% endif %}
+        {% if answer.ip %}<dt>{% translate "From" %}</dt><dd>{{ answer.ip }}</dd>{% endif %}
+        <dt>{% translate "SHA-256 of the PDF" %}</dt><dd class="crm-hash">{{ answer.pdf_sha256 }}</dd>
+        {% if quote.project %}<dt>{% translate "Project" %}</dt><dd>{{ quote.project }}</dd>{% endif %}
+      </dl>
+    </section>{% endif %}
     <section class="form-card">
       <h2 class="form-card-title">{% translate "Total" %}</h2>
-      <dl class="crm-facts">
-        {% if quote.total_one_time or not quote.total_monthly %}<dt>{% translate "One-time" %}</dt><dd>{{ quote.total_one_time|money }}{% if quote.tax_one_time %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_one_time|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
-        {% if quote.total_monthly %}<dt>{% translate "Every month" %}</dt><dd>{{ quote.total_monthly|money }}{% if quote.tax_monthly %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_monthly|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
-      </dl>
+      {% include "crm/_total.html" %}
     </section>
     <section class="form-card">
       <h2 class="form-card-title">{% translate "Details" %}</h2>

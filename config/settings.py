@@ -174,6 +174,7 @@ TEMPLATES = [
                 "apps.notifications.context_processors.notifications",
                 "config.context_processors.features",
                 "config.context_processors.business",
+                "config.context_processors.client",
                 "apps.civilsso.context_processors.civil",
                 "apps.saml.context_processors.saml",
                 "config.context_processors.csp",

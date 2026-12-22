@@ -12,7 +12,16 @@ from .numbers import take
 from .pdf import quote_pdf
 
 #: What a new version or a copy takes over.
-CONTENT = ("organization", "title", "contact", "deal", "intro", "terms", "valid_until")
+CONTENT = (
+    "organization",
+    "title",
+    "contact",
+    "deal",
+    "intro",
+    "terms",
+    "valid_until",
+    "starts_project",
+)
 LINE = (
     "catalog_item",
     "description",
@@ -37,7 +46,7 @@ def totals(lines):
     return sums
 
 
-def _locked(quote, *statuses):
+def locked(quote, *statuses):
     """The quote as it is now, if it is still in one of *statuses*."""
     fresh = Quote.objects.select_for_update().get(pk=quote.pk)
     if fresh.status not in statuses:
@@ -53,7 +62,7 @@ def save(quote, lines, user):
         quote.number = f"Q-{year}-{take(f'quote-{year}'):04d}"
         quote.created_by = user
     else:
-        _locked(quote, Quote.DRAFT)
+        locked(quote, Quote.DRAFT)
         quote.lines.all().delete()
     _write(quote, lines)
     return quote
@@ -71,7 +80,7 @@ def _write(quote, lines):
 @transaction.atomic
 def mark_sent(quote):
     """From here on it stays as it is, and so does its PDF."""
-    quote = _locked(quote, Quote.DRAFT)
+    quote = locked(quote, Quote.DRAFT)
     if not quote.lines.exists():
         raise ValidationError("Add at least one line first.")
     if quote.valid_until < timezone.localdate():
@@ -91,7 +100,7 @@ def replaced_by(quote):
 @transaction.atomic
 def revise(quote, user):
     """The next version of a quote that was sent, as a draft."""
-    quote = _locked(quote, Quote.SENT, Quote.DECLINED, Quote.EXPIRED)
+    quote = locked(quote, Quote.SENT, Quote.DECLINED, Quote.EXPIRED)
     if replaced_by(quote):
         raise ValidationError("There is a newer version of this quote already.")
     return _copy(quote, user, number=quote.number, version=quote.version + 1)
@@ -107,6 +116,8 @@ def _copy(quote, user, **identity):
     copy = Quote(**{name: getattr(quote, name) for name in CONTENT}, **identity, created_by=user)
     valid = timezone.localdate() + timedelta(days=CrmSettings.get_solo().quote_valid_days)
     copy.valid_until = max(copy.valid_until, valid)
+    # Only an admin starts projects, so only their own copy still does.
+    copy.starts_project = copy.starts_project and user.role == "admin"
     lines = [
         QuoteLine(**{name: getattr(line, name) for name in LINE})
         for line in quote.lines.select_related("catalog_item")

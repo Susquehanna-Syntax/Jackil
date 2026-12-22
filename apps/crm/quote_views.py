@@ -8,6 +8,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from . import answers
 from . import quotes as writing
 from .access import (
     can_add_companies,
@@ -18,7 +19,15 @@ from .access import (
     quote_or_404,
     quotes,
 )
-from .forms import CatalogForm, LineForm, QuoteForm, QuoteLines, SettingsForm, TaxRateForm
+from .forms import (
+    AnswerForm,
+    CatalogForm,
+    LineForm,
+    QuoteForm,
+    QuoteLines,
+    SettingsForm,
+    TaxRateForm,
+)
 from .models import CatalogItem, CrmSettings, Quote, TaxRate
 from .pdf import quote_pdf
 
@@ -71,7 +80,9 @@ def quote_edit(request, pk):
 
 
 def _editor(request, quote):
-    form = QuoteForm(request.POST or None, instance=quote)
+    form = QuoteForm(
+        request.POST or None, instance=quote, may_start_projects=request.user.role == "admin"
+    )
     names = LineForm._meta.fields
     initial = [model_to_dict(line, names) for line in quote.lines.all()] if quote.pk else []
     lines = QuoteLines(request.POST or None, initial=initial, prefix="lines")
@@ -123,6 +134,8 @@ def quote_detail(request, pk):
             "company": quote.organization,
             "lines": quote.lines.all(),
             "newer": writing.replaced_by(quote),
+            "answer": getattr(quote, "answer", None),
+            "open": quote.status == Quote.SENT and not answers.closed_because(quote),
             "may_revise": quote.status in (Quote.SENT, Quote.DECLINED, Quote.EXPIRED),
         },
     )
@@ -133,7 +146,7 @@ def quote_file(request, pk):
     quote = quote_or_404(request, pk)
     # What was sent is kept, so a new logo or address does not change it.
     answer = HttpResponse(bytes(quote.pdf) or quote_pdf(quote), content_type="application/pdf")
-    answer["Content-Disposition"] = f'inline; filename="{quote.name.replace(" ", "-")}.pdf"'
+    answer["Content-Disposition"] = f'inline; filename="{quote.file_name}"'
     return answer
 
 
@@ -154,6 +167,33 @@ def _act(request, pk, act, done):
 def quote_sent(request, pk):
     _act(request, pk, writing.mark_sent, "{} is marked as sent.")
     return redirect("crm:quote_detail", pk)
+
+
+@crm_page
+@require_POST
+def quote_send(request, pk):
+    _act(request, pk, answers.send, "{} is on its way.")
+    return redirect("crm:quote_detail", pk)
+
+
+@crm_page
+def quote_answer(request, pk):
+    """Write down what the client said on the phone or in an email."""
+    quote = quote_or_404(request, pk)
+    form = AnswerForm(request.POST or None, by_staff=True)
+    if form.is_valid():
+        data = form.cleaned_data
+        decided = {
+            "accepted": data["decision"] == "accept",
+            "name": data["name"],
+            "reason": data["reason"],
+            "user": request.user,
+            "by_staff": True,
+        }
+        _act(request, pk, lambda quote: answers.answer(quote, **decided), "Answer to {} saved.")
+        return redirect("crm:quote_detail", pk)
+    context = {"form": form, "title": f"The answer to {quote.name}", "company": quote.organization}
+    return render(request, "crm/form.html", context)
 
 
 @crm_page

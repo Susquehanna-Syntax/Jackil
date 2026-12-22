@@ -12,12 +12,13 @@ EMAIL_EVENTS = {
     "customer_reply": "a customer answers on my ticket",
     "unassigned": "a new ticket in my department has nobody",
     "follow_up": "a follow-up of mine is due",
+    "quote_answer": "a client answers a quote of mine",
 }
 
 
 def email_events():
-    """The notices this Jackil sends: without the CRM there are no follow-ups."""
-    skipped = set() if licensing.has_feature("crm") else {"follow_up"}
+    """The notices this Jackil sends: some are only for the CRM."""
+    skipped = set() if licensing.has_feature("crm") else {"follow_up", "quote_answer"}
     return {event: label for event, label in EMAIL_EVENTS.items() if event not in skipped}
 
 
@@ -54,9 +55,9 @@ def queue_notice(ticket, recipient_email, subject, body):
     return queue_mail(inbox, recipient_email, subject, body, reply_to)
 
 
-def queue_mail(inbox, recipient_email, subject, body, headers=None):
-    """Queue an automatic email from *inbox*. Returns the outbox row, or None if
-    it was skipped (see send_event_email)."""
+def queue_mail(inbox, recipient_email, subject, body, headers=None, **fields):
+    """Queue an automatic email from *inbox*, with any other *fields* of the row.
+    Returns the row, or None if it was skipped (see send_event_email)."""
     recipient = (recipient_email or "").strip()
     if inbox is None or not recipient or is_own_inbox(recipient):
         return None
@@ -69,6 +70,7 @@ def queue_mail(inbox, recipient_email, subject, body, headers=None):
         # RFC 3834: tells autoresponders not to answer.
         headers={**(headers or {}), "Auto-Submitted": "auto-generated"},
         next_attempt_at=timezone.now(),
+        **fields,
     )
 
 

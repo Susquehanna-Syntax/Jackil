@@ -1,0 +1,38 @@
+{% load i18n %}
+<header class="crm-public-head">
+  {% if own.logo %}<img class="crm-logo" src="{% url 'quotes:logo' %}" alt="{{ own.name }}">{% endif %}
+  <div><strong>{{ own.name }}</strong><div class="crm-sub">{{ own.address|linebreaksbr }}</div>{% if own.email %}<div class="crm-sub">{{ own.email }}</div>{% endif %}</div>
+</header>
+{% if not readable %}
+<section class="form-card">
+  <h1 class="page-title">{% if closed == "expired" %}{% translate "This quote has expired" %}{% else %}{% translate "This quote has been replaced" %}{% endif %}</h1>
+  <p>{% translate "Please ask us for a new one." %}</p>
+</section>
+{% else %}
+<h1 class="page-title">{{ quote.title }}</h1>
+<p class="crm-sub">{% blocktranslate with name=quote.name company=quote.organization.name day=quote.valid_until|date:"j F Y" %}Quote {{ name }} for {{ company }}, valid until {{ day }}{% endblocktranslate %}</p>
+{% if quote.answer %}<div class="message message-success">{% if quote.answer.accepted %}{% blocktranslate with name=quote.answer.name when=quote.answer.created_at|date:"j F Y" %}Accepted by {{ name }} on {{ when }}. Thank you.{% endblocktranslate %}{% else %}{% blocktranslate with name=quote.answer.name when=quote.answer.created_at|date:"j F Y" %}Declined by {{ name }} on {{ when }}.{% endblocktranslate %}{% endif %}</div>{% endif %}
+{% if refused %}<div class="message message-error">{{ refused }}</div>{% endif %}
+{% if quote.intro %}<section class="form-card">{{ quote.intro|linebreaks }}</section>{% endif %}
+<section class="form-card crm-card">{% include "crm/_lines.html" %}</section>
+<section class="form-card">{% include "crm/_total.html" %}<a href="{% url pdf.0 pdf.1 %}" target="_blank" rel="noopener" class="btn btn-outline">{% translate "Open as PDF" %}</a></section>
+{% if quote.terms %}<section class="form-card"><h2 class="form-card-title">{% translate "Terms" %}</h2>{{ quote.terms|linebreaks }}</section>{% endif %}
+{% if not closed %}
+<section class="form-card">
+  <h2 class="form-card-title">{% translate "Your answer" %}</h2>
+  <form method="post">{% csrf_token %}
+    {% include "console/_field.html" with field=form.name %}
+    <label class="crm-check">{{ form.agree }} {{ form.agree.label }}</label>
+    {% if form.agree.errors %}<div class="field-error">{{ form.agree.errors|striptags }}</div>{% endif %}
+    <button name="decision" value="accept" class="btn btn-lav">{% translate "Accept the quote" %}</button>
+  </form>
+  <details class="crm-decline"{% if form.decision.value == "decline" %} open{% endif %}><summary>{% translate "Decline it instead" %}</summary>
+    <form method="post">{% csrf_token %}
+      <div class="form-group"><label class="form-label" for="decline_name">{{ form.name.label }}</label><input class="form-input" id="decline_name" name="name" maxlength="150" required></div>
+      {% include "console/_field.html" with field=form.reason %}
+      <button name="decision" value="decline" class="btn btn-outline">{% translate "Decline the quote" %}</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+{% endif %}

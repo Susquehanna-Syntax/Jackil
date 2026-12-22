@@ -4,18 +4,13 @@ import logging
 from datetime import timedelta
 
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
-from apps.inbox.models import Inbox
 from apps.licensing import service as licensing
-from apps.notifications.email import queue_mail, render_notice, wants
-from apps.notifications.service import notify
 from apps.tenancy.access import staff_of
-from apps.tenancy.addresses import mailed_url
-from apps.tenancy.models import Organization
 
 from .models import Activity
+from .notices import tell
 
 logger = logging.getLogger("jackil.crm")
 
@@ -51,13 +46,7 @@ def _remind(task):
     if not unsent.update(reminded_at=timezone.now()):
         return False
     company = task.organization
-    link = reverse("crm:company_detail", args=[company.slug])
     text = f"Follow-up due: {task.subject} ({company.name})"
-    notify(task.owner, text, organization=company, link=link)
-    if wants(task.owner, "follow_up"):
-        # From the consultancy's own inbox: a client's is for its customers.
-        home = Organization.default()
-        url = mailed_url(home, "crm:company_detail", slug=company.slug)
-        subject, body = render_notice("follow_up", {"task": task, "company": company, "url": url})
-        queue_mail(Inbox.get_default(home), task.owner.email, subject, body)
+    page = ("crm:company_detail", {"slug": company.slug})
+    tell(task.owner, text, "follow_up", company, page, {"task": task})
     return True
