@@ -390,7 +390,7 @@
       </div>
       <div class="approval-ask">
         <p class="form-card-hint">{% translate "The ticket waits, with its SLA clock paused, until they answer." %}</p>
-        <div class="approver-list">
+        <div class="check-list">
           {% for person in possible_approvers %}
           <label class="check-field"><input type="checkbox" class="form-check" name="approvers" value="{{ person.pk }}"> <span>{% firstof person.get_full_name person.username %}</span></label>
           {% endfor %}

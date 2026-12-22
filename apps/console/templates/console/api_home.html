@@ -64,7 +64,7 @@
   </a>
 </div>
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 16px;">
-  Jackil POSTs a JSON payload to your URL when the chosen event fires. Every delivery is signed
+  Jackil POSTs a JSON payload to your URL when one of the chosen events happens. Every delivery is signed
   with the webhook's secret: check <code>X-Jackil-Signature</code>, <code>X-Jackil-Timestamp</code>
   and <code>X-Jackil-Delivery</code> as described in the README.
 </p>
@@ -78,7 +78,7 @@
         <svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
       </div>
       <div>
-        <div class="inbox-name">{{ w.name }}<span class="tag tag-open">{{ w.get_event_display }}</span></div>
+        <div class="inbox-name">{{ w.name }}{% for label in w.event_labels %}<span class="tag tag-open">{{ label }}</span>{% endfor %}</div>
         <div class="inbox-addr">{{ w.url }}{% if w.last_status %} · last: {{ w.last_status }}{% endif %} · {% if w.secret_hint %}secret …{{ w.secret_hint }}{% else %}secret unreadable: rotate it{% endif %}</div>
       </div>
     </div>

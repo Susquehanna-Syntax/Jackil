@@ -800,6 +800,11 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
             <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/tickets/{id}/</code></td><td>Retrieve one ticket.</td></tr>
             <tr><td><span class="api-method m-patch">PATCH</span></td><td><code>/api/v1/tickets/{id}/</code></td><td>Update a ticket.</td></tr>
             <tr><td><span class="api-method m-post">POST</span></td><td><code>/api/v1/tickets/{id}/messages/</code></td><td>Post a reply or note.</td></tr>
+            <tr><td><span class="api-method m-post">POST</span></td><td><code>/api/v1/tickets/{id}/attachments/</code></td><td>Add <code>files</code> in an internal note, or in a reply with <code>kind=reply</code>.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/attachments/{id}/</code></td><td>Download a file.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/departments/</code>, <code>/api/v1/users/</code></td><td>Departments and active accounts. Only admins get email addresses.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/kb/articles/</code></td><td>Published help center articles.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/items/</code></td><td>Items; <code>?kind=</code> takes the slug of a kind.</td></tr>
           </tbody>
         </table>
       </div>
@@ -809,7 +814,15 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="code-block"><span class="code-label">bash</span><pre>curl <span class="hl-flag">-H</span> <span class="hl-string">"Authorization: Api-Key &lt;key&gt;"</span> \
      <span class="hl-string">"https://help.acme.com/api/v1/tickets/?page_size=50&amp;status=open"</span></pre></div>
       <div class="prose"><h3>Webhooks</h3>
-        <p>Register a webhook URL in the console to receive a POST when a ticket event fires — <code>ticket.created</code> and <code>ticket.updated</code>. Payloads carry the event name and ticket data, so you can wire Jackil into Slack, PagerDuty, or your own systems.</p>
+        <p>Register a webhook URL in the console to receive a POST when something happens to a ticket. Choose any of the events below, or every event. Payloads carry the event name, the ticket and what changed, so you can wire Jackil into Slack, PagerDuty, or your own systems.</p>
+        <ul>
+          <li><code>ticket.created</code></li>
+          <li><code>ticket.replied</code>: a public reply, from the customer or from staff, with its <code>message.id</code> but not its text</li>
+          <li><code>ticket.status_changed</code> and <code>ticket.priority_changed</code>, with <code>change.from</code> and <code>change.to</code></li>
+          <li><code>ticket.rated</code>, with <code>rating.score</code> and <code>rating.comment</code></li>
+          <li><code>sla.breached</code>, with the missed <code>targets</code>; if this raised the priority, the ticket shows the new one</li>
+          <li><code>ticket.updated</code>: the old name of <code>ticket.status_changed</code>, for webhooks that already use it</li>
+        </ul>
         <p>Redirects are not followed. Webhooks of organizations other than the default one, and those of automation rules, cannot reach this server's own network unless <code>AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1</code>; the addresses clouds use to hand out credentials are refused always.</p>
       </div>
     </div>

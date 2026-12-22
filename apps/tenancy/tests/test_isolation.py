@@ -166,6 +166,12 @@ ROWS = {
     "projects:sprint_edit": lambda t: [t.project.key, t.sprint.pk],
     "api:ticket-detail": lambda t: [t.theirs.pk],
     "api:ticket-messages": lambda t: [t.theirs.pk],
+    "api:ticket-attachments": lambda t: [t.theirs.pk],
+    "api:attachment-detail": lambda t: [t.attachment.pk],
+    "api:department-detail": lambda t: [t.department.pk],
+    "api:user-detail": lambda t: [t.admin_b.pk],
+    "api:article-detail": lambda t: [t.page.pk],
+    "api:item-detail": lambda t: [t.item.pk],
     "reports:api_detail": lambda t: [t.report.pk],
     "reports:report_data": lambda t: [t.report.pk, 0],
     "reports:report_data_csv": lambda t: [t.report.pk, 0],
@@ -244,6 +250,10 @@ LISTS = {
     "vigil_api:vigil-links": (_none, "?type=host&id=77"),
     "vigil_api:vigil-widget": (lambda t: ["needs_attention"], ""),
     "api:ticket-list": (_none, ""),
+    "api:department-list": (_none, ""),
+    "api:user-list": (_none, ""),
+    "api:article-list": (_none, ""),
+    "api:item-list": (_none, ""),
     "reports:reports_home": (_none, ""),
     "reports:api_index": (_none, ""),
     "timetracking:report": (_none, ""),
@@ -376,7 +386,7 @@ class IsolationTests(OneOfEach):
         )
         type(self.inbox_b).objects.filter(pk=self.inbox_b.pk).update(name="Beta inbox")
         type(self.kind).objects.filter(pk=self.kind.pk).update(name="Beta kind")
-        Department.objects.create(organization=org, name="Beta department")
+        self.department = Department.objects.create(organization=org, name="Beta department")
         self.ref = (self.project.key, self.issue.number)
         self.sprint = self.project.sprints.create(name="Beta sprint")
         self.page.versions.create(number=1, title="Beta page", body="x")
@@ -424,7 +434,7 @@ class IsolationTests(OneOfEach):
         self.group = AssignmentGroup.objects.create(organization=org, name="Beta group")
         self.key = ApiKey.objects.create(organization=org, name="Beta key", user=self.admin_b)
         self.webhook = Webhook.objects.create(
-            organization=org, name="Beta hook", url="https://b.example", event="ticket.created"
+            organization=org, name="Beta hook", url="https://b.example", events=["ticket.created"]
         )
         self.field = CustomField.objects.create(organization=org, label="Beta field")
         self.form = RequestForm.objects.create(organization=org, name="Beta form")

@@ -28,11 +28,13 @@ WEBHOOK_TIMEOUT = 5
 RUN_BUDGET_SECONDS = 30
 
 
-def ticket_payload(event, ticket):
+def ticket_payload(event, ticket, **details):
     return {
         "event": event,
+        **details,
         "ticket": {
             "id": ticket.id,
+            "key": ticket.display_key,
             "title": ticket.title,
             "status": ticket.status,
             "priority": ticket.priority,
@@ -45,8 +47,9 @@ def ticket_payload(event, ticket):
     }
 
 
-def enqueue_webhooks(event, ticket):
-    """Queue ``event`` for ``ticket`` once the current transaction commits.
+def enqueue_webhooks(event, ticket, **details):
+    """Queue ``event`` for ``ticket`` once the current transaction commits, with
+    *details* of what happened next to the ticket in the payload.
 
     No network I/O happens here: that is the worker's job. The rows are written
     in an on_commit callback, so a rolled-back change queues nothing, and the
@@ -56,19 +59,20 @@ def enqueue_webhooks(event, ticket):
     """
     if ticket.pk is None:
         return
-    transaction.on_commit(lambda: _queue(event, ticket))
+    transaction.on_commit(lambda: _queue(event, ticket, details))
 
 
-def _queue(event, ticket):
+def _queue(event, ticket, details):
     from .models import Webhook, WebhookDelivery
 
     # Only the ids: reading the secret here would make every new ticket fail
     # if it could not be decrypted.
     own = Webhook.objects.filter(organization=ticket.organization_id)
-    hooks = list(own.filter(is_active=True, event=event).values_list("pk", flat=True))
+    active = own.filter(is_active=True).only("pk", "events")
+    hooks = [hook.pk for hook in active if hook.wants(event)]
     if not hooks:
         return 0
-    body = json.dumps(ticket_payload(event, ticket))
+    body = json.dumps(ticket_payload(event, ticket, **details))
     WebhookDelivery.objects.bulk_create(
         [
             WebhookDelivery(webhook_id=hook, event=event, ticket_id=ticket.pk, payload=body)

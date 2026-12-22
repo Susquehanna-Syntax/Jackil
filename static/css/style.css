@@ -545,7 +545,7 @@ button.sidebar-signout { appearance: none; background: none; border: 0; font: in
 .approval-answer { margin-top: 18px; }
 .approval-buttons { display: flex; gap: 10px; margin-top: 12px; }
 .approval-ask { padding: 16px 24px; }
-.approver-list { display: flex; flex-direction: column; gap: 10px; max-height: 240px; overflow-y: auto; margin: 12px 0 16px; }
+.check-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; margin: 12px 0 16px; }
 .tag-resolved { color: var(--mint-ink); background: rgba(var(--rgb-mint), var(--tint-a)); }
 .tag-closed { color: var(--text-3); background: var(--s3); }
 

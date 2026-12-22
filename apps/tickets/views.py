@@ -9,7 +9,7 @@ from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -41,8 +41,10 @@ from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
     CLOSED_STATUSES,
     AttachmentTooLarge,
+    attachment_response,
     change_status_and_priority,
     post_message,
+    rate_ticket,
     record_event,
     record_system_event,
     record_type_change,
@@ -575,14 +577,7 @@ def attachment_download(request, pk):
     # ones on tickets they can view.
     if not permissions.can_download_attachment(request.user, attachment):
         raise Http404
-    try:
-        return FileResponse(
-            attachment.file.open("rb"),
-            as_attachment=True,
-            filename=attachment.original_name,
-        )
-    except FileNotFoundError as exc:
-        raise Http404 from exc
+    return attachment_response(attachment)
 
 
 @login_required
@@ -902,7 +897,6 @@ def user_search(request):
 def ticket_rate_link(request, token):
     """Rate from the email, without an account: the signed link is the permission.
     Opening it only asks, because mail scanners open every link."""
-    from .models import TicketRating
 
     def page(status=200, **context):
         answer = render(request, "tickets/rate_link.html", context, status=status)
@@ -923,16 +917,13 @@ def ticket_rate_link(request, token):
         return page(message="This ticket is open again. You can rate it once it is resolved.")
     if request.method == "GET":
         return page(score=score)
-    rating = {"score": score, "created_by": ticket.created_by}
-    TicketRating.objects.update_or_create(ticket=ticket, defaults=rating)
+    rate_ticket(ticket, score)
     return page(message="Thank you for your rating.", done=True)
 
 
 @login_required
 def ticket_rate(request, pk):
     """Customer rates a resolved/closed ticket (CSAT)."""
-    from .models import TicketRating
-
     ticket = _ticket_or_404(request, pk)
     if ticket.created_by_id != request.user.id or ticket.status not in ("resolved", "closed"):
         return redirect("tickets:ticket_detail", pk=pk)
@@ -945,14 +936,7 @@ def ticket_rate(request, pk):
         except ValueError:
             score = 0
         if 1 <= score <= 5:
-            TicketRating.objects.update_or_create(
-                ticket=ticket,
-                defaults={
-                    "score": score,
-                    "comment": request.POST.get("comment", "").strip(),
-                    "created_by": request.user,
-                },
-            )
+            rate_ticket(ticket, score, comment=request.POST.get("comment", "").strip())
             messages.success(request, "Thanks for your feedback!")
     return redirect("tickets:ticket_detail", pk=pk)
 

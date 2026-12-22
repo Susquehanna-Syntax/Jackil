@@ -1,16 +1,40 @@
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
-from apps.tickets.models import Tag, Ticket, TicketMessage
+from apps.accounts.models import Department, User
+from apps.items.models import Item
+from apps.tenancy.addresses import customer_url
+from apps.tickets.models import Attachment, Tag, Ticket, TicketMessage
+from apps.tickets.services import CLOSED_STATUSES
 from apps.tickets.signals import deferred_ticket_created
+from apps.wiki.models import Page
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source="original_name", read_only=True)
+
+    class Meta:
+        model = Attachment
+        fields = ["id", "name", "content_type", "size"]
 
 
 class TicketMessageSerializer(serializers.ModelSerializer):
     author = serializers.StringRelatedField(read_only=True)
+    attachments = AttachmentSerializer(many=True, read_only=True)
 
     class Meta:
         model = TicketMessage
-        fields = ["id", "kind", "author", "body", "is_public", "from_email", "created_at"]
+        fields = [
+            "id",
+            "kind",
+            "author",
+            "body",
+            "is_public",
+            "from_email",
+            "attachments",
+            "created_at",
+        ]
         read_only_fields = ["id", "author", "created_at"]
 
 
@@ -67,6 +91,8 @@ class TicketSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         text = validated_data.pop("tag_text", "")
+        if validated_data.get("status") in CLOSED_STATUSES:
+            validated_data["closed_at"] = timezone.now()
         # Rules and webhooks for a new ticket must see its tags.
         with transaction.atomic(), deferred_ticket_created():
             ticket = super().create(validated_data)
@@ -79,3 +105,58 @@ class TicketSerializer(serializers.ModelSerializer):
         if text is not None:
             ticket.tags.set(Tag.from_text(text))
         return ticket
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = ["id", "name", "description"]
+
+
+class UserSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(read_only=True, help_text="Only for admins.")
+
+    class Meta:
+        model = User
+        fields = ["id", "username", "first_name", "last_name", "role", "department", "email"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if self.context["request"].user.role != "admin":
+            del data["email"]
+        return data
+
+
+class ArticleSerializer(serializers.ModelSerializer):
+    space = serializers.CharField(source="space.name", read_only=True)
+    url = serializers.SerializerMethodField(help_text="Its page in the help center.")
+
+    class Meta:
+        model = Page
+        fields = ["id", "title", "slug", "space", "summary", "body", "url", "updated_at"]
+
+    def get_url(self, page) -> str:
+        return customer_url(self.context["request"], "help:article", slug=page.slug)
+
+
+class ItemSerializer(serializers.ModelSerializer):
+    kind = serializers.CharField(source="kind.slug", read_only=True)
+    owner = serializers.StringRelatedField(read_only=True)
+    department = serializers.StringRelatedField(read_only=True)
+
+    class Meta:
+        model = Item
+        fields = [
+            "id",
+            "name",
+            "kind",
+            "owner",
+            "department",
+            "vendor",
+            "warranty_end",
+            "notes",
+            "attributes",
+            "vigil_host_id",
+            "created_at",
+            "updated_at",
+        ]

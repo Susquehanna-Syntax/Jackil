@@ -5,9 +5,10 @@ ingestion, and are unit-testable in isolation.
 """
 
 from django.conf import settings
+from django.http import FileResponse, Http404
 from django.utils import timezone
 
-from .models import Attachment, Ticket, TicketEvent, TicketMessage
+from .models import Attachment, Ticket, TicketEvent, TicketMessage, TicketRating
 from .recipients import join_addresses
 
 # Statuses in which a ticket counts as finished; entering one stamps closed_at.
@@ -30,14 +31,15 @@ def attachment_max_size():
 
 def add_attachments(ticket, message, files, uploaded_by=None):
     """Attach uploaded files to a ticket/message. ``files`` is a list of
-    Django UploadedFile objects. Raises AttachmentTooLarge on oversize files."""
+    Django UploadedFile objects. Raises AttachmentTooLarge on oversize files,
+    before any of them is stored."""
     max_size = attachment_max_size()
-    created = []
+    files = [f for f in files if f]
     for f in files:
-        if not f:
-            continue
         if f.size and f.size > max_size:
             raise AttachmentTooLarge(f.name, f.size)
+    created = []
+    for f in files:
         created.append(
             Attachment.objects.create(
                 ticket=ticket,
@@ -127,6 +129,27 @@ def set_assignees(ticket, people, actor):
 
 def add_assignee(ticket, person, actor):
     set_assignees(ticket, {person.pk, *ticket.assigned_users.values_list("pk", flat=True)}, actor)
+
+
+def rate_ticket(ticket, score, **values):
+    """Store the requester's rating, over the one they gave before."""
+    from .events import ticket_rated
+
+    rating, _ = TicketRating.objects.update_or_create(
+        ticket=ticket, defaults={"score": score, "created_by": ticket.created_by, **values}
+    )
+    ticket_rated.send(sender=Ticket, ticket=ticket, rating=rating)
+    return rating
+
+
+def attachment_response(attachment):
+    """The file as a download; a 404 when it is gone from the disk."""
+    try:
+        return FileResponse(
+            attachment.file.open("rb"), as_attachment=True, filename=attachment.original_name
+        )
+    except FileNotFoundError as exc:
+        raise Http404 from exc
 
 
 def record_type_change(ticket, actor, old_type):

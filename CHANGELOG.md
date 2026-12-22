@@ -104,6 +104,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
+  it reopens the ticket, "Status changed" rules and webhooks hear of that too.
 - **Pinned packages:** the image installs exactly the versions in `requirements-lock.txt` and checks each file's hash. (#17)
 - Editing a webhook, a custom field or a request form saves again. The Delete
   button's form ended the page's own form early, so Save did nothing.
@@ -121,6 +123,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Settings, SLA, Manage schedules and holidays.
 - **Ratings by email**: the email about a resolved ticket has a link for each score, so
   customers without an account can rate too.
+- #56: **More of the API.** Read departments, users, help center articles and items, add
+  files to a ticket and download them. Email addresses of users are for admins only.
+- #56: **More webhook events**: replies, status and priority changes, missed SLA targets
+  and ratings. A webhook can listen for several, or for all of them. Payloads carry the
+  ticket's key. `ticket.updated` still works; its new name is `ticket.status_changed`.
 - **API reference**: staff can read and try the API at `/api/v1/docs/`; its OpenAPI schema
   is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its

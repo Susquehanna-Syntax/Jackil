@@ -16,6 +16,14 @@ ticket_status_changed = Signal()
 # kwargs: ticket, actor, old_priority, new_priority
 ticket_priority_changed = Signal()
 
+# Emitted when a ticket misses an SLA target, after its priority was raised for it.
+# kwargs: ticket, kinds ("response", "resolution")
+sla_breached = Signal()
+
+# Emitted after the requester rates a ticket, or changes their rating.
+# kwargs: ticket, rating
+ticket_rated = Signal()
+
 # Emitted after a ticket moves to another department (or to none).
 # kwargs: ticket, actor
 ticket_department_changed = Signal()

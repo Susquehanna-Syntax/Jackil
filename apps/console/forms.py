@@ -175,20 +175,28 @@ def webhook_form_class():
     from apps.api.models import Webhook
 
     class WebhookForm(TenantFormMixin, forms.ModelForm):
+        events = forms.MultipleChoiceField(
+            choices=Webhook.EVENT_CHOICES, widget=forms.CheckboxSelectMultiple
+        )
+
         class Meta:
             model = Webhook
-            fields = ["name", "url", "event", "is_active"]
+            fields = ["name", "url", "events", "is_active"]
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             for field in self.fields.values():
                 w = field.widget
-                if isinstance(w, forms.CheckboxInput):
+                if isinstance(w, forms.CheckboxInput | forms.CheckboxSelectMultiple):
                     w.attrs.setdefault("class", "form-check")
                 elif isinstance(w, forms.Select):
                     w.attrs.setdefault("class", "form-select")
                 else:
                     w.attrs.setdefault("class", "form-input")
+
+        def clean_events(self):
+            chosen = self.cleaned_data["events"]
+            return ["*"] if "*" in chosen else chosen
 
     return WebhookForm
 
