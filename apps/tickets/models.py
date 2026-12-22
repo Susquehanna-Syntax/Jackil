@@ -91,6 +91,13 @@ class Ticket(models.Model):
         blank=True,
         related_name="created_tickets",
     )
+    logged_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="logged_tickets",
+    )
     assigned_to = models.ForeignKey(
         "accounts.User",
         on_delete=models.SET_NULL,
@@ -105,7 +112,13 @@ class Ticket(models.Model):
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
     tags = models.ManyToManyField(Tag, blank=True)
-    SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
+    SOURCE_CHOICES = [
+        ("web", "Web"),
+        ("email", "Email"),
+        ("api", "API"),
+        ("phone", "Phone"),
+        ("walk_in", "Walk in"),
+    ]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
     requester_email = models.EmailField(blank=True, default="")
     # Who else gets the replies (#44); see recipients.py for the format.

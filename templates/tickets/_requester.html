@@ -1,0 +1,10 @@
+{% load i18n %}
+{# Who a ticket is for. Needs js/requester-picker.js; `person` is the one chosen now, `nobody` the text of the empty choice. #}
+<div class="form-group" data-requester-picker data-url="{% url 'tickets:user_search' %}?requester=1&amp;q=">
+  <label class="form-label" for="id_requester">{% translate "Requester" %}</label>
+  <input type="search" class="form-input" placeholder="{% translate 'Search by name or email' %}" aria-label="{% translate 'Search requesters' %}" autocomplete="off" style="margin-bottom: 8px;">
+  <select name="requester" id="id_requester" class="form-select">
+    <option value="">{{ nobody }}</option>
+    {% if person %}<option value="{{ person.pk }}" selected>{{ person.get_full_name|default:person.username }}{% if person.email %} ({{ person.email }}){% endif %}</option>{% endif %}
+  </select>
+</div>

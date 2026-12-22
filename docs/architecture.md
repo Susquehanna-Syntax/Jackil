@@ -49,7 +49,7 @@ Permission helpers live in `apps/tickets/permissions.py` (extracted from the
 - **Ticket** — the unit of work. Fields today: title, description, status,
   priority, created_by, assigned_to, assigned_users (M2M watchers/collaborators),
   department, tags, timestamps, closed_at. Grows: `due_at`, SLA timestamps,
-  `requester_email`, `custom field values`, `source` (web/email/api).
+  `requester_email`, `custom field values`, `logged_by`, `source` (web/email/api/phone/walk_in).
 - **TicketMessage** — unified conversation entry replacing the old
   `TicketComment`. `kind` ∈ {`reply` (public), `note` (internal),
   `incoming_email`, `outgoing_email`, `system` (audit event)}. Carries body,

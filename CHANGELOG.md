@@ -110,6 +110,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a
+  new contact, and say whether it came by phone or in person. The ticket shows up under
+  that person's tickets and names who logged it. The requester can be changed on the
+  edit page, and replies then go to the new one.
 - `X-Jackil-Timestamp`, `X-Jackil-Signature` and `X-Jackil-Delivery` on webhook
   POSTs, a per-webhook signing secret with rotation in the console, and receiver
   verification steps in the README. (#42)

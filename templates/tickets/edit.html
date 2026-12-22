@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% blocktranslate with number=ticket.display_key %}Edit {{ number }}{% endblocktranslate %} — Jackil{% endblock %}
 
@@ -29,6 +29,9 @@
 
     {% if user.role == "customer" %}
     {% else %}
+    {% translate "Keep the current requester" as nobody %}
+    {% include "tickets/_requester.html" with person=ticket.created_by %}
+
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
       <div class="form-group">
         <label class="form-label" for="id_priority">{% translate "Priority" %}</label>
@@ -75,4 +78,5 @@
     </button>
   </form>
 </div>
+{% if user.role != "customer" %}<script src="{% static 'js/requester-picker.js' %}" defer></script>{% endif %}
 {% endblock %}

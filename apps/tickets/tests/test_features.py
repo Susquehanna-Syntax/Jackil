@@ -1,10 +1,11 @@
 import re
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
-from apps.tickets.models import Ticket
+from apps.tickets.models import Ticket, TicketRating
 from config.features import enabled_features, feature_enabled
 
 
@@ -76,3 +77,210 @@ class MacroButtonStyleTests(TestCase):
         self.assertRegex(
             css, r"button\.composer-attach\s*\{[^}]*background:\s*none[^}]*border:\s*none"
         )
+
+
+class LogOnBehalfTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user(
+            username="logger",
+            email="logger@example.com",
+            password="pass",
+            role="agent",
+            first_name="Agent",
+        )
+        self.customer = User.objects.create_user(
+            username="requester",
+            email="requester@example.com",
+            password="pass",
+            role="customer",
+        )
+        self.other_customer = User.objects.create_user(
+            username="other",
+            email="other@example.com",
+            password="pass",
+            role="customer",
+        )
+
+    def create_ticket(self, **overrides):
+        data = {"title": "Logged ticket", "description": "Details"}
+        data.update(overrides)
+        return self.client.post(reverse("tickets:ticket_create"), data)
+
+    def test_agent_logs_ticket_for_customer(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(requester=self.customer.pk, source="phone")
+
+        self.assertEqual(response.status_code, 302)
+        ticket = Ticket.objects.get(title="Logged ticket")
+        self.assertEqual(ticket.created_by, self.customer)
+        self.assertEqual(ticket.logged_by, self.agent)
+        self.assertEqual(ticket.source, "phone")
+
+    def test_customer_cannot_set_requester(self):
+        self.client.force_login(self.customer)
+        response = self.create_ticket(requester=self.other_customer.pk, source="phone")
+
+        self.assertEqual(response.status_code, 302)
+        ticket = Ticket.objects.get(title="Logged ticket")
+        self.assertEqual(ticket.created_by, self.customer)
+        self.assertIsNone(ticket.logged_by)
+        self.assertEqual(ticket.source, "web")
+
+    def test_new_contact_created_as_customer(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(
+            new_contact_name="New Contact", new_contact_email="new@example.com"
+        )
+
+        self.assertEqual(response.status_code, 302)
+        ticket = Ticket.objects.get(title="Logged ticket")
+        self.assertEqual(ticket.created_by.role, "customer")
+        self.assertEqual(ticket.created_by.email, "new@example.com")
+        self.assertEqual(ticket.created_by.get_full_name(), "New Contact")
+        self.assertEqual(ticket.logged_by, self.agent)
+
+    def test_new_contact_reuses_existing_customer_email(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(
+            new_contact_name="Different Name", new_contact_email=self.customer.email.upper()
+        )
+
+        self.assertEqual(response.status_code, 302)
+        ticket = Ticket.objects.get(title="Logged ticket")
+        self.assertEqual(ticket.created_by, self.customer)
+        self.assertEqual(User.objects.filter(email__iexact=self.customer.email).count(), 1)
+
+    def test_new_contact_refused_when_email_is_an_agent(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(
+            new_contact_name="Not a customer", new_contact_email=self.agent.email
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Ticket.objects.filter(title="Logged ticket").exists())
+
+    def test_phone_source_accepted_for_agent_only(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(title="Agent phone", source="phone")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Ticket.objects.get(title="Agent phone").source, "phone")
+
+        self.client.force_login(self.customer)
+        response = self.create_ticket(title="Customer phone", source="phone")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Ticket.objects.get(title="Customer phone").source, "web")
+
+    def test_requester_change_records_system_event(self):
+        ticket = Ticket.objects.create(
+            title="Existing", description="Details", created_by=self.customer
+        )
+        self.client.force_login(self.agent)
+        response = self.client.post(
+            reverse("tickets:ticket_edit", args=[ticket.pk]),
+            {
+                "title": ticket.title,
+                "description": ticket.description,
+                "requester": self.other_customer.pk,
+                "status": ticket.status,
+                "priority": ticket.priority,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.created_by, self.other_customer)
+        event = ticket.messages.filter(kind="system").latest("created_at")
+        self.assertEqual(event.body, "Requester changed from requester to other")
+
+    def edit(self, ticket, **fields):
+        return self.client.post(
+            reverse("tickets:ticket_edit", args=[ticket.pk]),
+            {
+                "title": "Existing",
+                "description": "Details",
+                "status": ticket.status,
+                "priority": ticket.priority,
+                **fields,
+            },
+        )
+
+    def test_replies_go_to_the_new_requester_not_the_address_it_came_from(self):
+        from apps.inbox.email_service import recipient_for
+
+        ticket = Ticket.objects.create(
+            title="Mailed",
+            description="d",
+            created_by=self.customer,
+            requester_email="requester@home.example",
+        )
+        self.client.force_login(self.agent)
+        self.edit(ticket, requester=self.customer.pk)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.requester_email, "requester@home.example")
+        self.edit(ticket, requester=self.other_customer.pk)
+        ticket.refresh_from_db()
+        self.assertEqual(recipient_for(ticket), "other@example.com")
+
+    def test_a_requester_who_left_does_not_block_the_edit(self):
+        ticket = Ticket.objects.create(title="Old", description="d", created_by=self.customer)
+        User.objects.filter(pk=self.customer.pk).update(is_active=False)
+        self.client.force_login(self.agent)
+        self.assertEqual(self.edit(ticket, requester=self.customer.pk).status_code, 302)
+        self.assertEqual(self.edit(ticket, requester="").status_code, 302)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.created_by, self.customer)
+        self.assertFalse(ticket.messages.filter(body__startswith="Requester changed").exists())
+
+    def test_people_outside_the_organization_are_not_offered_or_accepted(self):
+        from apps.tenancy.models import Organization
+
+        elsewhere = User.objects.create_user(
+            username="stranger",
+            email="stranger@example.com",
+            password="pass",
+            role="customer",
+            organization=Organization.objects.create(name="Elsewhere", slug="elsewhere"),
+        )
+        self.client.force_login(self.agent)
+        for fields in (
+            {"requester": elsewhere.pk},
+            {"requester": "x"},
+            {"new_contact_email": elsewhere.email},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(self.create_ticket(**fields).status_code, 400)
+        search = reverse("tickets:user_search")
+        found = self.client.get(search, {"requester": 1, "q": "example.com"}).json()["users"]
+        self.assertEqual({u["username"] for u in found}, {"logger", "requester", "other"})
+        staff = self.client.get(search, {"q": "example.com"}).json()["users"]
+        self.assertEqual({u["username"] for u in staff}, {"logger"})
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(search, {"requester": 1}).status_code, 403)
+
+    def test_a_refused_form_keeps_the_chosen_requester(self):
+        self.client.force_login(self.agent)
+        response = self.create_ticket(title="", requester=self.customer.pk)
+        self.assertContains(response, f'value="{self.customer.pk}" selected')
+
+    def test_customer_my_tickets_shows_logged_ticket(self):
+        self.client.force_login(self.agent)
+        self.create_ticket(title="For the customer", requester=self.customer.pk)
+
+        self.client.force_login(self.customer)
+        response = self.client.get(reverse("tickets:customer_tickets"))
+        self.assertContains(response, "For the customer")
+
+    def test_customer_can_rate_logged_ticket_after_resolution(self):
+        self.client.force_login(self.agent)
+        self.create_ticket(title="Rated ticket", requester=self.customer.pk)
+        ticket = Ticket.objects.get(title="Rated ticket")
+        Ticket.objects.filter(pk=ticket.pk).update(status="resolved")
+
+        self.client.force_login(self.customer)
+        with mock.patch("apps.licensing.service.has_feature", return_value=True):
+            response = self.client.post(
+                reverse("tickets:ticket_rate", args=[ticket.pk]), {"score": 5}
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(TicketRating.objects.filter(ticket=ticket, score=5).exists())

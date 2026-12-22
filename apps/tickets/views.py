@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
@@ -95,6 +96,56 @@ def _posted_department(request, departments):
     if posted not in {str(pk) for pk in departments.values_list("pk", flat=True)}:
         raise ValueError("unknown department")
     return int(posted)
+
+
+def _requester_queryset(organization):
+    """Who a ticket in *organization* can be for."""
+    if organization is None:
+        return User.objects.none()
+    member = Q(organization=organization) | Q(memberships__organization=organization)
+    return User.objects.filter(member, is_active=True).distinct()
+
+
+def _posted_requester(request, organization):
+    """The requester the form names, or None when it names nobody."""
+    posted = request.POST.get("requester")
+    if not posted:
+        return None
+    requester = None
+    if posted.isdecimal() and len(posted) < 19:
+        requester = _requester_queryset(organization).filter(pk=posted).first()
+    if requester is None:
+        raise ValueError("Choose a requester from the list.")
+    return requester
+
+
+def _chosen_requester(request):
+    """The person to show as chosen when a refused form comes back."""
+    try:
+        return _posted_requester(request, request.organization)
+    except ValueError:
+        return None
+
+
+def _new_contact_requester(request, organization):
+    """Create or reuse the customer named by the inline contact fields."""
+    name = request.POST.get("new_contact_name", "").strip()
+    email = request.POST.get("new_contact_email", "").strip().lower()
+    if not email:
+        raise ValueError("Enter an email address for the new contact.")
+    try:
+        validate_email(email)
+    except ValidationError:
+        raise ValueError("Enter a valid email address for the new contact.") from None
+
+    from apps.inbox.ingest import get_or_create_requester
+
+    requester = get_or_create_requester(email, name, organization=organization)
+    if not permissions.is_customer(requester):
+        raise ValueError("An agent or admin already uses this email address.")
+    if not _requester_queryset(organization).filter(pk=requester.pk).exists():
+        raise ValueError("This address cannot be used for a contact here.")
+    return requester
 
 
 @login_required
@@ -481,6 +532,30 @@ def ticket_create(request):
                 status = 400
                 field_values = cleaned
 
+        created_by = request.user
+        logged_by = None
+        source = "web"
+        if title and description and status == 200:
+            try:
+                if permissions.is_staff(request.user):
+                    requester = _posted_requester(request, request.organization)
+                    if requester is None and (
+                        request.POST.get("new_contact_name", "").strip()
+                        or request.POST.get("new_contact_email", "").strip()
+                    ):
+                        requester = _new_contact_requester(request, request.organization)
+                    if requester is None:
+                        requester = request.user
+                    created_by = requester
+                    if requester.pk != request.user.pk:
+                        logged_by = request.user
+                    source = request.POST.get("source", "web")
+                    if source not in {"web", "phone", "walk_in"}:
+                        source = "web"
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                status = 400
+
         if title and description and status == 200:
             if selected_form is not None and selected_form.department_id:
                 department_id = selected_form.department_id
@@ -497,7 +572,9 @@ def ticket_create(request):
                     title=title,
                     description=description,
                     priority=priority,
-                    created_by=request.user,
+                    created_by=created_by,
+                    logged_by=logged_by,
+                    source=source,
                     department_id=department_id,
                     organization=request.organization or Organization.default(),
                 )
@@ -519,6 +596,12 @@ def ticket_create(request):
         "selected_form": selected_form,
         "form_fields": selected_form.ordered_fields() if selected_form else [],
         "field_values": field_values,
+        "chosen_requester": _chosen_requester(request)
+        if permissions.is_staff(request.user)
+        else None,
+        "selected_source": request.POST.get("source", "web"),
+        "new_contact_name": request.POST.get("new_contact_name", ""),
+        "new_contact_email": request.POST.get("new_contact_email", ""),
         # The Help center's "Open a ticket about ..." carries the search over.
         "prefill_title": (request.POST.get("title") or request.GET.get("title") or "")[:200],
         "prefill_description": request.POST.get("description", ""),
@@ -554,9 +637,22 @@ def ticket_edit(request, pk):
             except ValueError:
                 messages.error(request, "Pick a department from the list.")
                 return _render_edit_page(ticket, departments, request, status=400)
+            old_requester = ticket.created_by
+            new_requester = None
+            # The current one may have left since, which is no reason to refuse the edit.
+            if request.POST.get("requester") != str(ticket.created_by_id):
+                try:
+                    new_requester = _posted_requester(request, request.organization)
+                except ValueError as exc:
+                    messages.error(request, str(exc))
+                    return _render_edit_page(ticket, departments, request, status=400)
 
             ticket.title = title
             ticket.description = desc
+            if new_requester:
+                ticket.created_by = new_requester
+                # The address the ticket came from is the old requester's: replies went there.
+                ticket.requester_email = ""
             # Before the save below, whose signals run rules that read the tags.
             ticket.tags.set(Tag.from_text(request.POST.get("tags")))
             old_department = ticket.department_id
@@ -565,6 +661,12 @@ def ticket_edit(request, pk):
             # Saves the instance (so the assignments above go in too), records
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
+            if new_requester:
+                record_system_event(
+                    ticket,
+                    request.user,
+                    f"Requester changed from {old_requester} to {new_requester}",
+                )
             if ticket.department_id != old_department:
                 ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
         else:
@@ -654,24 +756,29 @@ def ticket_assign(request, pk):
 
 @login_required
 def user_search(request):
-    # Assignee picker data: staff accounts only, and only for staff.
+    # The default is the assignee picker: staff accounts only, and only for staff.
+    # ?requester=1 finds anyone in the organization a ticket can be for.
     if not permissions.can_manage_ticket(request.user):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()
-    agents = staff_of(request.organization)
+    if request.GET.get("requester") == "1":
+        users = _requester_queryset(request.organization)
+    else:
+        users = staff_of(request.organization)
 
     if query:
-        agents = agents.filter(
+        users = users.filter(
             Q(username__icontains=query)
             | Q(first_name__icontains=query)
             | Q(last_name__icontains=query)
             | Q(email__icontains=query)
         )
 
-    agents = agents.values(
+    users = users.values(
         "pk", "username", "first_name", "last_name", "email", "role", "avatar_color", "department"
     )
-    result = list(agents)
+    # There can be thousands of customers; the picker asks again as you type.
+    result = list(users.order_by("username")[:20] if "requester" in request.GET else users)
     return JsonResponse({"users": result})
 
 
