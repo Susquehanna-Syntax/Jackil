@@ -22,4 +22,5 @@ urlpatterns = [
     path("activity/", views.activity_log, name="activity_log"),
     path("search/", views.global_search, name="global_search"),
     path("api/macros/", views.macro_list, name="macro_list"),
+    path("api/macros/render/", views.macro_render, name="macro_render"),
 ]

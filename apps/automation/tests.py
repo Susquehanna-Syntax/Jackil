@@ -5,12 +5,13 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.db.models import F
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.automation import engine
 from apps.automation.engine import apply_actions, rule_matches, run_rules
-from apps.automation.models import AssignmentGroup, AutomationFiring, AutomationRule
+from apps.automation.models import AssignmentGroup, AutomationFiring, AutomationRule, Macro
 from apps.notifications.models import Notification
 from apps.tenancy.models import Organization
 from apps.tickets.models import Tag, Ticket, TicketMessage
@@ -688,3 +689,70 @@ class AssignmentGroupActionTests(TestCase):
         self.assertEqual(apply_actions(self.rule, ticket), [])
         ticket.refresh_from_db()
         self.assertIsNone(ticket.assigned_to)
+
+
+class MacroRenderTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            "customer", "customer@x.com", "p", first_name="Sue"
+        )
+        self.agent = User.objects.create_user(
+            "agent", "agent@x.com", "p", role="agent", first_name="Ada"
+        )
+        self.ticket = Ticket.objects.create(
+            title="Printer", description="D", created_by=self.customer
+        )
+        self.macro = Macro.objects.create(
+            name="Greeting",
+            body="Hi {{requester.first_name}} {{ticket.key}} {{ticket.unknown}}",
+        )
+
+    def render(self, ticket=None):
+        return self.client.get(
+            reverse("tickets:macro_render"),
+            {"macro": self.macro.pk, "ticket": (ticket or self.ticket).pk},
+        )
+
+    def test_macro_render_returns_rendered_body_and_unknown_names(self):
+        self.client.force_login(self.agent)
+        response = self.render()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "body": f"Hi Sue {self.ticket.display_key} " + "{{ticket.unknown}}",
+                "unknown": ["ticket.unknown"],
+            },
+        )
+
+    def test_macro_render_answers_404_to_ids_that_are_none(self):
+        self.client.force_login(self.agent)
+        for query in (
+            "",
+            "?macro=x&ticket=1",
+            f"?macro={self.macro.pk}&ticket=",
+            "?macro=²&ticket=1",
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(reverse("tickets:macro_render") + query)
+                self.assertEqual(response.status_code, 404)
+
+    def test_another_agents_own_macro_is_not_rendered(self):
+        other = User.objects.create_user("other", "other@x.com", "p", role="agent")
+        Macro.objects.filter(pk=self.macro.pk).update(is_shared=False, created_by=other)
+        self.client.force_login(self.agent)
+        self.assertEqual(self.render().status_code, 404)
+
+    def test_macro_render_refuses_customers(self):
+        self.client.force_login(self.customer)
+        self.assertEqual(self.render().status_code, 403)
+
+    def test_macro_render_refuses_ticket_outside_permission(self):
+        other = Organization.objects.create(
+            name="Other", slug="other-macro-render", ticket_key_prefix="OTH"
+        )
+        ticket = Ticket.objects.create(
+            title="Other", description="D", created_by=self.customer, organization=other
+        )
+        self.client.force_login(self.agent)
+        self.assertEqual(self.render(ticket).status_code, 404)

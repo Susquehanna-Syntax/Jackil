@@ -947,3 +947,28 @@ def macro_list(request):
     own = Macro.objects.for_org(request.organization)
     macros = own.filter(Q(is_shared=True) | Q(created_by=request.user)).values("id", "name", "body")
     return JsonResponse({"macros": list(macros)})
+
+
+@login_required
+def macro_render(request):
+    """Render one of the current agent's macros for a ticket they can view."""
+    if not permissions.is_staff(request.user):
+        raise PermissionDenied
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=405)
+
+    from apps.automation.macros import render_macro
+    from apps.automation.models import Macro
+
+    macros = Macro.objects.for_org(request.organization).filter(
+        Q(is_shared=True) | Q(created_by=request.user)
+    )
+    wanted = [request.GET.get(name, "") for name in ("macro", "ticket")]
+    if not all(pk.isdecimal() and len(pk) < 19 for pk in wanted):
+        raise Http404
+    macro = get_object_or_404(macros, pk=wanted[0])
+    ticket = _ticket_or_404(request, wanted[1])
+    if not permissions.can_view_ticket(request.user, ticket):
+        raise PermissionDenied
+    body, unknown = render_macro(macro.body, ticket, request.user)
+    return JsonResponse({"body": body, "unknown": unknown})

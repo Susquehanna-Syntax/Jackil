@@ -232,7 +232,7 @@
               loaded = true;
               if (!data.macros.length) { macroMenu.innerHTML = '<div class="macro-empty">No macros yet</div>'; return; }
               macroMenu.innerHTML = data.macros.map(m =>
-                '<button type="button" class="macro-item" data-body="' + esc(m.body) + '">' + esc(m.name) + '</button>'
+                '<button type="button" class="macro-item" data-macro-id="' + esc(m.id) + '">' + esc(m.name) + '</button>'
               ).join('');
             });
           }
@@ -240,10 +240,17 @@
         macroMenu.addEventListener('click', function(e) {
           const item = e.target.closest('.macro-item');
           if (item) {
-            const body = item.dataset.body;
-            input.value = input.value ? input.value + '\n\n' + body : body;
+            const query = '?macro=' + encodeURIComponent(item.dataset.macroId) +
+              '&ticket=' + encodeURIComponent(macroBtn.dataset.ticketId);
             macroMenu.hidden = true;
-            input.focus();
+            fetch(macroBtn.dataset.macroRenderUrl + query)
+              .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+              .then(function(data) {
+                input.value = input.value ? input.value + '\n\n' + data.body : data.body;
+                input.focus();
+                if (data.unknown.length) alert('Not filled in, please check: ' + data.unknown.join(', '));
+              })
+              .catch(() => alert('The macro could not be loaded. Try again.'));
           }
         });
         document.addEventListener('click', () => { macroMenu.hidden = true; });

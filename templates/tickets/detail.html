@@ -188,7 +188,7 @@
       </label>
       {% if can_post_internal %}
       <div class="composer-macros">
-        <button type="button" class="composer-attach" id="macro_btn" data-macro-list-url="{% url 'tickets:macro_list' %}">
+        <button type="button" class="composer-attach" id="macro_btn" data-macro-list-url="{% url 'tickets:macro_list' %}" data-macro-render-url="{% url 'tickets:macro_render' %}" data-ticket-id="{{ ticket.pk }}">
           <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
           {% translate "Macros" %}
         </button>

@@ -110,6 +110,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
+  `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a
   new contact, and say whether it came by phone or in person. The ticket shows up under
   that person's tickets and names who logged it. The requester can be changed on the

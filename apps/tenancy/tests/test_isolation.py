@@ -48,6 +48,7 @@ ROWS = {
     "console:sla_policy_targets": lambda t: [t.policy.pk],
     "console:macro_edit": lambda t: [t.macro.pk],
     "console:macro_delete": lambda t: [t.macro.pk],
+    "tickets:macro_render": lambda t: [],
     "console:rule_edit": lambda t: [t.rule.pk],
     "console:rule_delete": lambda t: [t.rule.pk],
     "console:group_edit": lambda t: [t.group.pk],
@@ -120,6 +121,12 @@ ROWS = {
     "timetracking:ticket-time-delete": lambda t: [t.entry.pk],
     "timetracking:timer-start": lambda t: [t.theirs.pk],
     "timetracking:timer-stop": lambda t: [t.entry.pk],
+}
+
+
+#: Row URLs whose identifying rows are query parameters rather than path args.
+ROW_QUERIES = {
+    "tickets:macro_render": lambda t: f"?macro={t.macro.pk}&ticket={t.theirs.pk}",
 }
 
 
@@ -320,6 +327,9 @@ class IsolationTests(OneOfEach):
     def ask(self, name):
         """Status by method for organization B's row; what a request changed is undone."""
         url, answers = reverse(name, args=ROWS[name](self)), {}
+        query = ROW_QUERIES.get(name)
+        if query:
+            url += query(self)
         body = {
             "projects:board_move": {"issue": self.issue.pk, "column": self.issue.column_id},
             "projects:backlog_rank": {"issue": self.issue.pk},

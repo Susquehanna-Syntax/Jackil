@@ -73,6 +73,7 @@ class InboxForm(TenantFormMixin, forms.ModelForm):
 
 
 def macro_form_class():
+    from apps.automation.macros import PLACEHOLDERS
     from apps.automation.models import Macro
 
     class MacroForm(TenantFormMixin, forms.ModelForm):
@@ -83,6 +84,9 @@ def macro_form_class():
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            self.fields["body"].help_text = "Placeholders: " + ", ".join(
+                "{{" + name + "}}" for name in PLACEHOLDERS
+            )
             for field in self.fields.values():
                 w = field.widget
                 if isinstance(w, forms.CheckboxInput):
