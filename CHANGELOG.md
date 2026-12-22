@@ -91,6 +91,7 @@
 
 ### Fixed
 
+- **Pinned packages:** the image installs exactly the versions in `requirements-lock.txt` and checks each file's hash. (#17)
 - Editing a webhook, a custom field or a request form saves again. The Delete
   button's form ended the page's own form early, so Save did nothing.
 

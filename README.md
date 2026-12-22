@@ -96,7 +96,7 @@ to; Jackil verifies the licence itself.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-lock.txt -r requirements-dev.txt
 
 # .env (gitignored) — minimal local config
 cat > .env <<'ENV'

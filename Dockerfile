@@ -11,8 +11,8 @@ ENV PIP_NO_CACHE_DIR=1 \
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
 
-COPY requirements.txt .
-RUN pip install --only-binary=:all: -r requirements.txt
+COPY requirements-lock.txt .
+RUN pip install --only-binary=:all: --require-hashes -r requirements-lock.txt
 
 # ── Runtime: no compiler, runs as non-root ───────────────────────────────────
 FROM python:3.12-slim
