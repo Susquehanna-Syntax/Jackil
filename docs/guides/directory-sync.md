@@ -16,8 +16,9 @@ and restart the `scheduler` service.
 
 - Everybody with an email address whose account is on gets an account. Somebody
   who already has one with that address keeps it, with its password.
-- Name, department and address follow the directory. What is empty there stays
-  as it is here.
+- Name and department follow the directory. What is empty there stays as it is
+  here. The address follows only for accounts the sync created; for others a
+  change is listed as an error, to be made by hand.
 - Members of the agent group become agents, members of the admin group admins.
   Without an agent group, nobody is made a customer again.
 - **Admins stay admins.** Take the role away in Jackil. Agents who had an
@@ -73,6 +74,8 @@ LDAP_ADMIN_GROUP_DN=CN=Helpdesk Admins,OU=Groups,DC=example,DC=com
   URL. If your own CA signed it, put the CA's certificate in the data volume and
   its path in `LDAP_CA_CERT`. `LDAP_ALLOW_PLAINTEXT=1` sends the password
   unencrypted; only use it for a test.
+- People are recognized by `objectGUID` or `entryUUID`, which the account has to
+  be allowed to read.
 - `LDAP_USER_FILTER` picks the people; the default is
   `(&(objectClass=person)(mail=*))`. Accounts that Active Directory has disabled
   are always left out.

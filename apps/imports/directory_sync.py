@@ -1,7 +1,8 @@
 """Keep an organization's accounts in step with a directory (issue #57).
 
 The directory decides the names, the department and who is staff. It never
-takes the admin role away, and it only switches off accounts it created.
+takes the admin role away, and it only switches off accounts it created, or
+changes the address of.
 """
 
 from django.core.exceptions import ValidationError
@@ -79,6 +80,10 @@ def _sync_person(person, records, organization, source):
             model="user",
             defaults={"object_id": user.pk, "created": is_new, "deactivated": False},
         )
+    if user.email.lower() != email and not record.created:
+        # Some directories let people edit their own address, and an account's
+        # mail goes there.
+        raise ValueError(f"the address of {user.username} was changed; change it here by hand")
     values = {
         "email": email,
         "first_name": person.first_name[:150],

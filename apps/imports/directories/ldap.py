@@ -57,7 +57,12 @@ def _id(entry):
     guid = {k.lower(): v for k, v in entry["raw_attributes"].items()}.get("objectguid")
     if guid:
         return str(uuid.UUID(bytes_le=guid[0]))
-    return _text(entry, "entryUUID") or entry["dn"].casefold()
+    if found := _text(entry, "entryUUID"):
+        return found
+    # Not the DN: the next person with the same name would get this account.
+    raise DirectoryError(
+        f"{entry['dn']} has no objectGUID or entryUUID that LDAP_BIND_DN may read."
+    )
 
 
 class Client:

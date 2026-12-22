@@ -58,6 +58,13 @@ class SyncTests(TestCase):
         self.assertTrue(agent.check_password("p"))
         self.assertEqual(User.objects.count(), 1)
 
+    def test_only_its_own_accounts_get_a_new_address(self):
+        User.objects.create_user("boss", "boss@x.com", "p", role="admin")
+        self.sync(person("boss"))
+        output = self.sync(person("boss", email="mine@x.com"))
+        self.assertIn("change it here by hand", output)
+        self.assertEqual(User.objects.get().email, "boss@x.com")
+
     def test_admin_not_downgraded(self):
         admin = User.objects.create_user("ann", "ann@x.com", "p", role="admin")
         self.sync(person("ann"), person("bob", role="admin"))
@@ -258,7 +265,12 @@ class LdapClientTests(SimpleTestCase):
         add(LDAP["LDAP_BIND_DN"], {"userPassword": "hush"})
         add("cn=agents,ou=groups,dc=example", {"objectClass": "group", "member": list(members)})
         for name, extra in people:
-            values = {"objectClass": "person", "mail": f"{name}@x.com", "sn": name}
+            values = {
+                "objectClass": "person",
+                "mail": f"{name}@x.com",
+                "sn": name,
+                "entryUUID": f"uuid-{name}",
+            }
             add(f"cn={name},ou=people,dc=example", {**values, **extra})
         with patch.object(ldap.Client, "_connect", return_value=fake):
             return {found.email[:3]: found for found in ldap.Client().list_users()}
@@ -273,7 +285,6 @@ class LdapClientTests(SimpleTestCase):
         roles = {name: each.role for name, each in found.items()}
         self.assertEqual(roles, {"ann": "agent", "bob": "agent", "cid": "customer"})
         self.assertEqual((found["ann"].first_name, found["ann"].last_name), ("Zoë", "ann"))
-        self.assertEqual(found["ann"].id, "cn=ann,ou=people,dc=example")
         self.assertEqual(found["cid"].id, "6a1f")
 
     def test_accounts_that_are_off_are_left_out(self):
@@ -281,6 +292,10 @@ class LdapClientTests(SimpleTestCase):
             ("ann", {"userAccountControl": "514"}), ("bob", {"userAccountControl": "512"})
         )
         self.assertEqual(list(found), ["bob"])
+
+    def test_a_name_is_not_an_id(self):
+        with self.assertRaisesMessage(DirectoryError, "no objectGUID or entryUUID"):
+            self.list(("ann", {"entryUUID": ""}))
 
     def test_a_group_that_is_not_there_stops_it(self):
         with patch.dict(os.environ, {"LDAP_AGENT_GROUP_DN": "cn=typo,dc=example"}):
