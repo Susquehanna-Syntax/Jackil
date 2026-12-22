@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import Department
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
-from apps.crm.models import Activity, Deal, Quote, Stage
+from apps.crm.models import Activity, Contract, Deal, Quote, Stage
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -63,6 +63,11 @@ ROWS = {
     "crm:deal_edit": lambda t: [t.deal.pk],
     "crm:deal_move": lambda t: [t.deal.pk],
     "crm:deal_delete": lambda t: [t.deal.pk],
+    "crm:contract_create": lambda t: [t.org_b.slug],
+    "crm:contract_detail": lambda t: [t.contract.pk],
+    "crm:contract_edit": lambda t: [t.contract.pk],
+    "crm:contract_activate": lambda t: [t.contract.pk],
+    "crm:contract_cancel": lambda t: [t.contract.pk],
     "crm:quote_create": lambda t: [t.org_b.slug],
     "crm:quote_detail": lambda t: [t.quote.pk],
     "crm:quote_edit": lambda t: [t.quote.pk],
@@ -225,6 +230,8 @@ LISTS = {
     "crm:pipeline": (_none, ""),
     "crm:quote_list": (_none, ""),
     "crm:quote_new": (_none, ""),
+    "crm:contract_list": (_none, ""),
+    "crm:contract_new": (_none, ""),
     "crm:forecast": (_none, ""),
     "crm:deal_create": (_none, ""),
     "timetracking:report-csv": (_none, ""),
@@ -277,7 +284,7 @@ SHARED = {
     "quotes:logo",
     "quotes:quote",
     "quotes:quote_file",
-    "quotes:my_quotes",
+    "quotes:billing",
     "quotes:my_quote",
     "quotes:my_quote_file",
     # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
@@ -343,6 +350,13 @@ class IsolationTests(OneOfEach):
         self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
         self.deal = Deal.objects.create(
             organization=org, title="Beta deal", stage=Stage.objects.first()
+        )
+        self.contract = Contract.objects.create(
+            organization=self.org_b,
+            title="Beta contract",
+            number="C-0001",
+            status="active",
+            start=timezone.localdate(),
         )
         self.quote = Quote.objects.create(
             organization=org, number="Q-1", title="Beta quote", valid_until=timezone.localdate()

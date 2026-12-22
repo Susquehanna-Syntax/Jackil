@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Contracts" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div class="page-title">{% translate "Contracts" %}</div>
+  <a href="{% url 'crm:contract_new' %}" class="btn btn-lav">{% translate "New contract" %}</a>
+</div>
+{% include "crm/_tabs.html" %}
+<form class="filter-bar fade-in d1" method="get">
+  <select name="status" class="form-select" aria-label="{% translate 'Status' %}">
+    <option value="">{% translate "Any status" %}</option>
+    {% for value, label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-outline">{% translate "Filter" %}</button>
+</form>
+{% if page.object_list %}
+<div class="form-card crm-card fade-in d2">{% include "crm/_contracts.html" with contracts=page with_company=True %}</div>
+{% include "crm/_pages.html" %}
+{% else %}
+<div class="empty-state fade-in d2"><h3>{% translate "No contracts here" %}</h3><p>{% translate "A contract counts the hours you agreed on, and says when it ends." %}</p></div>
+{% endif %}
+{% endblock %}

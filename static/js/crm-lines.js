@@ -1,7 +1,7 @@
-/* The lines of a quote. The sums shown here are a help while typing; the server
+/* The lines of a quote or a contract. The sums shown here are a help while typing; the server
    works them out again when it saves. */
 (() => {
-  const form = document.getElementById('crm-quote');
+  const form = document.getElementById('crm-document');
   if (!form) return;
   const lines = document.getElementById('crm-lines');
   const blank = document.getElementById('crm-line');
@@ -9,6 +9,8 @@
   const catalog = JSON.parse(document.getElementById('crm-catalog').textContent);
 
   const field = (line, name) => line.querySelector(`[name$="-${name}"]`);
+  // A contract has only monthly lines, and no box to say so.
+  const monthly = (line) => field(line, 'recurring')?.checked ?? true;
 
   /* "12.5" with two places is 1250n: whole numbers, so nothing is ever 0.1 + 0.2. */
   function whole(text, places) {
@@ -38,10 +40,11 @@
       if (line.hidden) continue;
       const { net, tax } = sums(line);
       line.querySelector('[data-sum]').textContent = shown(net);
-      totals[field(line, 'recurring').checked ? 'monthly' : 'once'] += net + tax;
+      totals[monthly(line) ? 'monthly' : 'once'] += net + tax;
     }
     for (const [name, amount] of Object.entries(totals)) {
-      form.querySelector(`[data-total=${name}]`).textContent = shown(amount);
+      const place = form.querySelector(`[data-total=${name}]`);
+      if (place) place.textContent = shown(amount);
     }
   }
 
@@ -52,10 +55,10 @@
     total.value = Number(total.value) + 1;
     field(line, 'tax_rate').value = item ? item.tax : form.dataset.tax;
     if (item) {
-      field(line, 'catalog_item').value = item.id;
+      if (field(line, 'catalog_item')) field(line, 'catalog_item').value = item.id;
       field(line, 'description').value = item.description;
       field(line, 'unit_price').value = item.price;
-      field(line, 'recurring').checked = item.monthly;
+      if (field(line, 'recurring')) field(line, 'recurring').checked = item.monthly;
     }
     lines.append(line);
     field(line, item ? 'quantity' : 'description').focus();

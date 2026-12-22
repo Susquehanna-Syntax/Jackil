@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import quote_views, views
+from . import contract_views, quote_views, views
 
 app_name = "crm"
 
@@ -32,6 +32,15 @@ urlpatterns = [
     path("quotes/<int:pk>/answer/", quote_views.quote_answer, name="quote_answer"),
     path("quotes/<int:pk>/revise/", quote_views.quote_revise, name="quote_revise"),
     path("quotes/<int:pk>/duplicate/", quote_views.quote_duplicate, name="quote_duplicate"),
+    path(
+        "company/<slug:slug>/contracts/new/", contract_views.contract_create, name="contract_create"
+    ),
+    path("contracts/", contract_views.contract_list, name="contract_list"),
+    path("contracts/new/", contract_views.contract_new, name="contract_new"),
+    path("contracts/<int:pk>/", contract_views.contract_detail, name="contract_detail"),
+    path("contracts/<int:pk>/edit/", contract_views.contract_edit, name="contract_edit"),
+    path("contracts/<int:pk>/start/", contract_views.contract_activate, name="contract_activate"),
+    path("contracts/<int:pk>/cancel/", contract_views.contract_cancel, name="contract_cancel"),
     path("settings/", quote_views.crm_settings, name="settings"),
     path("settings/logo/", quote_views.settings_logo, name="settings_logo"),
     path("settings/tax/new/", quote_views.tax_rate_edit, name="tax_rate_create"),

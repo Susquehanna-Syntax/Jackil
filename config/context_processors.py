@@ -22,13 +22,14 @@ def business(request):
 
 
 def client(request):
-    """Whether a client has quotes to look at. Asked only by the sidebar."""
+    """Whether a client has a quote or a contract to look at. Asked only by the sidebar."""
 
-    def has_quotes():
+    def has_billing():
         if not (apps.is_installed("apps.crm") and feature_enabled("crm")):
             return False
-        from apps.crm.access import quotes_for_client
+        from apps.crm.access import contracts_for_client, quotes_for_client
 
-        return quotes_for_client(request.user).exists()
+        user = request.user
+        return quotes_for_client(user).exists() or contracts_for_client(user).exists()
 
-    return {"has_quotes": has_quotes}
+    return {"has_billing": has_billing}

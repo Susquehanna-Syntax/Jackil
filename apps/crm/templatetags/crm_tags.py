@@ -1,3 +1,5 @@
+from decimal import ROUND_HALF_UP, Decimal
+
 from django import template
 from django.conf import settings
 
@@ -17,3 +19,9 @@ def money(amount):
 def plain(number):
     """2.500 as 2.5, and 10.00 as 10."""
     return f"{number.normalize():f}"
+
+
+@register.filter
+def hours(minutes):
+    """450 minutes as 7.5."""
+    return plain((Decimal(minutes) / 60).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))

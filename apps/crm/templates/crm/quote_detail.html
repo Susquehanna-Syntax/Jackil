@@ -22,6 +22,7 @@
     <form method="post" action="{% url 'crm:quote_send' quote.pk %}" data-confirm="{% translate 'Send it again? The link they have stops working and they get a new one.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Send again" %}</button></form>
     <a href="{% url 'crm:quote_answer' quote.pk %}" class="btn btn-outline">{% translate "Record the answer" %}</a>
     {% endif %}
+    {% if quote.status == "accepted" and quote.total_monthly %}<a href="{% url 'crm:contract_create' company.slug %}?quote={{ quote.pk }}" class="btn btn-lav">{% translate "New contract from this" %}</a>{% endif %}
     {% if may_revise and not newer %}
     <form method="post" action="{% url 'crm:quote_revise' quote.pk %}">{% csrf_token %}<button class="btn btn-lav">{% translate "New version" %}</button></form>
     {% endif %}

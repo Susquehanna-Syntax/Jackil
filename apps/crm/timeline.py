@@ -1,7 +1,7 @@
 """Everything that happened with a company, newest first.
 
-Every source answers with rows of its own and the field that says when. Contracts
-and invoices add theirs to SOURCES.
+Every source answers with rows of its own and the field that says when. Invoices
+add theirs to SOURCES.
 """
 
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from django.db.models import QuerySet
 
 from apps.tickets.models import Ticket
 
-from .models import Activity, DealEvent, Quote
+from .models import Activity, Contract, DealEvent, Quote
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,12 @@ def _quotes(organization):
     return Source("quote", "crm/timeline/quote.html", rows, "sent_at")
 
 
-SOURCES = [_activities, _moves, _quotes, _resolved, _opened]
+def _contracts(organization):
+    rows = Contract.objects.for_org(organization).exclude(activated_at=None)
+    return Source("contract", "crm/timeline/contract.html", rows, "activated_at")
+
+
+SOURCES = [_activities, _moves, _quotes, _contracts, _resolved, _opened]
 
 
 class Timeline:

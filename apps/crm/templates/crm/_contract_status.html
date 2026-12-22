@@ -1,0 +1,1 @@
+{% load i18n %}{% if contract.is_expiring %}<span class="pill tc-lemon">{% if contract.renews_for %}{% translate "Renews soon" %}{% else %}{% translate "Ends soon" %}{% endif %}</span>{% else %}<span class="pill {% if contract.status == "active" %}tc-mint{% elif contract.status == "draft" %}tc-lav{% else %}tc-rose{% endif %}">{{ contract.get_status_display }}</span>{% endif %}

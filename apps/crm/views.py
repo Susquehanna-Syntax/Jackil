@@ -34,8 +34,17 @@ from .access import (
     deals,
     status_filter,
 )
+from .contracts import usage
 from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
-from .models import Activity, CompanyProfile, ContactProfile, Deal, Pipeline, Quote
+from .models import (
+    Activity,
+    CompanyProfile,
+    ContactProfile,
+    Contract,
+    Deal,
+    Pipeline,
+    Quote,
+)
 from .timeline import Timeline
 
 RECENT = 10
@@ -136,6 +145,13 @@ def _open_tasks(rows):
     return tasks.select_related("contact", "owner", "organization").order_by("due_at", "pk")
 
 
+def _with_usage(contracts):
+    contracts = list(contracts)
+    for contract in contracts:
+        contract.usage = usage(contract)
+    return contracts
+
+
 @crm_page
 def company_detail(request, slug):
     organization = company_or_404(request, slug)
@@ -152,6 +168,7 @@ def company_detail(request, slug):
             "tasks": _open_tasks(Activity.objects.for_org(organization)),
             "quotes": Quote.objects.for_org(organization).defer("pdf"),
             "deals": Deal.objects.for_org(organization).select_related("stage", "owner"),
+            "contracts": _with_usage(Contract.objects.for_org(organization)),
             "entries": _addressed(request, timeline[:RECENT]),
             "more": timeline.count() > RECENT,
             "team": staff_of(organization).order_by("username"),

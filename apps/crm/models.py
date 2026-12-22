@@ -5,6 +5,7 @@ rows only add to them. Either may have no row yet: ``of()`` then answers with an
 unsaved one.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -523,12 +524,10 @@ class Quote(models.Model):
         return self.subtotal_monthly + self.tax_monthly
 
 
-class QuoteLine(models.Model):
-    quote = models.ForeignKey(Quote, on_delete=models.CASCADE, related_name="lines")
+class Line(models.Model):
+    """One thing on a document, and what it costs."""
+
     order = models.PositiveSmallIntegerField(default=0, editable=False)
-    catalog_item = models.ForeignKey(
-        CatalogItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
     description = models.TextField(max_length=1000)
     quantity = models.DecimalField(
         max_digits=10, decimal_places=2, default=1, validators=[MinValueValidator(Decimal("0.01"))]
@@ -536,9 +535,9 @@ class QuoteLine(models.Model):
     unit_price = _price()
     discount = _percent(default=0)
     tax_rate = _percent(default=0)
-    recurring = models.BooleanField("every month", default=False)
 
     class Meta:
+        abstract = True
         ordering = ["order", "pk"]
 
     def __str__(self):
@@ -552,6 +551,14 @@ class QuoteLine(models.Model):
     @property
     def tax(self):
         return cents(self.net * self.tax_rate / 100)
+
+
+class QuoteLine(Line):
+    quote = models.ForeignKey(Quote, on_delete=models.CASCADE, related_name="lines")
+    catalog_item = models.ForeignKey(
+        CatalogItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    recurring = models.BooleanField("every month", default=False)
 
 
 class QuoteAnswer(models.Model):
@@ -574,3 +581,140 @@ class QuoteAnswer(models.Model):
 
     def __str__(self):
         return f"{self.quote}: {'accepted' if self.accepted else 'declined'} by {self.name}"
+
+
+class Contract(models.Model):
+    """Work agreed for longer: hours every month, a block of hours, a fixed fee or
+    services billed every month. What was used of it is worked out from the time
+    entries, see contracts.py."""
+
+    RETAINER, BLOCK, FIXED, RECURRING = "retainer", "block", "fixed", "recurring"
+    KIND_CHOICES = [
+        (RETAINER, "Retainer: hours every month"),
+        (BLOCK, "Block of hours"),
+        (FIXED, "Fixed monthly fee"),
+        (RECURRING, "Recurring services"),
+    ]
+    #: The kinds that time counts against.
+    HOURS = (RETAINER, BLOCK)
+    DRAFT, ACTIVE, ENDED, CANCELLED = "draft", "active", "ended", "cancelled"
+    STATUS_CHOICES = [
+        (DRAFT, "Draft"),
+        (ACTIVE, "Active"),
+        (ENDED, "Ended"),
+        (CANCELLED, "Cancelled"),
+    ]
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, related_name="crm_contracts"
+    )
+    number = models.CharField(max_length=20, unique=True, editable=False)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=DRAFT, editable=False)
+    title = models.CharField(max_length=200)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=RETAINER)
+    start = models.DateField()
+    end = models.DateField("last day", null=True, blank=True, help_text="Empty: until cancelled.")
+    renews_for = models.PositiveSmallIntegerField(
+        "renews for (months)",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(120)],
+        help_text="Empty: it ends on its last day.",
+    )
+    notice_days = models.PositiveSmallIntegerField(
+        "notice (days)", default=0, validators=[MaxValueValidator(365)]
+    )
+    monthly_fee = _price(default=0)
+    included_hours = models.DecimalField(
+        "hours a month",
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+    )
+    rollover_unused = models.BooleanField(
+        "hours left over can be used in the next month", default=False
+    )
+    block_hours = models.DecimalField(
+        "hours in the block",
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+    )
+    hourly_rate = _price(default=0, help_text="For a block, and for hours beyond the agreed ones.")
+    billing_day = models.PositiveSmallIntegerField(
+        "billed on day",
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(28)],
+        help_text="Of every month, 1 to 28.",
+    )
+    sla_policy = models.ForeignKey(
+        "sla.SLAPolicy",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="SLA policy",
+    )
+    quote = models.ForeignKey(
+        Quote, on_delete=models.SET_NULL, null=True, editable=False, related_name="contracts"
+    )
+    activated_at = models.DateTimeField(null=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return self.number
+
+    @property
+    def counts_hours(self):
+        return self.kind in self.HOURS
+
+    @property
+    def last_notice(self):
+        """The last day to say it should not go on. None: there is no last day."""
+        return self.end and self.end - timedelta(days=self.notice_days)
+
+    @property
+    def is_expiring(self):
+        soon = timezone.localdate() + timedelta(days=30)
+        return self.status == self.ACTIVE and self.end is not None and self.last_notice <= soon
+
+
+class ContractLine(Line):
+    """A service billed every month."""
+
+    contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="lines")
+
+
+class ContractAlert(models.Model):
+    """Something staff were told, so that they are told once."""
+
+    contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="alerts")
+    kind = models.CharField(max_length=10)
+    #: The first day of the month or the block it was about, or the last day of the contract.
+    period = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contract", "kind", "period"], name="uniq_crm_contract_alert"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.contract}: {self.kind} ({self.period})"

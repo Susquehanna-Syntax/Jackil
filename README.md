@@ -201,7 +201,7 @@ python manage.py process_outbox    # deliver queued replies, retrying failures
 python manage.py check_sla         # flag SLA breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
 python manage.py send_scheduled_reports  # queue the reports that are due
-python manage.py crm_reminders     # remind staff of CRM follow-ups that are due
+python manage.py crm_reminders     # CRM: follow-ups that are due, old quotes, contracts
 python manage.py deliver_webhooks  # POST queued webhooks, off the request
 ```
 

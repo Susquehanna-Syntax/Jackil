@@ -1,0 +1,3 @@
+{% load i18n crm_tags %}
+<progress class="crm-gauge{% if usage.percent >= 100 %} full{% elif usage.percent >= 75 %} high{% endif %}" max="100" value="{% if usage.percent > 100 %}100{% else %}{{ usage.percent }}{% endif %}" aria-label="{% translate 'Hours used' %}"></progress>
+<div class="crm-sub">{% blocktranslate with used=usage.used|hours total=usage.total|hours %}{{ used }} of {{ total }} hours used{% endblocktranslate %}{% if usage.over %} · <strong>{% blocktranslate with over=usage.over|hours %}{{ over }} over{% endblocktranslate %}</strong>{% endif %}</div>

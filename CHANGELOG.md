@@ -134,6 +134,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and a private link, where the client accepts or declines it without signing in. An
   accepted quote wins its deal and can start a project. Contacts also find their quotes
   in the portal.
+- **CRM: contracts and retainers** (SQSY Business). Agree on hours every month, a block of
+  hours, a fixed fee or monthly services. Billable time on the company's tickets counts
+  against the hours, and staff are told at 75%, 90% and 100% and before a contract ends
+  or renews. The company's primary and billing contacts see the hours used in the portal.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a

@@ -12,7 +12,7 @@ from apps.licensing.gates import business_page
 from apps.tenancy.access import STAFF_ROLES
 from apps.tenancy.models import Organization
 
-from .models import Activity, ContactProfile, Deal, Quote
+from .models import Activity, ContactProfile, Contract, Deal, Quote
 
 
 def crm_page(view):
@@ -72,10 +72,28 @@ def quotes_for_client(user):
     if user.role != "customer":
         return Quote.objects.none()
     rows = Quote.objects.for_org(user.organization).exclude(sent_at=None)
+    return rows if _signs(user) else rows.filter(contact=user)
+
+
+def _signs(user):
+    """Whether this customer is somebody their company deals with us through."""
     card = ContactProfile.objects.filter(user=user).first()
-    if card is None or not (card.primary or card.billing_contact):
-        rows = rows.filter(contact=user)
-    return rows
+    return card is not None and (card.primary or card.billing_contact)
+
+
+def contracts_for_client(user):
+    if user.role != "customer" or not _signs(user):
+        return Contract.objects.none()
+    return Contract.objects.for_org(user.organization).filter(status=Contract.ACTIVE)
+
+
+def contracts(request):
+    return Contract.objects.filter(organization__in=companies(request))
+
+
+def contract_or_404(request, pk):
+    rows = contracts(request).select_related("organization", "sla_policy", "created_by", "quote")
+    return get_object_or_404(rows, pk=pk)
 
 
 def quote_or_404(request, pk):

@@ -13,12 +13,13 @@ EMAIL_EVENTS = {
     "unassigned": "a new ticket in my department has nobody",
     "follow_up": "a follow-up of mine is due",
     "quote_answer": "a client answers a quote of mine",
+    "contract": "a contract runs low on hours or is about to end",
 }
 
 
 def email_events():
     """The notices this Jackil sends: some are only for the CRM."""
-    skipped = set() if licensing.has_feature("crm") else {"follow_up", "quote_answer"}
+    skipped = set() if licensing.has_feature("crm") else {"follow_up", "quote_answer", "contract"}
     return {event: label for event, label in EMAIL_EVENTS.items() if event not in skipped}
 
 

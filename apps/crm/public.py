@@ -18,7 +18,8 @@ from apps.accounts.throttle import client_ip
 from apps.licensing import service as licensing
 
 from . import answers
-from .access import quotes_for_client
+from .access import contracts_for_client, quotes_for_client
+from .contracts import usage
 from .forms import AnswerForm
 from .models import CrmSettings, Quote
 
@@ -84,9 +85,12 @@ def quote_file(request, token):
 @login_required
 @client_page
 @require_GET
-def my_quotes(request):
-    rows = quotes_for_client(request.user).select_related("organization").defer("pdf")
-    return render(request, "crm/public/list.html", {"quotes": rows})
+def billing(request):
+    quotes = quotes_for_client(request.user).select_related("organization").defer("pdf")
+    contracts = list(contracts_for_client(request.user))
+    for contract in contracts:
+        contract.usage = usage(contract)
+    return render(request, "crm/public/list.html", {"quotes": quotes, "contracts": contracts})
 
 
 def _mine(request, pk):

@@ -54,8 +54,8 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       </a>
     {% endif %}
-    {% if user.role == "customer" and has_quotes %}
-      <a href="{% url 'quotes:my_quotes' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'quotes' %} active{% endif %}" data-tip="Quotes">
+    {% if user.role == "customer" and has_billing %}
+      <a href="{% url 'quotes:billing' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'quotes' %} active{% endif %}" data-tip="Billing">
         <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
       </a>
     {% endif %}

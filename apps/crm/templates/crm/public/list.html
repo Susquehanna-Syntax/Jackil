@@ -1,13 +1,19 @@
 {% extends "base.html" %}
 {% load i18n %}
 
-{% block title %}{% translate "Quotes" %} — Jackil{% endblock %}
+{% block title %}{% translate "Billing" %} — Jackil{% endblock %}
 
 {% block content %}
-<div class="page-title">{% translate "Quotes" %}</div>
+<div class="page-title">{% translate "Billing" %}</div>
+{% if contracts %}
+<section class="form-card crm-card crm-form"><h2 class="form-card-title">{% translate "Contracts" %}</h2><table class="rt-table crm-table"><tbody>
+  {% for contract in contracts %}<tr><td>{{ contract.title }}<div class="crm-sub">{{ contract.number }} · {% if contract.end %}{% blocktranslate with day=contract.end|date:"j F Y" %}until {{ day }}{% endblocktranslate %}{% else %}{% translate "until cancelled" %}{% endif %}</div></td><td class="crm-gauge-cell">{% if contract.usage %}{% include "crm/_usage.html" with usage=contract.usage %}{% if contract.kind == "retainer" %}<div class="crm-sub">{% translate "This month" %}</div>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></section>
+{% endif %}
 {% if quotes %}
-<div class="form-card crm-card crm-form"><table class="rt-table crm-table"><tbody>
+<section class="form-card crm-card crm-form"><h2 class="form-card-title">{% translate "Quotes" %}</h2><table class="rt-table crm-table"><tbody>
   {% for quote in quotes %}<tr><td><a href="{% url 'quotes:my_quote' quote.pk %}">{{ quote.title }}</a><div class="crm-sub">{{ quote.name }}</div></td><td>{% include "crm/_quote_status.html" %}</td><td class="crm-end">{% include "crm/_amounts.html" with one_time=quote.total_one_time monthly=quote.total_monthly %}</td></tr>{% endfor %}
-</tbody></table></div>
-{% else %}<div class="empty-state"><h3>{% translate "No quotes" %}</h3><p>{% translate "Quotes we send you show up here." %}</p></div>{% endif %}
+</tbody></table></section>
+{% endif %}
+{% if not quotes and not contracts %}<div class="empty-state"><h3>{% translate "Nothing here yet" %}</h3><p>{% translate "Quotes and contracts we make for you show up here." %}</p></div>{% endif %}
 {% endblock %}

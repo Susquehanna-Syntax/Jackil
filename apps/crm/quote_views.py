@@ -57,7 +57,13 @@ def quote_new(request):
     slug = request.GET.get("company", "")
     if slug:
         return redirect("crm:quote_create", company_or_404(request, slug).slug)
-    return render(request, "crm/quote_new.html", {"companies": companies(request).order_by("name")})
+    context = {
+        "companies": companies(request).order_by("name"),
+        "title": "New quote",
+        "back": "crm:quote_list",
+        "back_name": "Quotes",
+    }
+    return render(request, "crm/pick_company.html", context)
 
 
 @crm_page
@@ -94,29 +100,27 @@ def _editor(request, quote):
         else:
             messages.success(request, f"{quote.name} saved.")
         return redirect("crm:quote_detail", quote.pk)
+    context = {"form": form, "lines": lines, "quote": quote, "company": quote.organization}
+    return render(request, "crm/quote_editor.html", context | line_editor())
+
+
+def line_editor():
+    """What _lines_editor.html picks new lines from."""
     catalog = CatalogItem.objects.filter(active=True).select_related("tax_rate")
-    return render(
-        request,
-        "crm/quote_editor.html",
-        {
-            "form": form,
-            "lines": lines,
-            "quote": quote,
-            "company": quote.organization,
-            "catalog": [
-                {
-                    "id": item.pk,
-                    "name": item.name,
-                    "description": item.description or item.name,
-                    "price": str(item.unit_price),
-                    "tax": _plain(item.tax_rate.percent) if item.tax_rate else "0",
-                    "monthly": item.kind == CatalogItem.MONTHLY,
-                }
-                for item in catalog
-            ],
-            "default_tax": _plain(TaxRate.default_percent()),
-        },
-    )
+    return {
+        "catalog": [
+            {
+                "id": item.pk,
+                "name": item.name,
+                "description": item.description or item.name,
+                "price": str(item.unit_price),
+                "tax": _plain(item.tax_rate.percent) if item.tax_rate else "0",
+                "monthly": item.kind == CatalogItem.MONTHLY,
+            }
+            for item in catalog
+        ],
+        "default_tax": _plain(TaxRate.default_percent()),
+    }
 
 
 def _plain(number):

@@ -2846,3 +2846,13 @@ a { text-decoration: none; }
   .crm-lines td[data-label]::before { content: attr(data-label); color: var(--text-3); }
   .crm-lines td[data-label]:empty { display: none; }
 }
+.crm-gauge { display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; appearance: none; background: var(--s3); }
+.crm-gauge::-webkit-progress-bar { background: var(--s3); }
+.crm-gauge::-webkit-progress-value { background: var(--mint); }
+.crm-gauge::-moz-progress-bar { background: var(--mint); }
+.crm-gauge.high::-webkit-progress-value { background: var(--lemon); }
+.crm-gauge.high::-moz-progress-bar { background: var(--lemon); }
+.crm-gauge.full::-webkit-progress-value { background: var(--rose); }
+.crm-gauge.full::-moz-progress-bar { background: var(--rose); }
+.crm-gauge-cell { width: 38%; min-width: 150px; }
+.crm-check[hidden] { display: none; }

@@ -7,7 +7,7 @@
     {% include "console/_field.html" with field=line.unit_price %}
     {% include "console/_field.html" with field=line.discount %}
     {% include "console/_field.html" with field=line.tax_rate %}
-    <label class="crm-check">{{ line.recurring }} {{ line.recurring.label }}</label>
+    {% if line.recurring %}<label class="crm-check">{{ line.recurring }} {{ line.recurring.label }}</label>{% endif %}
     <output class="crm-line-sum" data-sum></output>
     <span hidden>{{ line.DELETE }}</span>
     <button type="button" class="btn btn-ghost btn-sm" data-remove>{% translate "Remove" %}</button>

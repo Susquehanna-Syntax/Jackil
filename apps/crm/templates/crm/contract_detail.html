@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{{ contract.number }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ contract.title }}</div>
+    <div class="crm-sub">{% include "crm/_contract_status.html" %} {{ contract.number }} · {{ contract.get_kind_display }}</div>
+  </div>
+  <div class="crm-buttons">
+    {% if contract.status == "draft" or contract.status == "active" %}
+    <form method="post" action="{% url 'crm:contract_cancel' contract.pk %}" data-confirm="{% translate 'Cancel this contract? Today is its last day then, and it cannot be started again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Cancel contract" %}</button></form>
+    <a href="{% url 'crm:contract_edit' contract.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    {% endif %}
+    {% if contract.status == "draft" %}<form method="post" action="{% url 'crm:contract_activate' contract.pk %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Activate" %}</button></form>{% endif %}
+  </div>
+</div>
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    {% if usage %}
+    <section class="form-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% if month %}{{ month|date:"F Y" }}{% else %}{% translate "Hours used" %}{% endif %}</h2>
+        <div class="crm-buttons">
+          {% if before %}<a class="btn btn-outline" href="?month={{ before|date:'Y-m' }}">← {{ before|date:"M Y" }}</a>{% endif %}
+          {% if after %}<a class="btn btn-outline" href="?month={{ after|date:'Y-m' }}">{{ after|date:"M Y" }} →</a>{% endif %}
+        </div>
+      </div>
+      {% include "crm/_usage.html" %}
+      {% if usage.carried %}<div class="crm-sub">{% blocktranslate with hours=usage.carried|hours %}{{ hours }} hours are left over from the month before.{% endblocktranslate %}</div>{% endif %}
+    </section>
+    <section class="form-card crm-card">
+      <h2 class="form-card-title">{% translate "Time entries" %}</h2>
+      {% if page.object_list %}
+      <table class="rt-table crm-table">
+        <thead><tr><th>{% translate "Date" %}</th><th>{% translate "Ticket" %}</th><th>{% translate "Who" %}</th><th class="crm-end">{% translate "Hours" %}</th></tr></thead>
+        <tbody>{% for entry in page %}<tr>
+          <td>{{ entry.entry_date|date:"j M Y" }}</td>
+          <td>{{ entry.ticket.title }}{% if entry.note %}<div class="crm-sub">{{ entry.note }}</div>{% endif %}</td>
+          <td>{{ entry.user.get_full_name|default:entry.user.username }}</td>
+          <td class="crm-end">{{ entry.minutes|hours }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="form-card-hint">{% translate "No billable time on this company's tickets yet." %}</p>{% endif %}
+    </section>
+    {% include "crm/_pages.html" %}
+    {% endif %}
+    {% if lines %}<section class="form-card crm-card"><h2 class="form-card-title">{% translate "Services every month" %}</h2>{% include "crm/_lines.html" %}</section>{% endif %}
+    {% if not usage and not lines %}<section class="form-card"><h2 class="form-card-title">{% translate "Fixed fee" %}</h2><p class="form-card-hint">{% translate "Time is not counted against this contract." %}</p></section>{% endif %}
+  </div>
+  <aside class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Agreed" %}</h2>
+      <dl class="crm-facts">
+        {% if monthly %}<dt>{% translate "Every month, before tax" %}</dt><dd>{{ monthly|money }}</dd>{% endif %}
+        {% if contract.included_hours %}<dt>{% translate "Hours a month" %}</dt><dd>{{ contract.included_hours|plain }}{% if contract.rollover_unused %}<div class="crm-sub">{% translate "What is left over can be used in the next month" %}</div>{% endif %}</dd>{% endif %}
+        {% if contract.block_hours %}<dt>{% translate "Hours in the block" %}</dt><dd>{{ contract.block_hours|plain }}</dd>{% endif %}
+        {% if contract.hourly_rate %}<dt>{% if contract.kind == "block" %}{% translate "Per hour" %}{% else %}{% translate "Per hour beyond that" %}{% endif %}</dt><dd>{{ contract.hourly_rate|money }}</dd>{% endif %}
+        <dt>{% translate "Billed on" %}</dt><dd>{% blocktranslate with day=contract.billing_day %}Day {{ day }} of the month{% endblocktranslate %}</dd>
+        {% if contract.sla_policy %}<dt>{% translate "SLA policy" %}</dt><dd>{{ contract.sla_policy.name }}</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "How long" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "From" %}</dt><dd>{{ contract.start|date:"j M Y" }}</dd>
+        <dt>{% translate "Last day" %}</dt><dd>{% if contract.end %}{{ contract.end|date:"j M Y" }}{% else %}{% translate "Until cancelled" %}{% endif %}</dd>
+        {% if contract.end and contract.renews_for %}<dt>{% translate "Then" %}</dt><dd>{% blocktranslate count months=contract.renews_for %}Renews for {{ months }} month{% plural %}Renews for {{ months }} months{% endblocktranslate %}</dd>{% endif %}
+        {% if contract.end and contract.notice_days %}<dt>{% translate "Last day to give notice" %}</dt><dd>{{ contract.last_notice|date:"j M Y" }}</dd>{% endif %}
+        {% if contract.quote %}<dt>{% translate "Quote" %}</dt><dd><a href="{% url 'crm:quote_detail' contract.quote.pk %}">{{ contract.quote.name }}</a></dd>{% endif %}
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

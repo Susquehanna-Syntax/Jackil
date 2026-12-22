@@ -240,7 +240,7 @@ class PortalTests(AnswerCase):
         quote, _ = self.sent()
         self.sent(title="To a colleague", contact=self.colleague)
         self.quote(title="A draft", contact=self.person)
-        page = self.client.get(reverse("quotes:my_quotes"))
+        page = self.client.get(reverse("quotes:billing"))
         self.assertContains(page, "New server")
         for hidden in ("To a colleague", "A draft"):
             self.assertNotContains(page, hidden)
@@ -254,10 +254,10 @@ class PortalTests(AnswerCase):
         elsewhere = mark_sent(self.quote(title="Gamma", organization=self.gamma))
         url = reverse("quotes:my_quote", args=[theirs.pk])
         self.assertEqual(self.client.get(url).status_code, 404)
-        self.assertNotContains(self.client.get(reverse("notifications:list")), "/my/quotes/")
+        self.assertNotContains(self.client.get(reverse("notifications:list")), "/my/billing/")
         ContactProfile.objects.filter(user=self.person).update(billing_contact=True)
         self.assertEqual(self.client.get(url).status_code, 200)
-        self.assertContains(self.client.get(reverse("notifications:list")), "/my/quotes/")
+        self.assertContains(self.client.get(reverse("notifications:list")), "/my/billing/")
         for pk in (elsewhere.pk, self.quote().pk, 999):
             for name in ("quotes:my_quote", "quotes:my_quote_file"):
                 self.assertEqual(self.client.get(reverse(name, args=[pk])).status_code, 404)

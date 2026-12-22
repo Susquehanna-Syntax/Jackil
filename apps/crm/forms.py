@@ -1,6 +1,7 @@
 import io
 import re
 from datetime import timedelta
+from decimal import Decimal
 
 from django import forms
 from django.db import transaction
@@ -9,6 +10,7 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.accounts.models import User
 from apps.inbox.ingest import get_or_create_requester
+from apps.sla.models import SLAPolicy
 from apps.tenancy.access import staff_of
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
@@ -19,6 +21,8 @@ from .models import (
     CatalogItem,
     CompanyProfile,
     ContactProfile,
+    Contract,
+    ContractLine,
     CrmSettings,
     Deal,
     Quote,
@@ -362,10 +366,20 @@ class LineForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # A percentage reads better without the zeros it is stored with.
-        for name in ("discount", "tax_rate", "quantity"):
-            if self.initial.get(name) is not None:
-                self.initial[name] = f"{self.initial[name].normalize():f}"
+        _shorten(self.initial, "discount", "tax_rate", "quantity")
         _style({name: self.fields[name] for name in self.fields if name != "catalog_item"})
+
+
+def _shorten(initial, *names):
+    for name in names:
+        if initial.get(name) is not None:
+            initial[name] = f"{Decimal(initial[name]).normalize():f}"
+
+
+class ContractLineForm(LineForm):
+    class Meta(LineForm.Meta):
+        model = ContractLine
+        fields = ["description", "quantity", "unit_price", "discount", "tax_rate"]
 
 
 class BaseLines(forms.BaseFormSet):
@@ -382,19 +396,104 @@ class BaseLines(forms.BaseFormSet):
             return
         most = 10 ** (Quote.TOTAL["max_digits"] - Quote.TOTAL["decimal_places"] - 1)
         if sum(line.net + line.tax for line in self.lines()) >= most:
-            raise forms.ValidationError("That is more than a quote can hold.")
+            raise forms.ValidationError("That is more than one document can hold.")
 
 
 MAX_LINES = 200
-QuoteLines = forms.formset_factory(
-    LineForm,
-    formset=BaseLines,
-    extra=0,
-    can_delete=True,
-    max_num=MAX_LINES,
-    validate_max=True,
-    absolute_max=MAX_LINES,
-)
+
+
+def _lines_of(form):
+    return forms.formset_factory(
+        form,
+        formset=BaseLines,
+        extra=0,
+        can_delete=True,
+        max_num=MAX_LINES,
+        validate_max=True,
+        absolute_max=MAX_LINES,
+    )
+
+
+QuoteLines = _lines_of(LineForm)
+ContractLines = _lines_of(ContractLineForm)
+
+
+class ContractForm(forms.ModelForm):
+    #: What only means something for these kinds. The page hides the rest, and
+    #: whatever is sent for it anyway is not kept.
+    ONLY = {
+        "included_hours": [Contract.RETAINER],
+        "rollover_unused": [Contract.RETAINER],
+        "block_hours": [Contract.BLOCK],
+        "monthly_fee": [Contract.RETAINER, Contract.FIXED],
+        "hourly_rate": [Contract.RETAINER, Contract.BLOCK],
+    }
+    #: What a contract of a kind cannot do without.
+    NEEDS = {
+        Contract.RETAINER: "included_hours",
+        Contract.BLOCK: "block_hours",
+        Contract.FIXED: "monthly_fee",
+    }
+
+    class Meta:
+        model = Contract
+        fields = [
+            "title",
+            "kind",
+            "start",
+            "end",
+            "renews_for",
+            "notice_days",
+            "included_hours",
+            "rollover_unused",
+            "block_hours",
+            "monthly_fee",
+            "hourly_rate",
+            "billing_day",
+            "sla_policy",
+        ]
+        widgets = {
+            name: forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+            for name in ("start", "end")
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        contract = self.instance
+        policies = SLAPolicy.objects.for_org(contract.organization).filter(active=True)
+        self.fields["sla_policy"].queryset = policies
+        for name in self.ONLY:
+            self.fields[name].required = False
+        if contract.status == Contract.ACTIVE:
+            # Hours were counted from that day on.
+            self.fields["kind"].disabled = self.fields["start"].disabled = True
+        if contract.pk is None:
+            self.initial["start"] = timezone.localdate()
+            self.initial["hourly_rate"] = CompanyProfile.of(contract.organization).hourly_rate
+        _shorten(self.initial, "included_hours", "block_hours")
+        _style(self.fields)
+
+    def clean(self):
+        data = super().clean()
+        kind = data.get("kind")
+        for name, kinds in self.ONLY.items():
+            nothing = False if name == "rollover_unused" else 0
+            if kind not in kinds:
+                data[name] = nothing
+                self.errors.pop(name, None)
+            elif name not in self.errors and data.get(name) is None:
+                data[name] = nothing
+        needed = self.NEEDS.get(kind)
+        if needed and needed not in self.errors and not data[needed]:
+            self.add_error(needed, "Fill this in.")
+        start, end, renews = data.get("start"), data.get("end"), data.get("renews_for")
+        if start and end and end < start:
+            self.add_error("end", "It cannot end before it starts.")
+        if renews and "end" not in self.errors and not end:
+            self.add_error("end", "It needs a last day to renew after.")
+        if renews and kind == Contract.BLOCK:
+            self.add_error("renews_for", "A block does not renew: start a new one instead.")
+        return data
 
 
 class CatalogForm(forms.ModelForm):
