@@ -1,3 +1,4 @@
+from django.apps import apps
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -37,6 +38,9 @@ if feature_enabled("timetracking"):
     urlpatterns.append(
         path("timetracking/", include("apps.timetracking.urls", namespace="timetracking"))
     )
+
+if apps.is_installed("apps.crm"):  # each page answers for itself without Business
+    urlpatterns.append(path("crm/", include("apps.crm.urls", namespace="crm")))
 
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])

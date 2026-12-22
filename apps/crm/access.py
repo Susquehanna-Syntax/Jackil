@@ -1,0 +1,57 @@
+"""Who sees the CRM, and which companies in it."""
+
+from functools import wraps
+
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+
+from apps.accounts.models import User
+from apps.licensing.gates import business_page
+from apps.tenancy.access import STAFF_ROLES
+from apps.tenancy.models import Organization
+
+
+def crm_page(view):
+    """Staff only, and only in SQSY Business."""
+
+    @login_required
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if request.user.role not in STAFF_ROLES:
+            raise PermissionDenied
+        return business_page(request, "crm", what="CRM") or view(request, *args, **kwargs)
+
+    return wrapped
+
+
+def companies(request):
+    """The client companies this person works for: the organizations they belong
+    to, without the default one, which is the consultancy itself."""
+    mine = [org.pk for org in request.organizations]
+    return Organization.objects.filter(pk__in=mine, is_default=False)
+
+
+def contacts(request):
+    return User.objects.filter(role="customer", organization__in=companies(request))
+
+
+def company_or_404(request, slug):
+    return get_object_or_404(companies(request).select_related("crm"), slug=slug)
+
+
+def contact_or_404(request, pk):
+    return get_object_or_404(contacts(request).select_related("organization"), pk=pk)
+
+
+def can_add_companies(request) -> bool:
+    """A new company is a new organization, so only the consultancy's own admins
+    may add one: not the admin of a client's organization."""
+    return request.user.role == "admin" and any(org.is_default for org in request.organizations)
+
+
+def status_filter(status):
+    wanted = Q(crm__status=status)
+    # Without a row it counts as a client, as CompanyProfile.of() says.
+    return wanted | Q(crm__isnull=True) if status == "client" else wanted

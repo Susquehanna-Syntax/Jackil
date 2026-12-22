@@ -310,6 +310,10 @@ def ticket_detail(request, pk):
             from apps.timetracking.views import ticket_time_context
 
             ctx.update(ticket_time_context(request.user, ticket))
+        if feature_enabled("crm") and not ticket.organization.is_default:
+            from apps.crm.models import CompanyProfile
+
+            ctx["crm_company"] = CompanyProfile.of(ticket.organization)
     return render(request, "tickets/detail.html", ctx)
 
 

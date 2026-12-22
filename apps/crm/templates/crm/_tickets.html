@@ -1,0 +1,17 @@
+{% load i18n %}
+{% if tickets %}
+<table class="rt-table">
+  <thead><tr><th>{% translate "Ticket" %}</th><th>{% translate "Status" %}</th><th>{% translate "Opened" %}</th></tr></thead>
+  <tbody>
+    {% for ticket in tickets %}
+    <tr>
+      <td><a href="{{ ticket.address }}">{{ ticket.display_key }} {{ ticket.title }}</a></td>
+      <td>{{ ticket.get_status_display }}</td>
+      <td>{% blocktranslate with age=ticket.created_at|timesince %}{{ age }} ago{% endblocktranslate %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="form-card-hint">{% translate "No tickets yet." %}</p>
+{% endif %}

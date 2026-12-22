@@ -250,6 +250,13 @@
     {% elif can_edit %}
     <div class="ticket-detail-actions"><a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">{% translate "Edit ticket" %}</a></div>
     {% endif %}
+    {% if crm_company %}
+    <div class="form-card">
+      <div class="form-card-title">{% translate "Company" %}</div>
+      <a href="{% url 'crm:company_detail' crm_company.organization.slug %}">{{ crm_company.organization.name }}</a>
+      {% include "crm/_status.html" with profile=crm_company %}
+    </div>
+    {% endif %}
     {% if can_log_time %}
     <div class="form-card" style="margin-top: 14px;">
       <div class="form-card-title">Time</div>

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Companies" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Companies" %}</div>
+    <div class="crm-sub">{% translate "The clients you work for" %}</div>
+  </div>
+  {% if can_add %}<a href="{% url 'crm:company_create' %}" class="btn btn-lav">{% translate "New company" %}</a>{% endif %}
+</div>
+
+<form class="filter-bar fade-in d1" method="get">
+  <input type="search" name="q" value="{{ q }}" class="form-input" placeholder="{% translate 'Search companies' %}" aria-label="{% translate 'Search companies' %}">
+  <select name="status" class="form-select" aria-label="{% translate 'Status' %}">
+    <option value="">{% translate "Any status" %}</option>
+    {% for value, label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="owner" class="form-select" aria-label="{% translate 'Account owner' %}">
+    <option value="">{% translate "Any owner" %}</option>
+    {% for person in owners %}<option value="{{ person.pk }}"{% if person.pk|stringformat:"d" == owner %} selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-outline">{% translate "Filter" %}</button>
+</form>
+
+{% if page.object_list %}
+<div class="form-card crm-card fade-in d2">
+  <table class="rt-table crm-table">
+    <thead><tr><th>{% translate "Company" %}</th><th>{% translate "Status" %}</th><th>{% translate "Owner" %}</th><th>{% translate "Open tickets" %}</th></tr></thead>
+    <tbody>
+      {% for company in page %}
+      <tr>
+        <td><a href="{% url 'crm:company_detail' company.slug %}">{{ company.name }}</a>{% if company.profile.industry %}<div class="crm-sub">{{ company.profile.industry }}</div>{% endif %}</td>
+        <td>{% include "crm/_status.html" with profile=company.profile %}</td>
+        <td>{% if company.profile.account_owner %}{{ company.profile.account_owner.get_full_name|default:company.profile.account_owner.username }}{% else %}—{% endif %}</td>
+        <td>{{ company.open_tickets }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if page.has_other_pages %}
+<div class="crm-pages">
+  {% if page.has_previous %}<a class="btn btn-outline" href="?page={{ page.previous_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;owner={{ owner|urlencode }}">{% translate "Previous" %}</a>{% endif %}
+  {% if page.has_next %}<a class="btn btn-outline" href="?page={{ page.next_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;owner={{ owner|urlencode }}">{% translate "Next" %}</a>{% endif %}
+</div>
+{% endif %}
+{% else %}
+<div class="empty-state fade-in d2">
+  <h3>{% if q or status or owner %}{% translate "No company matches" %}{% else %}{% translate "No companies yet" %}{% endif %}</h3>
+  <p>{% if q or status or owner %}{% translate "Try another search or filter." %}{% elif can_add %}{% translate "Add the first client you work for." %}{% else %}{% translate "You see the companies you are on the team of." %}{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

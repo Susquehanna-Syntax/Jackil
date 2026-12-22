@@ -2770,3 +2770,21 @@ a { text-decoration: none; }
 .org-row + .org-row { border-top: 1px solid var(--glass-edge); }
 .org-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .org-current { color: var(--text-2); font-size: 13px; }
+
+/* CRM: companies and contacts. */
+.crm-sub { margin-top: 6px; font-size: 13px; color: var(--text-3); }
+.crm-back { display: inline-block; margin-bottom: 14px; font-size: 13px; color: var(--text-2); }
+.crm-card, .crm-form { max-width: none; }
+.crm-form { max-width: 760px; margin-top: 24px; }
+.crm-table { font-size: 14px; }
+.crm-table td { padding: 16px 10px; }
+.crm-layout { grid-template-areas: none; grid-template-rows: none; }
+.crm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.crm-facts { margin: 14px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.crm-facts dt { color: var(--text-3); font-size: 12px; }
+.crm-facts dd { margin: 2px 0 14px; }
+.crm-check { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 14px; }
+.crm-pages { display: flex; gap: 10px; margin-top: 18px; }
+@media (max-width: 900px) { .crm-layout { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .crm-card { overflow-x: auto; } }
+.crm-layout .form-card-title { margin-bottom: 12px; }
+.crm-form .form-grid-2 { margin-bottom: 20px; }

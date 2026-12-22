@@ -49,6 +49,11 @@ ROWS = {
     "console:macro_edit": lambda t: [t.macro.pk],
     "console:macro_delete": lambda t: [t.macro.pk],
     "tickets:macro_render": lambda t: [],
+    "crm:company_detail": lambda t: [t.org_b.slug],
+    "crm:company_edit": lambda t: [t.org_b.slug],
+    "crm:contact_create": lambda t: [t.org_b.slug],
+    "crm:contact_detail": lambda t: [t.theirs.created_by_id],
+    "crm:contact_edit": lambda t: [t.theirs.created_by_id],
     "console:rule_edit": lambda t: [t.rule.pk],
     "console:rule_delete": lambda t: [t.rule.pk],
     "console:group_edit": lambda t: [t.group.pk],
@@ -190,6 +195,7 @@ LISTS = {
     "reports:reports_home": (_none, ""),
     "reports:api_index": (_none, ""),
     "timetracking:report": (_none, ""),
+    "crm:company_list": (_none, ""),
     "timetracking:report-csv": (_none, ""),
 }
 
@@ -235,6 +241,7 @@ SHARED = {
     "tenancy:switch_org",
     "tickets:saved_view_create",
     "wiki:preview",
+    "crm:company_create",  # for the default organization's admins; apps/crm/tests.py
 }
 
 
