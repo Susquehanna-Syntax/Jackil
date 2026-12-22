@@ -1,7 +1,9 @@
+from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -91,8 +93,23 @@ class SLAPolicy(models.Model):
     active = models.BooleanField(default=True)
     #: Null means "whatever schedule of the organization is active right now".
     schedule = models.ForeignKey(BusinessSchedule, null=True, blank=True, on_delete=models.SET_NULL)
-    #: For the warnings before a breach (#48, part 3).
-    warn_at_percent = models.PositiveIntegerField(default=75)
+    warn_at_percent = models.PositiveIntegerField(
+        "warn at (%)",
+        default=75,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text="How much of a target's time, or of the monthly hours, is used by then. "
+        "At 100 there is no warning before a target is missed.",
+    )
+    monthly_hours_allowance = models.DecimalField(
+        "hours per month",
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.25"))],
+        help_text="Billable time on the tickets of this policy is compared with it. "
+        "Empty: no limit.",
+    )
 
     objects = TenantManager()
 

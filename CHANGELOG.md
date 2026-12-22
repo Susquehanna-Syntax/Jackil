@@ -123,6 +123,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   approves their own request. Afterwards the ticket is open again, whatever they said.
 - #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
   notified of its replies.
+- #48: **A warning before an SLA target is missed.** At 75% of the time, or what the policy
+  says, whoever has the ticket is told in Jackil and by email; if nobody has it, the members
+  of its department are. A policy can also have a number of hours per month, and shows how
+  much billable time its tickets have used. `check_sla --dry-run` no longer changes tickets.
 - #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working
   hours and holidays, and the SLA clock stands still on those days. Set them up under
   Settings, SLA, Manage schedules and holidays.

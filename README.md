@@ -198,7 +198,7 @@ or cron the commands:
 ```bash
 python manage.py poll_inbox        # fetch inbound email over IMAP
 python manage.py process_outbox    # deliver queued replies, retrying failures
-python manage.py check_sla         # flag SLA breaches and escalate
+python manage.py check_sla         # warn before SLA targets are missed, flag breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
 python manage.py send_scheduled_reports  # queue the reports that are due
 python manage.py crm_reminders     # CRM: follow-ups that are due, old quotes, contracts

@@ -26,6 +26,20 @@
     </div>
   </div>
 
+  <div class="form-card">
+    <div class="form-card-title">Warnings and hours</div>
+    <p class="form-card-hint">Whoever has the ticket is told before a target is missed; if nobody has it, the members of its department are.</p>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.warn_at_percent %}
+      {% include "console/_field.html" with field=form.monthly_hours_allowance %}
+    </div>
+    {% if usage.percent is not None %}
+    <p class="form-card-hint">{{ usage.used }} of {{ usage.allowance }} hours used this month ({{ usage.percent }}%).</p>
+    <progress class="crm-gauge{% if usage.percent >= 100 %} full{% elif usage.near %} high{% endif %}" max="100" value="{% if usage.percent > 100 %}100{% else %}{{ usage.percent }}{% endif %}" aria-label="Hours used this month"></progress>
+    {% if usage.near %}<div class="message message-info" style="margin-top: 14px;">{% if usage.percent >= 100 %}This month's hours are used up.{% else %}This month's hours are nearly used up.{% endif %}</div>{% endif %}
+    {% endif %}
+  </div>
+
   <div class="inbox-form-actions">
     <button type="submit" class="btn btn-mint">
       <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>

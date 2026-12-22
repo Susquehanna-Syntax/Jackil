@@ -740,7 +740,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-title">SLA &amp; <span style="color:var(--sky)">Escalation</span></div>
       <div class="section-desc">Business-hours response and resolution targets with breach escalation.</div>
       <div class="prose">
-        <p>Define <strong>SLA targets</strong> per priority against a <strong>business schedule</strong> (working days and hours). On ticket creation Jackil computes first-response and resolution due-times using only working minutes. The <code>check_sla</code> job flags breaches and drives escalation; the first agent reply marks first-response met.</p>
+        <p>Define <strong>SLA targets</strong> per priority against a <strong>business schedule</strong> (working days and hours). On ticket creation Jackil computes first-response and resolution due-times using only working minutes. The <code>check_sla</code> job warns whoever has the ticket when 75% of a target's time is used (the policy can say otherwise), flags breaches and drives escalation; the first agent reply marks first-response met.</p>
       </div>
       <div class="table-wrap">
         <table>

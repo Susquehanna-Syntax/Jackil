@@ -13,6 +13,7 @@ EMAIL_EVENTS = {
     "approval": "a ticket waits for my approval",
     "customer_reply": "a customer answers on my ticket",
     "unassigned": "a new ticket in my department has nobody",
+    "sla_warning": "an SLA target of my ticket, or of one nobody has, is near",
     "follow_up": "a follow-up of mine is due",
     "quote_answer": "a client answers a quote of mine",
     "contract": "a contract runs low on hours or is about to end",
@@ -110,6 +111,12 @@ def email_unassigned(ticket):
     staff = staff_of(ticket.organization).filter(is_active=True)
     members = staff.filter(departments=ticket.department)
     _email_staff("unassigned", ticket, members or staff.filter(role="agent"), {})
+
+
+def email_sla_warning(ticket, people, targets):
+    """Tell *people* which targets of the ticket are near."""
+    url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
+    _email_staff("sla_warning", ticket, people, {"targets": targets, "url": url})
 
 
 def email_assignees(ticket, author):

@@ -318,7 +318,7 @@ class SLAPolicyConsoleTests(TestCase):
         self.default = SLAPolicy.objects.get(is_default=True)
 
     def _create_policy(self, name, **extra):
-        data = {"name": name, "department": "", "active": "on"}
+        data = {"name": name, "department": "", "active": "on", "warn_at_percent": "75"}
         data.update(extra)
         resp = self.client.post(reverse("console:sla_policy_create"), data)
         self.assertEqual(resp.status_code, 302)
@@ -351,6 +351,7 @@ class SLAPolicyConsoleTests(TestCase):
                 "department": "",
                 "is_default": "on",
                 "active": "on",
+                "warn_at_percent": "75",
             },
         )
         self.assertEqual(resp.status_code, 302)
@@ -392,7 +393,7 @@ class SLAPolicyConsoleTests(TestCase):
 
         resp = self.client.post(
             reverse("console:sla_policy_edit", args=[self.default.pk]),
-            {"name": "Default", "department": "", "active": "on"},
+            {"name": "Default", "department": "", "active": "on", "warn_at_percent": "75"},
         )
         self.assertEqual(resp.status_code, 200)
         self.default.refresh_from_db()
@@ -407,7 +408,7 @@ class SLAPolicyConsoleTests(TestCase):
         dept = Department.objects.create(name="Beta Desk", organization=beta)
         resp = self.client.post(
             reverse("console:sla_policy_create"),
-            {"name": "Mixed", "department": dept.pk, "active": "on"},
+            {"name": "Mixed", "department": dept.pk, "active": "on", "warn_at_percent": "75"},
         )
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(SLAPolicy.objects.filter(name="Mixed").exists())

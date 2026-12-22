@@ -301,7 +301,15 @@ def sla_policy_form_class():
     class SLAPolicyForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = SLAPolicy
-            fields = ["name", "department", "schedule", "is_default", "active"]
+            fields = [
+                "name",
+                "department",
+                "schedule",
+                "warn_at_percent",
+                "monthly_hours_allowance",
+                "is_default",
+                "active",
+            ]
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)

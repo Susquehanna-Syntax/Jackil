@@ -5,6 +5,7 @@ from zoneinfo import available_timezones
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.automation import outgoing
@@ -125,6 +126,7 @@ def sla_policy_delete(request, pk):
 
 def _sla_policy_form(request, policy):
     from apps.sla.models import SLAPolicy
+    from apps.sla.service import allowance_usage
 
     from .forms import sla_policy_form_class
 
@@ -143,6 +145,10 @@ def _sla_policy_form(request, policy):
     else:
         form = form_class(instance=policy, organization=request.organization)
     ctx = {"form": form, "policy": policy, "section": "sla"}
+    if policy is not None:
+        # As stored: a refused form has already changed the instance.
+        stored = SLAPolicy.objects.get(pk=policy.pk)
+        ctx["usage"] = allowance_usage(stored, timezone.localdate())
     return render(request, "console/sla_policy_form.html", ctx)
 
 
