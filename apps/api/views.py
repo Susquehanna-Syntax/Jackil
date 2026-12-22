@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -19,7 +21,33 @@ class IsStaff(permissions.BasePermission):
         )
 
 
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "status",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=[value for value, _ in Ticket.STATUS_CHOICES],
+            ),
+            OpenApiParameter(
+                "priority",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=[value for value, _ in Ticket.PRIORITY_CHOICES],
+            ),
+            OpenApiParameter(
+                "type",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=[value for value, _ in Ticket.TYPE_CHOICES],
+            ),
+        ]
+    )
+)
 class TicketViewSet(viewsets.ModelViewSet):
+    # Let schema generation infer the integer lookup without a request organization.
+    queryset = Ticket.objects.none()
     serializer_class = TicketSerializer
     permission_classes = [IsStaff]
     # No DELETE route: tickets keep their history, so they are never deleted.
@@ -59,6 +87,20 @@ class TicketViewSet(viewsets.ModelViewSet):
         record_type_change(ticket, self.request.user, old_type)
         change_status_and_priority(ticket, self.request.user, status=status, priority=priority)
 
+    @extend_schema(
+        methods=["GET"],
+        responses={
+            200: {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/TicketMessage"},
+            }
+        },
+    )
+    @extend_schema(
+        methods=["POST"],
+        request=TicketMessageSerializer,
+        responses={201: TicketMessageSerializer},
+    )
     @action(detail=True, methods=["get", "post"])
     def messages(self, request, pk=None):
         ticket = self.get_object()

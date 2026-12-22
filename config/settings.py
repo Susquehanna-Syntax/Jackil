@@ -116,6 +116,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "apps.tenancy",
     "apps.accounts",
     "apps.civilsso",
@@ -282,6 +284,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_PAGINATION_CLASS": "apps.api.pagination.StandardPagination",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.UserRateThrottle",
         "rest_framework.throttling.AnonRateThrottle",
@@ -290,6 +293,15 @@ REST_FRAMEWORK = {
         "user": "1000/hour",
         "anon": "100/hour",
     },
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Jackil API",
+    "VERSION": "1",
+    # The page's scripts from our own static files: the CSP allows no other site.
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "PREPROCESSING_HOOKS": ["apps.api.schema.preprocess_api_endpoints"],
 }
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"

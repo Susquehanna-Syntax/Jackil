@@ -284,6 +284,8 @@ SHARED = {
     "wiki:space_create",
     "vigil_api:vigil-widgets",
     "api:api-root",
+    "api:schema",
+    "api:docs",
     "reports:api_widgets",
     # Only write, and what they write is tested in test_api_scoping,
     # test_config_scoping and test_urls.

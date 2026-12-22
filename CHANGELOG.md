@@ -117,6 +117,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Settings, SLA, Manage schedules and holidays.
 - **Ratings by email**: the email about a resolved ticket has a link for each score, so
   customers without an account can rate too.
+- **API reference**: staff can read and try the API at `/api/v1/docs/`; its OpenAPI schema
+  is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its
   tickets, and the list and the API can filter by it.
 - **CRM: companies and contacts** (SQSY Business). Keep each client's status, account

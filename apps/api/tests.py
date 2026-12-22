@@ -6,6 +6,7 @@ import secrets
 import time
 import urllib.error
 import uuid
+from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -83,6 +84,34 @@ class ApiKeyAuthTests(TestCase):
         self.assertTrue(self.key.raw_key)
         self.assertIn("…", self.key.masked)
         self.assertNotIn(self.key.raw_key, self.key.masked)
+
+
+class OpenAPISchemaTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user("schema-agent", "sa@x.com", "p", role="agent")
+        self.customer = User.objects.create_user(
+            "schema-customer", "sc@x.com", "p", role="customer"
+        )
+
+    def test_schema_endpoint_requires_staff(self):
+        for path in ("/api/v1/schema/", "/api/v1/docs/"):
+            self.client.force_login(self.customer)
+            response = self.client.get(path)
+            self.assertIn(response.status_code, (401, 403))
+
+            self.client.force_login(self.agent)
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+
+    def test_schema_validates(self):
+        call_command("spectacular", "--validate", "--fail-on-warn", stdout=StringIO())
+
+    def test_the_page_loads_nothing_from_elsewhere(self):
+        self.client.force_login(self.agent)
+        for query in ("", "?script="):
+            page = self.client.get("/api/v1/docs/" + query).content.decode()
+            self.assertNotIn("cdn.", page)
+            self.assertNotRegex(page, r"<script(?![^>]*src=)")
 
 
 class TicketDeleteTests(TestCase):
