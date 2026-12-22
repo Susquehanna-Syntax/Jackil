@@ -223,6 +223,15 @@ class PayTests(StripeCase):
         self.assertTrue(sent["cancel_url"].endswith(self.url(invoice)))
         self.assertEqual(sent["success_url"], sent["cancel_url"] + "?paid=1")
 
+    def test_its_links_open_for_somebody_signed_in_elsewhere(self):
+        invoice = self.invoice()
+        self.client.force_login(self.person("eve", "customer", self.gamma))
+        for name in ("invoice", "invoice_file"):
+            answer = self.client.get("/o/beta" + self.url(invoice, name))
+            self.assertEqual(answer.status_code, 200)
+        self.assertEqual(self.client.get("/o/beta/my/billing/").status_code, 404)
+        self.assertEqual(self.client.get("/my/billing/").status_code, 200)
+
     def test_the_button_is_there_only_while_there_is_something_to_pay(self):
         invoice = self.invoice()
         link = self.url(invoice, "invoice_pay")

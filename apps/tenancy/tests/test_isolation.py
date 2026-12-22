@@ -295,6 +295,7 @@ SHARED = {
     "tenancy:switch_org",
     "tickets:saved_view_create",
     "wiki:preview",
+    "tickets:ticket_rate_link",  # a signed link from an email; test_csat_link.py
     # For clients, by a token or as the quote's own contact; apps/crm/test_answers.py
     "quotes:logo",
     "quotes:quote",

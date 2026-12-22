@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.core.validators import validate_email
@@ -14,21 +15,23 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import Department, User
 from apps.licensing.gates import business_page
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import by_link, staff_of
 from apps.tenancy.models import Organization
 from apps.ui.live import render_live
 from config.features import feature_enabled
 
 from . import permissions
+from .csat_links import read_rating_token
 from .events import ticket_department_changed
 from .filters import filter_tickets, tag_matches
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
 from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
+    CLOSED_STATUSES,
     AttachmentTooLarge,
     change_status_and_priority,
     post_message,
@@ -822,6 +825,37 @@ def user_search(request):
     # There can be thousands of customers; the picker asks again as you type.
     result = list(users.order_by("username")[:20] if "requester" in request.GET else users)
     return JsonResponse({"users": result})
+
+
+@by_link
+@require_http_methods(["GET", "POST"])
+def ticket_rate_link(request, token):
+    """Rate from the email, without an account: the signed link is the permission.
+    Opening it only asks, because mail scanners open every link."""
+    from .models import TicketRating
+
+    def page(status=200, **context):
+        answer = render(request, "tickets/rate_link.html", context, status=status)
+        answer["Referrer-Policy"] = "same-origin"
+        return answer
+
+    if not feature_enabled("csat"):
+        return page(message="Ratings are not being collected.")
+    try:
+        pk, score = read_rating_token(token)
+    except signing.BadSignature:
+        return page(400, message="This link is not valid any more.")
+    # In whatever organization a signed-in reader happens to be.
+    ticket = Ticket.objects.filter(pk=pk).first()
+    if ticket is None:
+        return page(400, message="This link is not valid any more.")
+    if ticket.status not in CLOSED_STATUSES:
+        return page(message="This ticket is open again. You can rate it once it is resolved.")
+    if request.method == "GET":
+        return page(score=score)
+    rating = {"score": score, "created_by": ticket.created_by}
+    TicketRating.objects.update_or_create(ticket=ticket, defaults=rating)
+    return page(message="Thank you for your rating.", done=True)
 
 
 @login_required

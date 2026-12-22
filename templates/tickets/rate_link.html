@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Rate our help" %} — Jackil{% endblock %}
+
+{% block content %}<div class="crm-form">{% include "tickets/_rate_link.html" %}</div>{% endblock %}
+{% block auth_content %}<main class="crm-public">{% include "tickets/_rate_link.html" %}</main>{% endblock %}

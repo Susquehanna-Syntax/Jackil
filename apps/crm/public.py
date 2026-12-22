@@ -19,6 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from apps.accounts.throttle import client_ip
 from apps.licensing import service as licensing
+from apps.tenancy.access import by_link
 
 from . import answers, invoices, stripe
 from .access import contracts_for_client, invoices_for_client, quotes_for_client
@@ -74,6 +75,7 @@ def _by_token(token):
     return quote
 
 
+@by_link
 @client_page
 @require_http_methods(["GET", "POST"])
 def quote(request, token):
@@ -83,6 +85,7 @@ def quote(request, token):
     return _page(request, found, ("quotes:quote", token), ("quotes:quote_file", token))
 
 
+@by_link
 @client_page
 @require_GET
 def quote_file(request, token):
@@ -106,6 +109,7 @@ def billing(request):
     return render(request, "crm/public/list.html", context)
 
 
+@by_link
 @client_page
 @require_GET
 def invoice(request, token):
@@ -129,6 +133,7 @@ def _show(request, found, token, status=200, **extra):
     return render(request, "crm/public/invoice.html", context | extra, status=status)
 
 
+@by_link
 @client_page
 @require_GET
 def pay(request, token):
@@ -183,6 +188,7 @@ def _invoice(token):
     return found
 
 
+@by_link
 @client_page
 @require_GET
 def invoice_file(request, token):
@@ -268,6 +274,7 @@ def _pdf(document):
     return answer
 
 
+@by_link
 @require_GET
 def logo(request):
     """On a page for people who are not signed in, so it is for everybody."""

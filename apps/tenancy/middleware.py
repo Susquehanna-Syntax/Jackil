@@ -1,9 +1,10 @@
 """Resolve the request's organization (issue #16)."""
 
+from django.contrib.auth.models import AnonymousUser
 from django.http import Http404, HttpResponseRedirect
 from django.http.request import split_domain_port
 from django.shortcuts import render
-from django.urls import get_script_prefix, reverse, set_script_prefix
+from django.urls import get_script_prefix, resolve, reverse, set_script_prefix
 from django.utils.encoding import escape_uri_path
 
 from .access import STAFF_ROLES, organizations_for
@@ -90,6 +91,10 @@ class CurrentOrganizationMiddleware:
             return self.get_response(request)
         if addressed not in request.organizations:
             request.organization = None
+            if self._is_by_link(request):
+                # For this one request: they stay signed in where they belong.
+                request.user, request.organizations = AnonymousUser(), []
+                return self.get_response(request)
             return render(request, "tenancy/not_yours.html", {"addressed": addressed}, status=404)
         request.organization = addressed
         if not request.organization_prefix:
@@ -99,6 +104,13 @@ class CurrentOrganizationMiddleware:
             # Pages outside the address go on in the organization they came from.
             request.session["org_id"] = addressed.pk
         return self.get_response(request)
+
+    @staticmethod
+    def _is_by_link(request):
+        try:
+            return getattr(resolve(request.path_info).func, "by_link", False)
+        except Http404:
+            return False
 
     @staticmethod
     def _is_sign_out(request):

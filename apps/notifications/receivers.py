@@ -3,7 +3,9 @@ from django.dispatch import receiver
 
 from apps.inbox.email_service import recipient_for, send_ticket_reply
 from apps.tenancy.access import STAFF_ROLES
+from apps.tickets.csat_links import rating_links
 from apps.tickets.events import ticket_created, ticket_replied, ticket_status_changed
+from config.features import feature_enabled
 
 from .email import email_assignees, email_unassigned, send_event_email
 
@@ -35,7 +37,9 @@ def email_requester_on_status(sender, ticket, actor, new_status, **kwargs):
     if not settings.NOTIFY_STATUS_EMAILS or new_status not in ("resolved", "closed"):
         return
     if _is_staff(actor) and not _is_requester(ticket, actor):
-        send_event_email(new_status, ticket, recipient_for(ticket), {})
+        rate = new_status == "resolved" and feature_enabled("csat")
+        context = {"rating_links": rating_links(ticket) if rate else []}
+        send_event_email(new_status, ticket, recipient_for(ticket), context)
 
 
 @receiver(ticket_replied)
