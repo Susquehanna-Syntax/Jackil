@@ -108,6 +108,7 @@ class Ticket(models.Model):
     assigned_users = models.ManyToManyField(
         "accounts.User", blank=True, related_name="managed_tickets"
     )
+    watchers = models.ManyToManyField("accounts.User", blank=True, related_name="watched_tickets")
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )

@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.http import require_POST
 
 from apps.accounts.models import Department, User
 from apps.licensing.gates import business_page
@@ -292,6 +293,9 @@ def ticket_detail(request, pk):
         "messages_thread": thread,
         "can_edit": permissions.can_edit_ticket(request.user, ticket),
         "can_manage": permissions.can_manage_ticket(request.user),
+        "is_watching": permissions.is_staff(request.user)
+        and ticket.watchers.filter(pk=request.user.pk).exists(),
+        "watcher_count": ticket.watchers.count(),
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
         "copied_only": ", ".join(copied_only(ticket)) if permissions.is_staff(request.user) else "",
@@ -315,6 +319,20 @@ def ticket_detail(request, pk):
 
             ctx["crm_company"] = CompanyProfile.of(ticket.organization)
     return render(request, "tickets/detail.html", ctx)
+
+
+@login_required
+@require_POST
+def ticket_watch(request, pk):
+    """Start or stop following a ticket's replies. For staff."""
+    ticket = _ticket_or_404(request, pk)
+    if not permissions.is_staff(request.user):
+        raise PermissionDenied
+    if ticket.watchers.filter(pk=request.user.pk).exists():
+        ticket.watchers.remove(request.user)
+    else:
+        ticket.watchers.add(request.user)
+    return redirect("tickets:ticket_detail", pk=pk)
 
 
 def _suggestions(ticket, user, request=None):

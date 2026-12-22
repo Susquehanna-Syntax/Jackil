@@ -226,6 +226,11 @@
         <button type="button" class="btn btn-outline" data-modal-open="escalate_modal">{% translate "Escalate to project" %}</button>
         {% endif %}
         {% if can_edit %}<a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">{% translate "Edit ticket" %}</a>{% endif %}
+        <form method="post" action="{% url 'tickets:ticket_watch' ticket.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline">{% if is_watching %}{% translate "Unwatch" %}{% else %}{% translate "Watch" %}{% endif %}</button>
+          <span class="form-card-hint">{% blocktranslate count n=watcher_count %}{{ n }} watcher{% plural %}{{ n }} watchers{% endblocktranslate %}</span>
+        </form>
       </div>
   {% if can_manage %}
   <div class="sla-row">

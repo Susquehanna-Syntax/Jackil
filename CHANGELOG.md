@@ -110,6 +110,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
+  notified of its replies.
 - #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working
   hours and holidays, and the SLA clock stands still on those days. Set them up under
   Settings, SLA, Manage schedules and holidays.

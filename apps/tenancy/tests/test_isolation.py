@@ -34,6 +34,7 @@ ROWS = {
     "tickets:ticket_edit": lambda t: [t.theirs.pk],
     "tickets:ticket_assign": lambda t: [t.theirs.pk],
     "tickets:ticket_rate": lambda t: [t.theirs.pk],
+    "tickets:ticket_watch": lambda t: [t.theirs.pk],
     "tickets:attachment_download": lambda t: [t.attachment.pk],
     "console:inbox_edit": lambda t: [t.inbox_b.pk],
     "console:inbox_delete": lambda t: [t.inbox_b.pk],

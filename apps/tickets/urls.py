@@ -15,6 +15,7 @@ urlpatterns = [
     path("tickets/<int:pk>/edit/", views.ticket_edit, name="ticket_edit"),
     path("tickets/<int:pk>/assign/", views.ticket_assign, name="ticket_assign"),
     path("tickets/<int:pk>/rate/", views.ticket_rate, name="ticket_rate"),
+    path("tickets/<int:pk>/watch/", views.ticket_watch, name="ticket_watch"),
     path("attachment/<int:pk>/", views.attachment_download, name="attachment_download"),
     path("api/users/search/", views.user_search, name="user_search"),
     path("tickets/export.csv", views.ticket_export, name="ticket_export"),

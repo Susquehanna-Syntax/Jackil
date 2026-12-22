@@ -1,11 +1,15 @@
 import re
 from unittest import mock
 
+from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.notifications.models import Notification
+from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket, TicketRating
+from apps.tickets.services import post_message
 from config.features import enabled_features, feature_enabled
 
 
@@ -284,3 +288,64 @@ class LogOnBehalfTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertTrue(TicketRating.objects.filter(ticket=ticket, score=5).exists())
+
+
+class WatcherTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            username="watch-customer", password="pass", role="customer"
+        )
+        self.agent = User.objects.create_user(username="watch-agent", password="pass", role="agent")
+        self.watcher = User.objects.create_user(username="watcher", password="pass", role="agent")
+        self.ticket = Ticket.objects.create(
+            title="Watch me", description="D", created_by=self.customer
+        )
+        self.detail_url = reverse("tickets:ticket_detail", args=[self.ticket.pk])
+        self.watch_url = reverse("tickets:ticket_watch", args=[self.ticket.pk])
+
+    def test_watch_toggles(self):
+        self.client.force_login(self.agent)
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Watch")
+        self.assertContains(response, "0 watchers")
+
+        response = self.client.post(self.watch_url)
+        self.assertRedirects(response, self.detail_url)
+        self.assertTrue(self.ticket.watchers.filter(pk=self.agent.pk).exists())
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Unwatch")
+        self.assertContains(response, "1 watcher")
+
+        response = self.client.post(self.watch_url)
+        self.assertRedirects(response, self.detail_url)
+        self.assertFalse(self.ticket.watchers.filter(pk=self.agent.pk).exists())
+
+    def test_watcher_notified_on_reply(self):
+        self.ticket.watchers.add(self.watcher)
+        post_message(self.ticket, self.agent, "A reply")
+        self.assertTrue(
+            Notification.objects.filter(ticket=self.ticket, recipient=self.watcher).exists()
+        )
+
+    def test_a_watcher_who_left_hears_nothing_more(self):
+        self.ticket.watchers.add(self.watcher)
+        elsewhere = Organization.objects.create(name="B", slug="b", ticket_key_prefix="BBB")
+        for change in ({"organization": elsewhere}, {"role": "customer"}, {"is_active": False}):
+            with self.subTest(change=change), transaction.atomic():
+                User.objects.filter(pk=self.watcher.pk).update(**change)
+                post_message(self.ticket, self.agent, "A reply")
+                self.assertFalse(Notification.objects.filter(recipient=self.watcher).exists())
+                transaction.set_rollback(True)
+
+    def test_actor_not_notified_as_watcher(self):
+        self.ticket.watchers.add(self.agent)
+        post_message(self.ticket, self.agent, "A reply")
+        self.assertFalse(
+            Notification.objects.filter(ticket=self.ticket, recipient=self.agent).exists()
+        )
+
+    def test_customer_cannot_watch(self):
+        self.client.force_login(self.customer)
+        response = self.client.post(self.watch_url)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.ticket.watchers.count(), 0)
