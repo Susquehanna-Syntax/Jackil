@@ -38,6 +38,13 @@
     </section>
     <section class="form-card">
       <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Quotes" %}</h2>
+        <a href="{% url 'crm:quote_create' company.slug %}" class="btn btn-outline">{% translate "New quote" %}</a>
+      </div>
+      {% if quotes %}{% include "crm/_quotes.html" %}{% else %}<p class="form-card-hint">{% translate "No quotes yet." %}</p>{% endif %}
+    </section>
+    <section class="form-card">
+      <div class="crm-card-head">
         <h2 class="form-card-title">{% translate "Contacts" %}</h2>
         <a href="{% url 'crm:contact_create' company.slug %}" class="btn btn-outline">{% translate "New contact" %}</a>
       </div>

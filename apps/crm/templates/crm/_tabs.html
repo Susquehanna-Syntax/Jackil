@@ -2,6 +2,7 @@
 <nav class="crm-tabs" aria-label="CRM">
   <a href="{% url 'crm:company_list' %}"{% if here == "company_list" %} aria-current="page"{% endif %}>{% translate "Companies" %}</a>
   <a href="{% url 'crm:pipeline' %}"{% if here == "pipeline" %} aria-current="page"{% endif %}>{% translate "Pipeline" %}</a>
+  <a href="{% url 'crm:quote_list' %}"{% if here == "quote_list" %} aria-current="page"{% endif %}>{% translate "Quotes" %}</a>
   <a href="{% url 'crm:forecast' %}"{% if here == "forecast" %} aria-current="page"{% endif %}>{% translate "Forecast" %}</a>
   <a href="{% url 'crm:follow_ups' %}"{% if here == "follow_ups" %} aria-current="page"{% endif %}>{% translate "My follow-ups" %}</a>
 </nav>

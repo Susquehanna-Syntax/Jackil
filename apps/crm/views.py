@@ -35,7 +35,7 @@ from .access import (
     status_filter,
 )
 from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
-from .models import Activity, CompanyProfile, ContactProfile, Deal, Pipeline
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Pipeline, Quote
 from .timeline import Timeline
 
 RECENT = 10
@@ -150,6 +150,7 @@ def company_detail(request, slug):
             "profile": CompanyProfile.of(organization),
             "contacts": people.order_by("-crm_contact__primary", "first_name", "username"),
             "tasks": _open_tasks(Activity.objects.for_org(organization)),
+            "quotes": Quote.objects.for_org(organization).defer("pdf"),
             "deals": Deal.objects.for_org(organization).select_related("stage", "owner"),
             "entries": _addressed(request, timeline[:RECENT]),
             "more": timeline.count() > RECENT,
@@ -395,6 +396,7 @@ def deal_detail(request, pk):
         {
             "deal": deal,
             "company": deal.organization,
+            "quotes": deal.quotes.filter(organization=deal.organization).defer("pdf"),
             "events": deal.events.select_related("actor"),
             "tasks": _open_tasks(activities),
             "activities": done,

@@ -5,13 +5,17 @@ rows only add to them. Either may have no row yet: ``of()`` then answers with an
 unsaved one.
 """
 
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.tenancy.managers import TenantManager, TenantQuerySet
+
+from .numbers import cents
 
 
 class CompanyProfile(models.Model):
@@ -326,3 +330,210 @@ class DealEvent(models.Model):
 
     def __str__(self):
         return f"{self.deal}: {self.from_stage} → {self.to_stage}"
+
+
+class CrmSettings(models.Model):
+    """The consultancy itself, as its quotes and invoices show it. Singleton (pk=1)."""
+
+    name = models.CharField("your company's name", max_length=150, blank=True, default="")
+    address = models.TextField(blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=40, blank=True, default="")
+    tax_id = models.CharField("tax ID", max_length=50, blank=True, default="")
+    #: A PNG made here from what was uploaded, so it is served and drawn as it is.
+    logo = models.BinaryField(default=bytes, blank=True)
+    default_terms = models.TextField(
+        "terms on a new quote", blank=True, default="", max_length=20000
+    )
+    payment_terms_days = models.PositiveSmallIntegerField(
+        "payment terms of a new company (days)", default=30, validators=[MaxValueValidator(365)]
+    )
+    quote_valid_days = models.PositiveSmallIntegerField(
+        "days a new quote is valid", default=30, validators=[MaxValueValidator(365)]
+    )
+
+    class Meta:
+        verbose_name = verbose_name_plural = "CRM settings"
+
+    def __str__(self):
+        return self.name or "CRM settings"
+
+    @classmethod
+    def get_solo(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+def _percent(**options):
+    limits = [MinValueValidator(0), MaxValueValidator(100)]
+    return models.DecimalField(max_digits=6, decimal_places=3, validators=limits, **options)
+
+
+def _price(**options):
+    return models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(0)], **options
+    )
+
+
+class TaxRate(models.Model):
+    name = models.CharField(max_length=60, unique=True)
+    percent = _percent()
+    is_default = models.BooleanField("use it for new lines", default=False)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.percent.normalize():f}%)"
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if self.is_default:
+                TaxRate.objects.exclude(pk=self.pk).update(is_default=False)
+
+    @classmethod
+    def default_percent(cls):
+        rate = cls.objects.filter(is_default=True).first()
+        return rate.percent if rate else 0
+
+
+class CatalogItem(models.Model):
+    """Something sold often enough to pick it from a list."""
+
+    MONTHLY = "monthly"
+    KIND_CHOICES = [
+        ("hours", "Hours of work"),
+        ("fixed", "Fixed-price service"),
+        ("product", "Product"),
+        (MONTHLY, "Monthly service"),
+    ]
+
+    name = models.CharField(max_length=150, unique=True)
+    description = models.TextField(blank=True, default="", max_length=1000)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default="hours")
+    unit_price = _price()
+    tax_rate = models.ForeignKey(TaxRate, on_delete=models.SET_NULL, null=True, blank=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Sequence(models.Model):
+    """The last number given out for one kind of document. See ``numbers.take``."""
+
+    name = models.CharField(max_length=30, unique=True)
+    last = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.name}: {self.last}"
+
+
+class Quote(models.Model):
+    """An offer to a company. Only a draft changes: a new version replaces one
+    that was sent, under the same number."""
+
+    DRAFT, SENT, ACCEPTED, DECLINED, EXPIRED = "draft", "sent", "accepted", "declined", "expired"
+    STATUS_CHOICES = [
+        (DRAFT, "Draft"),
+        (SENT, "Sent"),
+        (ACCEPTED, "Accepted"),
+        (DECLINED, "Declined"),
+        (EXPIRED, "Expired"),
+    ]
+    TOTAL = {"max_digits": 14, "decimal_places": 2, "default": 0, "editable": False}
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, related_name="crm_quotes"
+    )
+    number = models.CharField(max_length=20, editable=False)
+    version = models.PositiveSmallIntegerField(default=1, editable=False)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=DRAFT, editable=False)
+    title = models.CharField(max_length=200)
+    contact = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_quotes",
+    )
+    deal = models.ForeignKey(
+        Deal, on_delete=models.SET_NULL, null=True, blank=True, related_name="quotes"
+    )
+    intro = models.TextField("introduction", blank=True, default="", max_length=20000)
+    terms = models.TextField(blank=True, default="", max_length=20000)
+    valid_until = models.DateField()
+    # Kept from the last save, and never from a browser.
+    subtotal_one_time = models.DecimalField(**TOTAL)
+    tax_one_time = models.DecimalField(**TOTAL)
+    subtotal_monthly = models.DecimalField(**TOTAL)
+    tax_monthly = models.DecimalField(**TOTAL)
+    sent_at = models.DateTimeField(null=True, editable=False)
+    #: What the client was sent, byte for byte. Empty while it is a draft.
+    pdf = models.BinaryField(default=bytes, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["number", "version"], name="uniq_crm_quote_version")
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def name(self):
+        return self.number if self.version == 1 else f"{self.number} v{self.version}"
+
+    @property
+    def total_one_time(self):
+        return self.subtotal_one_time + self.tax_one_time
+
+    @property
+    def total_monthly(self):
+        return self.subtotal_monthly + self.tax_monthly
+
+
+class QuoteLine(models.Model):
+    quote = models.ForeignKey(Quote, on_delete=models.CASCADE, related_name="lines")
+    order = models.PositiveSmallIntegerField(default=0, editable=False)
+    catalog_item = models.ForeignKey(
+        CatalogItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    description = models.TextField(max_length=1000)
+    quantity = models.DecimalField(
+        max_digits=10, decimal_places=2, default=1, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    unit_price = _price()
+    discount = _percent(default=0)
+    tax_rate = _percent(default=0)
+    recurring = models.BooleanField("every month", default=False)
+
+    class Meta:
+        ordering = ["order", "pk"]
+
+    def __str__(self):
+        return self.description[:60]
+
+    @property
+    def net(self):
+        """What the line costs before tax, rounded once."""
+        return cents(self.quantity * self.unit_price * (100 - self.discount) / 100)
+
+    @property
+    def tax(self):
+        return cents(self.net * self.tax_rate / 100)

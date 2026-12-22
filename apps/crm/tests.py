@@ -12,7 +12,7 @@ from apps.tenancy.tests.test_config_scoping import TwoOrganizations
 from apps.tenancy.tests.test_ticket_scoping import make_org
 
 from .forms import ticket_prefix
-from .models import Activity, CompanyProfile, ContactProfile, Deal, Stage
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Quote, Stage
 
 COMPANY = {"name": "Acme Ltd", "status": "lead", "payment_terms_days": 30}
 CONTACT = {"first_name": "Cy", "last_name": "Young", "email": "Cy@acme.example"}
@@ -53,6 +53,16 @@ class DoorTests(CrmCase):
             yield reverse(f"crm:{name}")
         yield reverse("crm:company_deal_create", args=["beta"])
         deal = Deal.objects.create(organization=self.org_b, title="x", stage=Stage.objects.first())
+        yield reverse("crm:quote_create", args=["beta"])
+        quote = Quote.objects.create(
+            organization=self.org_b, number="Q-1", title="x", valid_until=timezone.localdate()
+        )
+        for name in ("quote_detail", "quote_edit", "quote_file"):
+            yield reverse(f"crm:{name}", args=[quote.pk])
+        for name in ("quote_list", "quote_new", "settings", "settings_logo", "tax_rate_create"):
+            yield reverse(f"crm:{name}")
+        for name in ("catalog", "catalog_create"):
+            yield reverse(f"crm:{name}")
         for name in ("deal_detail", "deal_edit", "deal_move"):
             yield reverse(f"crm:{name}", args=[deal.pk])
         task = Activity.objects.create(organization=self.org_b, kind="task", subject="x")

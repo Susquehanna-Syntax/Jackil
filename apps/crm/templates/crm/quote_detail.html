@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{{ quote.name }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ quote.title }}</div>
+    <div class="crm-sub">{% include "crm/_quote_status.html" %} {{ quote.name }}</div>
+  </div>
+  <div class="crm-buttons">
+    <form method="post" action="{% url 'crm:quote_duplicate' quote.pk %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Duplicate" %}</button></form>
+    <a href="{% url 'crm:quote_file' quote.pk %}" class="btn btn-outline" target="_blank" rel="noopener">{% translate "View PDF" %}</a>
+    {% if quote.status == "draft" %}
+    <a href="{% url 'crm:quote_edit' quote.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <form method="post" action="{% url 'crm:quote_sent' quote.pk %}" data-confirm="{% translate 'Mark it as sent? It cannot be changed after that, only replaced by a new version.' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Mark as sent" %}</button></form>
+    {% elif may_revise and not newer %}
+    <form method="post" action="{% url 'crm:quote_revise' quote.pk %}">{% csrf_token %}<button class="btn btn-lav">{% translate "New version" %}</button></form>
+    {% endif %}
+  </div>
+</div>
+{% if newer %}<div class="message">{% translate "A newer version has replaced this one:" %} <a href="{% url 'crm:quote_detail' newer.pk %}">{{ newer.name }}</a></div>{% endif %}
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    {% if quote.intro %}<section class="form-card">{{ quote.intro|linebreaks }}</section>{% endif %}
+    <section class="form-card crm-card">
+      <h2 class="form-card-title">{% translate "Lines" %}</h2>
+      {% if lines %}
+      <table class="rt-table crm-table">
+        <thead><tr><th>{% translate "Description" %}</th><th class="crm-end">{% translate "Quantity" %}</th><th class="crm-end">{% translate "Price" %}</th><th class="crm-end">{% translate "Discount" %}</th><th class="crm-end">{% translate "Tax" %}</th><th class="crm-end">{% translate "Amount" %}</th></tr></thead>
+        <tbody>{% for line in lines %}<tr>
+          <td>{{ line.description|linebreaksbr }}{% if line.recurring %}<div class="crm-sub">{% translate "Every month" %}</div>{% endif %}</td>
+          <td class="crm-end">{{ line.quantity|plain }}</td><td class="crm-end">{{ line.unit_price|money }}</td>
+          <td class="crm-end">{% if line.discount %}{{ line.discount|plain }}%{% endif %}</td><td class="crm-end">{% if line.tax_rate %}{{ line.tax_rate|plain }}%{% endif %}</td>
+          <td class="crm-end">{{ line.net|money }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="form-card-hint">{% translate "No lines yet." %}</p>{% endif %}
+    </section>
+    {% if quote.terms %}<section class="form-card"><h2 class="form-card-title">{% translate "Terms" %}</h2>{{ quote.terms|linebreaks }}</section>{% endif %}
+  </div>
+  <aside class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Total" %}</h2>
+      <dl class="crm-facts">
+        {% if quote.total_one_time or not quote.total_monthly %}<dt>{% translate "One-time" %}</dt><dd>{{ quote.total_one_time|money }}{% if quote.tax_one_time %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_one_time|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
+        {% if quote.total_monthly %}<dt>{% translate "Every month" %}</dt><dd>{{ quote.total_monthly|money }}{% if quote.tax_monthly %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_monthly|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Details" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Valid until" %}</dt><dd>{{ quote.valid_until|date:"j M Y" }}</dd>
+        {% if quote.sent_at %}<dt>{% translate "Sent" %}</dt><dd>{{ quote.sent_at|date:"j M Y, H:i" }}</dd>{% endif %}
+        {% if quote.contact %}<dt>{% translate "Contact" %}</dt><dd>{{ quote.contact.get_full_name|default:quote.contact.username }}</dd>{% endif %}
+        {% if quote.deal %}<dt>{% translate "Deal" %}</dt><dd><a href="{% url 'crm:deal_detail' quote.deal.pk %}">{{ quote.deal.title }}</a></dd>{% endif %}
+        {% if quote.created_by %}<dt>{% translate "Written by" %}</dt><dd>{{ quote.created_by.get_full_name|default:quote.created_by.username }}</dd>{% endif %}
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

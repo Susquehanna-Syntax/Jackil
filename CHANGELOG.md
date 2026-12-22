@@ -126,6 +126,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one-time and monthly amounts, and see what the open ones should bring in each of the
   next six months. Winning a deal makes the company a client. `CRM_CURRENCY` sets the
   currency.
+- **CRM: quotes** (SQSY Business). Write a quote from a catalog of your services, with
+  one-time and monthly lines, discounts and tax, and open it as a PDF with your logo.
+  Quotes are numbered without gaps, and one that was sent is only replaced by a new
+  version. New dependency: `fpdf2`.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a

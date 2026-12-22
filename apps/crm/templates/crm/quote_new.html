@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "New quote" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:quote_list' %}">← {% translate "Quotes" %}</a>
+<div class="page-title">{% translate "New quote" %}</div>
+<form method="get" class="crm-form">
+  <div class="form-card"><div class="form-group">
+    <label class="form-label" for="company">{% translate "Company" %}</label>
+    <select class="form-select" name="company" id="company" required>
+      {% for company in companies %}<option value="{{ company.slug }}">{{ company.name }}</option>{% endfor %}
+    </select>
+  </div></div>
+  <button class="btn btn-lav">{% translate "Continue" %}</button>
+</form>
+{% endblock %}

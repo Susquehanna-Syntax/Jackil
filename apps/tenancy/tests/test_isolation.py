@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import Department
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
-from apps.crm.models import Activity, Deal, Stage
+from apps.crm.models import Activity, Deal, Quote, Stage
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -63,6 +63,13 @@ ROWS = {
     "crm:deal_edit": lambda t: [t.deal.pk],
     "crm:deal_move": lambda t: [t.deal.pk],
     "crm:deal_delete": lambda t: [t.deal.pk],
+    "crm:quote_create": lambda t: [t.org_b.slug],
+    "crm:quote_detail": lambda t: [t.quote.pk],
+    "crm:quote_edit": lambda t: [t.quote.pk],
+    "crm:quote_file": lambda t: [t.quote.pk],
+    "crm:quote_sent": lambda t: [t.quote.pk],
+    "crm:quote_revise": lambda t: [t.quote.pk],
+    "crm:quote_duplicate": lambda t: [t.quote.pk],
     "crm:activity_edit": lambda t: [t.activity.pk],
     "crm:activity_delete": lambda t: [t.activity.pk],
     "crm:follow_up_done": lambda t: [t.activity.pk],
@@ -214,6 +221,8 @@ LISTS = {
     "crm:company_list": (_none, ""),
     "crm:follow_ups": (_none, ""),
     "crm:pipeline": (_none, ""),
+    "crm:quote_list": (_none, ""),
+    "crm:quote_new": (_none, ""),
     "crm:forecast": (_none, ""),
     "crm:deal_create": (_none, ""),
     "timetracking:report-csv": (_none, ""),
@@ -262,6 +271,14 @@ SHARED = {
     "tenancy:switch_org",
     "tickets:saved_view_create",
     "wiki:preview",
+    # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
+    "crm:settings",
+    "crm:settings_logo",
+    "crm:tax_rate_create",
+    "crm:tax_rate_edit",
+    "crm:catalog",
+    "crm:catalog_create",
+    "crm:catalog_edit",
     "crm:company_create",  # for the default organization's admins; apps/crm/tests.py
 }
 
@@ -317,6 +334,9 @@ class IsolationTests(OneOfEach):
         self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
         self.deal = Deal.objects.create(
             organization=org, title="Beta deal", stage=Stage.objects.first()
+        )
+        self.quote = Quote.objects.create(
+            organization=org, number="Q-1", title="Beta quote", valid_until=timezone.localdate()
         )
         self.activity = Activity.objects.create(
             organization=org,

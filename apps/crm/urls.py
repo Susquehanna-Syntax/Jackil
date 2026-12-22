@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import quote_views, views
 
 app_name = "crm"
 
@@ -21,6 +21,22 @@ urlpatterns = [
     path("deals/<int:pk>/edit/", views.deal_edit, name="deal_edit"),
     path("deals/<int:pk>/move/", views.deal_move, name="deal_move"),
     path("deals/<int:pk>/delete/", views.deal_delete, name="deal_delete"),
+    path("company/<slug:slug>/quotes/new/", quote_views.quote_create, name="quote_create"),
+    path("quotes/", quote_views.quote_list, name="quote_list"),
+    path("quotes/new/", quote_views.quote_new, name="quote_new"),
+    path("quotes/<int:pk>/", quote_views.quote_detail, name="quote_detail"),
+    path("quotes/<int:pk>/edit/", quote_views.quote_edit, name="quote_edit"),
+    path("quotes/<int:pk>/pdf/", quote_views.quote_file, name="quote_file"),
+    path("quotes/<int:pk>/sent/", quote_views.quote_sent, name="quote_sent"),
+    path("quotes/<int:pk>/revise/", quote_views.quote_revise, name="quote_revise"),
+    path("quotes/<int:pk>/duplicate/", quote_views.quote_duplicate, name="quote_duplicate"),
+    path("settings/", quote_views.crm_settings, name="settings"),
+    path("settings/logo/", quote_views.settings_logo, name="settings_logo"),
+    path("settings/tax/new/", quote_views.tax_rate_edit, name="tax_rate_create"),
+    path("settings/tax/<int:pk>/", quote_views.tax_rate_edit, name="tax_rate_edit"),
+    path("catalog/", quote_views.catalog, name="catalog"),
+    path("catalog/new/", quote_views.catalog_edit, name="catalog_create"),
+    path("catalog/<int:pk>/", quote_views.catalog_edit, name="catalog_edit"),
     path("follow-ups/", views.follow_ups, name="follow_ups"),
     path("follow-ups/<int:pk>/done/", views.follow_up_done, name="follow_up_done"),
     path("activity/<int:pk>/", views.activity_edit, name="activity_edit"),

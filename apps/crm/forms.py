@@ -1,8 +1,11 @@
+import io
 import re
+from datetime import timedelta
 
 from django import forms
 from django.db import transaction
 from django.utils import timezone
+from PIL import Image, UnidentifiedImageError
 
 from apps.accounts.models import User
 from apps.inbox.ingest import get_or_create_requester
@@ -11,7 +14,18 @@ from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
 
 from . import deals
-from .models import Activity, CompanyProfile, ContactProfile, Deal, Stage
+from .models import (
+    Activity,
+    CatalogItem,
+    CompanyProfile,
+    ContactProfile,
+    CrmSettings,
+    Deal,
+    Quote,
+    QuoteLine,
+    Stage,
+    TaxRate,
+)
 
 
 def _style(fields):
@@ -67,6 +81,8 @@ class CompanyForm(forms.ModelForm):
         self.fields["account_owner"].queryset = staff_of(staff_in).order_by("username")
         if self.instance.organization_id:
             self.fields["name"].initial = self.instance.organization.name
+        else:
+            self.initial["payment_terms_days"] = CrmSettings.get_solo().payment_terms_days
         if not can_rename:
             del self.fields["name"]
         _style(self.fields)
@@ -297,3 +313,166 @@ class MoveForm(forms.Form):
             # Everything is checked there, so there is nothing left for a save().
             deals.move(self.deal, data["stage"], self.user, data["lost_reason"])
         return data
+
+
+class QuoteForm(forms.ModelForm):
+    class Meta:
+        model = Quote
+        fields = ["title", "valid_until", "contact", "deal", "intro", "terms"]
+        widgets = {
+            "valid_until": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "intro": forms.Textarea(attrs={"rows": 3}),
+            "terms": forms.Textarea(attrs={"rows": 6}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["contact"].queryset = people_at(self.instance.organization)
+        self.fields["deal"].queryset = Deal.objects.for_org(self.instance.organization)
+        if self.instance.pk is None:
+            own = CrmSettings.get_solo()
+            self.initial["terms"] = own.default_terms
+            self.initial["valid_until"] = timezone.localdate() + timedelta(
+                days=own.quote_valid_days
+            )
+        _style(self.fields)
+
+
+class LineForm(forms.ModelForm):
+    class Meta:
+        model = QuoteLine
+        fields = [
+            "catalog_item",
+            "description",
+            "quantity",
+            "unit_price",
+            "discount",
+            "tax_rate",
+            "recurring",
+        ]
+        labels = {"discount": "Discount %", "tax_rate": "Tax %", "unit_price": "Price"}
+        widgets = {
+            "catalog_item": forms.HiddenInput,
+            "description": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A percentage reads better without the zeros it is stored with.
+        for name in ("discount", "tax_rate", "quantity"):
+            if self.initial.get(name) is not None:
+                self.initial[name] = f"{self.initial[name].normalize():f}"
+        _style({name: self.fields[name] for name in self.fields if name != "catalog_item"})
+
+
+class BaseLines(forms.BaseFormSet):
+    def lines(self):
+        """The rows that were filled in, in the order they are on the page."""
+        return [
+            form.instance
+            for form in self.forms
+            if form.cleaned_data and not form.cleaned_data.get("DELETE")
+        ]
+
+    def clean(self):
+        if any(self.errors):
+            return
+        most = 10 ** (Quote.TOTAL["max_digits"] - Quote.TOTAL["decimal_places"] - 1)
+        if sum(line.net + line.tax for line in self.lines()) >= most:
+            raise forms.ValidationError("That is more than a quote can hold.")
+
+
+MAX_LINES = 200
+QuoteLines = forms.formset_factory(
+    LineForm,
+    formset=BaseLines,
+    extra=0,
+    can_delete=True,
+    max_num=MAX_LINES,
+    validate_max=True,
+    absolute_max=MAX_LINES,
+)
+
+
+class CatalogForm(forms.ModelForm):
+    class Meta:
+        model = CatalogItem
+        fields = ["name", "kind", "unit_price", "tax_rate", "active", "description"]
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+        help_texts = {"description": "What a quote says. Leave it empty to use the name."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _style(self.fields)
+
+
+class TaxRateForm(forms.ModelForm):
+    class Meta:
+        model = TaxRate
+        fields = ["name", "percent", "is_default"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _style(self.fields)
+
+
+MAX_LOGO = 2 * 1024 * 1024
+
+
+class SettingsForm(forms.ModelForm):
+    new_logo = forms.FileField(
+        label="Logo", required=False, help_text="PNG, JPEG or WebP, up to 2 MB."
+    )
+    remove_logo = forms.BooleanField(label="Remove the logo", required=False)
+
+    class Meta:
+        model = CrmSettings
+        fields = [
+            "name",
+            "email",
+            "phone",
+            "tax_id",
+            "payment_terms_days",
+            "quote_valid_days",
+            "address",
+            "default_terms",
+        ]
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "default_terms": forms.Textarea(attrs={"rows": 8}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.logo:
+            del self.fields["remove_logo"]
+        _style(self.fields)
+        self.fields["new_logo"].widget.attrs["accept"] = "image/png,image/jpeg,image/webp"
+
+    def clean_new_logo(self):
+        """The picture drawn again as a small PNG: nothing else in the file is kept."""
+        upload = self.cleaned_data["new_logo"]
+        if not upload:
+            return None
+        if upload.size > MAX_LOGO:
+            raise forms.ValidationError("Use a picture of 2 MB or less.")
+        try:
+            image = Image.open(upload, formats=["PNG", "JPEG", "WEBP"])
+            # The size is in the header. A small file can hold a picture that
+            # would fill the memory, so look before decoding it.
+            if image.width * image.height > 25_000_000:
+                raise forms.ValidationError("Use a picture with fewer pixels.")
+            image = image.convert("RGBA")
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+            raise forms.ValidationError("That is not a picture we can read.") from exc
+        image.thumbnail((900, 300))
+        png = io.BytesIO()
+        image.save(png, "PNG", optimize=True)
+        return png.getvalue()
+
+    def save(self, commit=True):
+        if self.cleaned_data.get("new_logo"):
+            self.instance.logo = self.cleaned_data["new_logo"]
+        elif self.cleaned_data.get("remove_logo"):
+            self.instance.logo = b""
+        return super().save(commit)

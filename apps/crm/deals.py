@@ -1,13 +1,14 @@
 """Moving deals through the pipeline, and what the open ones are likely to bring."""
 
 from collections import defaultdict
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from .models import CompanyProfile, Deal, DealEvent, Stage
+from .numbers import cents
 
 MONTHS = 6
 
@@ -44,10 +45,6 @@ def move(deal, stage, actor, lost_reason=""):
         company = CompanyProfile.objects.filter(organization=deal.organization_id)
         company.exclude(status="client").update(status="client", updated_at=timezone.now())
     return deal
-
-
-def cents(amount):
-    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def forecast(deals, today):

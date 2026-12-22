@@ -26,6 +26,13 @@
       </div>
       {% if tasks %}{% include "crm/_tasks.html" %}{% else %}<p class="form-card-hint">{% translate "Nothing planned." %}</p>{% endif %}
     </section>
+    <section class="form-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Quotes" %}</h2>
+        <a href="{% url 'crm:quote_create' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "New quote" %}</a>
+      </div>
+      {% if quotes %}{% include "crm/_quotes.html" %}{% else %}<p class="form-card-hint">{% translate "No quotes yet." %}</p>{% endif %}
+    </section>
     {% if activities %}<section class="form-card">
       <h2 class="form-card-title">{% translate "Activity" %}</h2>
       <ol class="crm-timeline">{% for row in activities %}<li>{% include "crm/timeline/activity.html" %}<time datetime="{{ row.done_at|date:'c' }}">{{ row.done_at|date:"j M Y, H:i" }}</time></li>{% endfor %}</ol>

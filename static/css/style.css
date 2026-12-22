@@ -2808,3 +2808,20 @@ a { text-decoration: none; }
 .crm-col .bd-card-foot .crm-sub { margin-top: 0; }
 .crm-col .bd-card-foot .crm-sub:empty { display: none; }
 .crm-table tfoot th { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text-1); }
+.crm-wide { max-width: 1000px; }
+.crm-line { padding: 20px 0; border-top: 1px solid var(--border); }
+.crm-line:first-child { border-top: 0; }
+.crm-line-row { display: grid; grid-template-columns: repeat(4, minmax(80px, 1fr)) auto minmax(90px, auto) auto; gap: 14px; align-items: start; }
+.crm-line-row .crm-check, .crm-line-sum { margin: 32px 0 0; }
+.crm-line-row .btn { margin-top: 26px; }
+.crm-line-sum { text-align: right; font-size: 14px; }
+.crm-totals { display: grid; grid-template-columns: 1fr auto; gap: 10px 26px; margin: 20px 0 0; padding-top: 20px; border-top: 1px solid var(--border); font-size: 14px; text-align: right; }
+.crm-totals dt { color: var(--text-2); }
+.crm-totals dd { margin: 0; font-weight: 600; min-width: 100px; }
+.crm-logo { max-width: 300px; max-height: 100px; }
+@media (max-width: 760px) { .crm-line-row { grid-template-columns: 1fr 1fr; } .crm-line-row .crm-check, .crm-line-sum, .crm-line-row .btn { margin-top: 0; } }
+.crm-card-head .crm-buttons { flex-wrap: nowrap; }
+.crm-card-head .form-select { width: 230px; }
+.crm-line-what { margin-bottom: 14px; }
+.crm-logo { background: #fff; padding: 12px; border-radius: var(--r-sm); }
+@media (max-width: 760px) { .crm-card-head:has(.form-select) { flex-direction: column; align-items: stretch; } .crm-card-head .form-select { width: 100%; } }

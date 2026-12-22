@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ title }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url back %}">← {{ back_name }}</a>
+<div class="page-title">{{ title }}</div>
+<form method="post" class="crm-form">{% csrf_token %}{% include "crm/_fields.html" %}
+  <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
+</form>
+{% if deletes %}
+<div class="crm-actions"><form method="post" data-confirm="{% translate 'Delete this tax rate? Quotes keep the percentage they have.' %}">{% csrf_token %}<input type="hidden" name="delete" value="1"><button class="btn btn-outline">{% translate "Delete" %}</button></form></div>
+{% endif %}
+{% endblock %}
