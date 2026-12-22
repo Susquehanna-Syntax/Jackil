@@ -16,6 +16,24 @@ const JackilModal = {
     return Array.from((root || document).querySelectorAll(sel));
   },
 
+  _tones: ['rose', 'lavender', 'mint', 'peach', 'sky', 'lemon', 'coral', 'teal'],
+
+  /* The header's colour band (SQSY design language): rose when the dialog's
+     main action is destructive, else the data-tone of the dialog or of whatever
+     opened it, else the page's sidebar group ("page"). A dialog opened over
+     another gets none, so the colour still belongs to the one underneath. */
+  _band(el) {
+    if (this.stack.length > 1) {
+      delete el.dataset.band;
+      return;
+    }
+    const opener = this._last.trigger;
+    const lent = opener && opener.closest && opener.closest('[data-tone]');
+    const tone = el.dataset.tone
+      || (el.querySelector('.modal-footer .btn-rose') ? 'rose' : lent && lent.dataset.tone);
+    el.dataset.band = this._tones.includes(tone) ? tone : 'page';
+  },
+
   open(id, trigger) {
     const el = typeof id === 'string' ? document.getElementById(id) : id;
     if (!el) return;
@@ -28,6 +46,7 @@ const JackilModal = {
     // anything reads it.
     const write = this._text[el.id];
     if (write) write(el);
+    this._band(el);
     // Park focus on the first control that can take it — otherwise Esc has no
     // listener to reach inside an overlay the click never focused.
     const field = el.querySelector('input:not([type=hidden]), select, textarea, button');

@@ -9,13 +9,14 @@ import io
 import json
 import smtplib
 import socket
+import ssl
 import threading
 import urllib.error
 from unittest.mock import patch
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from django.core.mail import get_connection
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import User
@@ -146,7 +147,26 @@ class PollTests(GmailCase):
         box = self.inbox(imap_host="imap.old.example", imap_port=143, imap_use_ssl=False)
         with patch("apps.inbox.poller.imaplib.IMAP4_SSL") as server:
             open_mailbox(box)
-        server.assert_called_once_with("imap.gmail.com", 993)
+        self.assertEqual(server.call_args.args, ("imap.gmail.com", 993))
+
+    @override_settings(IMAP_VERIFY_CERTIFICATES=False)
+    def test_the_certificate_is_checked_whatever_the_setting(self):
+        with patch("apps.inbox.poller.imaplib.IMAP4_SSL") as server:
+            open_mailbox(self.inbox())
+        context = server.call_args.kwargs["ssl_context"]
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_a_password_inbox_checks_it_unless_told_not_to(self):
+        box = self.inbox(connected=False, imap_host="imap.own.example")
+        for setting, mode in ((True, ssl.CERT_REQUIRED), (False, ssl.CERT_NONE)):
+            with (
+                self.settings(IMAP_VERIFY_CERTIFICATES=setting),
+                patch("apps.inbox.poller.imaplib.IMAP4_SSL") as server,
+            ):
+                open_mailbox(box)
+            self.assertEqual(server.call_args.args, ("imap.own.example", 993))
+            self.assertEqual(server.call_args.kwargs["ssl_context"].verify_mode, mode)
 
     def test_it_is_polled_without_an_imap_server_filled_in(self):
         self.inbox()

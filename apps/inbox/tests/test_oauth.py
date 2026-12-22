@@ -204,7 +204,7 @@ class PollTests(MicrosoftCase):
         # Settings left from its password days must not receive the token.
         inbox = self._inbox(imap_host="imap.old-provider.example", imap_use_ssl=False)
         cls, conn = self._poll()
-        cls.assert_called_once_with("outlook.office365.com", 993)
+        self.assertEqual(cls.call_args.args, ("outlook.office365.com", 993))
         conn.login.assert_not_called()
         mechanism, respond = conn.authenticate.call_args[0]
         self.assertEqual(mechanism, "XOAUTH2")
@@ -237,7 +237,7 @@ class PollTests(MicrosoftCase):
             imap_password="hunter2",
         )
         cls, conn = self._poll()
-        cls.assert_called_once_with("imap.example.com", 993)
+        self.assertEqual(cls.call_args.args, ("imap.example.com", 993))
         conn.login.assert_called_once_with("agent", "hunter2")
         conn.authenticate.assert_not_called()
 

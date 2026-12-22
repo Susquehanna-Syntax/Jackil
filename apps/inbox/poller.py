@@ -12,6 +12,7 @@ with BODY.PEEK[] and flagged \\Seen only once imported.
 import hashlib
 import imaplib
 import re
+import ssl
 import uuid
 from datetime import timedelta
 
@@ -64,10 +65,17 @@ def poll_one(inbox, out=None, force=False):
 
 
 def connect(inbox):
+    # Without a context of ours, imaplib takes any certificate from anybody.
     if inbox.oauth_provider:
-        return imaplib.IMAP4_SSL(*inbox.oauth_provider.imap_server)
-    cls = imaplib.IMAP4_SSL if inbox.imap_use_ssl else imaplib.IMAP4
-    return cls(inbox.imap_host, inbox.imap_port)
+        trusted = ssl.create_default_context()
+        return imaplib.IMAP4_SSL(*inbox.oauth_provider.imap_server, ssl_context=trusted)
+    if not inbox.imap_use_ssl:
+        return imaplib.IMAP4(inbox.imap_host, inbox.imap_port)
+    context = ssl.create_default_context()
+    if not settings.IMAP_VERIFY_CERTIFICATES:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return imaplib.IMAP4_SSL(inbox.imap_host, inbox.imap_port, ssl_context=context)
 
 
 def _sign_in(conn, inbox, token):

@@ -20,6 +20,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   3. Uploads used to live in `./media` in the checkout. Copy them in:
      `docker compose cp ./media/. web:/app/media/`, then run the `chown`
      command below.
+- **The certificate of an IMAP server is now checked.** An inbox on a mail server
+  with a self-made or expired certificate stops being polled, and its last poll
+  status says so. Give the server a valid certificate, or set
+  `IMAP_VERIFY_CERTIFICATES=0`.
 - #10: **The image no longer runs as root.** It runs as UID 10001, so a media
   volume from an older version has to change owner once:
   `docker compose run --rm --no-deps -u root --entrypoint chown web -R 10001:10001 /app/media`.
@@ -248,6 +252,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   deadlines. (#48)
 - The report card **Tickets by client** counts what each client company opened,
   had solved and still has open. It comes with the CRM. (#55)
+- Dialogs have a header in the color of the page, and a red one when the main
+  button deletes something.
 - Reports by email, daily or weekly, with each card attached as CSV, and three
   new cards: agent performance, backlog age and department breakdown. From
   cron, add `python manage.py send_scheduled_reports`. (#55)
