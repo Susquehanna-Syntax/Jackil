@@ -102,6 +102,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are listed in it with a link to the ticket. The link starts with `SITE_URL`,
   so set that to the address your customers use.
 
+- #48: **Warnings before a missed SLA target start with the upgrade.** Each open ticket that
+  has already used 75% of its time gets one warning at the first SLA check. To avoid that,
+  start only the `web` service, set "Warn at" to 100 in your SLA policies, then start the rest.
+
 ### Fixed
 
 - A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
