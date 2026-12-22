@@ -227,14 +227,14 @@ def _attribute(attributes: dict, key: str) -> str:
 
 
 def _synced_account(cfg, attributes):
-    """The account the directory sync made for this address, unless somebody
+    """The account the directory sync made for this person, unless somebody
     has signed in to it already."""
     from apps.imports.directory_sync import account_for
 
-    email = _attribute(attributes, cfg.email_attribute).strip()
-    if not cfg.link_synced_accounts or not email:
+    directory_id = _attribute(attributes, cfg.directory_id_attribute).strip()
+    if not cfg.link_synced_accounts or not directory_id:
         return None
-    user = account_for(email)
+    user = account_for(directory_id)
     if user is None or SamlIdentity.objects.filter(user=user).exists():
         return None
     logger.info("linked synced user %s to its first SAML sign-in", user.pk)

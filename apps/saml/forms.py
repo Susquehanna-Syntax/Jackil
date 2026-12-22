@@ -18,6 +18,7 @@ class SamlConfigForm(forms.ModelForm):
             "new_user_role",
             "allow_new_users",
             "link_synced_accounts",
+            "directory_id_attribute",
         ]
         widgets = {
             "idp_entity_id": forms.TextInput(
@@ -35,6 +36,7 @@ class SamlConfigForm(forms.ModelForm):
             ),
             "email_attribute": forms.TextInput(attrs={"class": "form-input"}),
             "name_attribute": forms.TextInput(attrs={"class": "form-input"}),
+            "directory_id_attribute": forms.TextInput(attrs={"class": "form-input"}),
             "new_user_role": forms.Select(attrs={"class": "form-input"}),
         }
 

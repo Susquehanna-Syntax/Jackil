@@ -42,16 +42,19 @@ def sync(source, people, organization, *, deactivate_missing=False, allow_many=F
     return report
 
 
-def account_for(email):
-    """The account a directory sync created for *email*. None for one that was
-    here before or has a password of its own."""
-    user = User.objects.filter(email__iexact=email).first()
-    if user is None or user.has_usable_password():
-        return None
+def account_for(directory_id):
+    """The account a directory sync created for the person with this id there.
+    None for one that was here before or has a password of its own."""
     made = ExternalRecord.objects.filter(
-        source__in=SOURCES, model="user", object_id=user.pk, created=True
+        source__in=SOURCES,
+        model="user",
+        external_id__iexact=fitting_id(directory_id),
+        created=True,
     )
-    return user if made.exists() else None
+    users = User.objects.filter(pk__in=made.values("object_id"))
+    if len(users) != 1 or users[0].has_usable_password():
+        return None
+    return users[0]
 
 
 def _sync_person(person, records, organization, source):

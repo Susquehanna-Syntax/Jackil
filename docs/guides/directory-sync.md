@@ -42,9 +42,12 @@ synced person's first SAML sign-in would make a second account. Turn on **Sign
 people in to the account the directory sync made for them** under Settings,
 SSO. With "Allow new users" off as well, only people from the directory get in.
 
-Turn it on only if people cannot change the address your identity provider
-sends. It never opens an account that has a password, that was here before the
-sync, or that somebody has signed in to with SAML. Civil sign-in does not have
+People are matched by their id in the directory, never by address. Entra ID
+sends it by itself. With LDAP, set **Directory id attribute** to an attribute in
+which your identity provider sends the `objectGUID` (as text, like
+`6f9619ff-8b86-d011-b42d-00c04fc964ff`) or the `entryUUID`. It never opens an
+account that has a password, that was here before the sync, or that somebody has
+signed in to with SAML. Civil sign-in does not have
 this setting.
 
 ## Entra ID

@@ -58,7 +58,13 @@
 
     <div class="form-group">
       <label class="check-field">{{ form.link_synced_accounts }} <span>Sign people in to the account the directory sync made for them</span></label>
-      <div class="form-card-hint">Goes by the email address your provider sends, on the first sign-in only. Turn it on only if people cannot change that address themselves. Accounts that have a password, or were here before the sync, are never used.</div>
+      <div class="form-card-hint">On the first sign-in only, by the person’s id in the directory. Accounts that have a password, or were here before the sync, are never used.</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_directory_id_attribute">Directory id attribute</label>
+      {{ form.directory_id_attribute }}
+      <div class="form-card-hint">Entra ID sends this one by itself. For LDAP, have your provider send the objectGUID or entryUUID as text.</div>
     </div>
 
     <button type="submit" class="btn btn-lav">Save</button>
