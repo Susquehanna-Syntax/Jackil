@@ -26,9 +26,11 @@ class TicketViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
     def get_queryset(self):
-        qs = Ticket.objects.select_related(
-            "created_by", "assigned_to", "department"
-        ).prefetch_related("tags")
+        qs = (
+            Ticket.objects.for_org(self.request.organization)
+            .select_related("created_by", "assigned_to", "department")
+            .prefetch_related("tags")
+        )
         status_param = self.request.query_params.get("status")
         priority = self.request.query_params.get("priority")
         if status_param:
@@ -38,7 +40,9 @@ class TicketViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user, source="api")
+        serializer.save(
+            created_by=self.request.user, source="api", organization=self.request.organization
+        )
 
     def perform_update(self, serializer):
         # Status and priority go through the service so every path records the

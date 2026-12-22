@@ -1,7 +1,7 @@
 """Pure report queries over a source queryset and a date window.
 
 Every function takes the report's source — a ticket queryset for ticket
-kinds, a project queryset for project kinds, ``None`` for wiki kinds — and
+kinds, a project queryset for project kinds, a page queryset for wiki kinds — and
 returns either ``(labels, series)`` for the days and groups families —
 labels plus series, each a ``(name, values)`` pair — or ``rows``, a list of
 ``(label, number)``, for the rows family.
@@ -17,11 +17,10 @@ from django.utils import timezone
 from apps.projects import metrics
 from apps.projects.cost import total_cost
 from apps.projects.models import Issue, Project, Sprint
-from apps.projects.permissions import staff_users
 from apps.projects.views import display_name
 from apps.sla.service import resolution_status
 from apps.tickets.models import Ticket, TicketRating
-from apps.wiki.models import Page, PageVersion
+from apps.wiki.models import PageVersion
 from config.features import feature_enabled
 
 RESOLVED_STATUSES = ("resolved", "closed")
@@ -193,10 +192,10 @@ def priority_mix(tickets, start=None, end=None):
     return [(label, counts[value]) for value, label in Ticket.PRIORITY_CHOICES]
 
 
-def agent_load(tickets, start=None, end=None):
+def agent_load(tickets, start=None, end=None, *, staff):
     """Open tickets assigned per agent/admin, most loaded first."""
     loads = {}
-    for user in staff_users():
+    for user in staff:
         loads[user.pk] = [display_name(user), 0]
     for pk in (
         tickets.filter(status__in=OPEN_STATUSES)
@@ -210,7 +209,7 @@ def agent_load(tickets, start=None, end=None):
     return rows
 
 
-def agent_performance(tickets, start, end):
+def agent_performance(tickets, start, end, *, staff):
     """One dict per agent and admin, most resolved first, then by name.
 
     Each row carries: display name, tickets closed inside the window, the
@@ -223,7 +222,7 @@ def agent_performance(tickets, start, end):
         ticket__in=tickets, created_at__date__range=(start, end)
     ).select_related("ticket")
     rows = []
-    for user in staff_users():
+    for user in staff:
         mine = [t for t in resolved if t.assigned_to_id == user.pk]
         judged = [s for s in (resolution_status(t) for t in mine) if s in ("met", "breached")]
         met = sum(1 for s in judged if s == "met")
@@ -241,9 +240,9 @@ def agent_performance(tickets, start, end):
     return rows
 
 
-def agent_performance_card(tickets, start, end):
+def agent_performance_card(tickets, start, end, *, staff):
     """The registry shape of agent_performance: agent labels, four series."""
-    rows = agent_performance(tickets, start, end)
+    rows = agent_performance(tickets, start, end, staff=staff)
     series = [
         ("Resolved", [row["resolved"] for row in rows]),
         ("Median hours", [row["median_hours"] for row in rows]),
@@ -402,20 +401,24 @@ def cost_per_point(projects, start=None, end=None):
     return rows
 
 
-def wiki_activity(source, start, end):
+def wiki_activity(pages, start, end):
     """Pages created and pages edited per day inside the report's window."""
     labels = _days(start, end)
     return labels, [
-        ("Created", _counts_per_day(Page.objects.all(), "created_at", start, end, labels)),
+        ("Created", _counts_per_day(pages, "created_at", start, end, labels)),
         (
             "Edited",
             _counts_per_day(
-                PageVersion.objects.filter(number__gt=1), "created_at", start, end, labels
+                PageVersion.objects.filter(number__gt=1, page__in=pages),
+                "created_at",
+                start,
+                end,
+                labels,
             ),
         ),
     ]
 
 
-def wiki_top_pages(source, start=None, end=None):
+def wiki_top_pages(pages, start=None, end=None):
     """Rows of (page title, views) for the ten most-read pages."""
-    return [(page.title, page.views) for page in Page.objects.order_by("-views", "title")[:10]]
+    return [(page.title, page.views) for page in pages.order_by("-views", "title")[:10]]

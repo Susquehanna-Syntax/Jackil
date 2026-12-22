@@ -231,7 +231,7 @@ def ticket_detail(request, pk):
     from apps.projects.permissions import can_see_projects
 
     escalate_projects = (
-        Project.objects.filter(is_archived=False).order_by("key")
+        Project.objects.for_org(request.organization).filter(is_archived=False).order_by("key")
         if can_see_projects(request.user)
         else []
     )
@@ -794,12 +794,13 @@ def global_search(request):
 
         from apps.wiki.models import Page
 
+        own_pages = Page.objects.for_org(request.organization)
         pq = Q(title__icontains=query) | Q(summary__icontains=query) | Q(body__icontains=query)
         # Staff search the whole wiki; customers only what the help center shows.
         if permissions.is_customer(request.user):
-            pages = Page.objects.filter(is_published_to_help_center=True).filter(pq)[:10]
+            pages = own_pages.filter(is_published_to_help_center=True).filter(pq)[:10]
         else:
-            pages = Page.objects.filter(pq)[:10]
+            pages = own_pages.filter(pq)[:10]
 
     ctx = {
         "query": query,

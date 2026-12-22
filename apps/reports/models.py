@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 
 
@@ -34,6 +35,8 @@ class Report(models.Model):
     widgets = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ("name",)

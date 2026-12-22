@@ -1,8 +1,10 @@
 import re
 from dataclasses import replace
 
+from django.db.models import Q
 from django.urls import reverse
 
+from apps.links.builtin import existing_pks
 from apps.links.registry import LinkTarget, Resolver, register_type
 
 from .models import Item
@@ -19,8 +21,11 @@ class ItemResolver(Resolver):
         numeric = [int(i) for i in ids if i.isdigit()]
         return {
             str(item.pk): _target(item)
-            for item in Item.objects.filter(pk__in=numeric).select_related("kind")
+            for item in Item.objects.for_user(user).filter(pk__in=numeric).select_related("kind")
         }
+
+    def existing(self, ids: list[str], reader) -> set[str]:
+        return existing_pks(Item, ids)
 
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         if not can_view_items(user):
@@ -29,21 +34,23 @@ class ItemResolver(Resolver):
         if not term:
             return []
         items = (
-            Item.objects.filter(name__icontains=term) | Item.objects.filter(vendor__icontains=term)
-        ).select_related("kind")[:limit]
+            Item.objects.for_user(user)
+            .filter(Q(name__icontains=term) | Q(vendor__icontains=term))
+            .select_related("kind")
+        )[:limit]
         return [_target(item) for item in items]
 
     def recent(self, user, limit: int) -> list[LinkTarget]:
         if not can_view_items(user):
             return []
-        items = Item.objects.select_related("kind", "owner").order_by("name")[:limit]
+        items = Item.objects.for_user(user).select_related("kind", "owner").order_by("name")[:limit]
         return [_target(item) for item in items]
 
     def preview(self, id: str, user) -> LinkTarget | None:
         if not can_view_items(user):
             return None
         item = (
-            Item.objects.select_related("kind", "owner").filter(pk=id).first()
+            Item.objects.for_user(user).select_related("kind", "owner").filter(pk=id).first()
             if id.isdigit()
             else None
         )

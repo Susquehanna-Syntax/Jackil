@@ -1,8 +1,8 @@
 from django.db import models
-from django.utils.text import slugify
 
 from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
+from apps.tenancy.slugs import free_slug
 
 
 class CustomField(models.Model):
@@ -40,13 +40,7 @@ class CustomField(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.key:
-            base = slugify(self.label)[:140] or "field"
-            key = base
-            n = 1
-            while CustomField.objects.exclude(pk=self.pk).filter(key=key).exists():
-                n += 1
-                key = f"{base}-{n}"
-            self.key = key
+            self.key = free_slug(self, self.label, "field", field="key")
         super().save(*args, **kwargs)
 
     @property
@@ -80,13 +74,7 @@ class RequestForm(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base = slugify(self.name)[:140] or "form"
-            slug = base
-            n = 1
-            while RequestForm.objects.exclude(pk=self.pk).filter(slug=slug).exists():
-                n += 1
-                slug = f"{base}-{n}"
-            self.slug = slug
+            self.slug = free_slug(self, self.name, "form")
         super().save(*args, **kwargs)
 
     def ordered_fields(self):

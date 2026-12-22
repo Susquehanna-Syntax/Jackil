@@ -5,6 +5,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 
 from .widgets import clean_settings, default_settings
@@ -25,19 +26,23 @@ class Dashboard(models.Model):
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
     name = models.CharField(max_length=120)
-    #: The one this owner lands on. Enforced per owner by save(), not by a
+    #: The one this owner lands on. One per owner and organization by save(), not by a
     #: constraint: clearing the old default and setting the new one cannot be
     #: expressed as a single row's invariant.
     is_default = models.BooleanField(default=False)
-    #: A shared dashboard is readable by every user on the instance.
+    #: A shared dashboard is readable by all staff of its organization.
     shared = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=("owner", "name"), name="uniq_dashboard_name_per_owner"),
+            models.UniqueConstraint(
+                fields=("owner", "organization", "name"), name="uniq_dashboard_name_per_owner"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -46,7 +51,8 @@ class Dashboard(models.Model):
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         if self.is_default:
-            Dashboard.objects.filter(owner=self.owner).exclude(pk=self.pk).update(is_default=False)
+            own = Dashboard.objects.filter(owner=self.owner, organization=self.organization_id)
+            own.exclude(pk=self.pk).update(is_default=False)
 
 
 class DashboardWidget(models.Model):
@@ -92,8 +98,8 @@ STARTER_WIDGETS = [
 ]
 
 
-def starter_dashboard(user):
-    """Create this user's first dashboard, or return the one they have.
+def starter_dashboard(user, organization):
+    """Create this user's first dashboard in an organization, or return the one they have.
 
     Idempotent on purpose. It is called from a GET, and the first thing a fresh
     user's browser does is issue more than one — the page load and its first
@@ -103,7 +109,7 @@ def starter_dashboard(user):
     collision instead.
     """
     board, created = Dashboard.objects.get_or_create(
-        owner=user, name="Overview", defaults={"is_default": True}
+        owner=user, organization=organization, name="Overview", defaults={"is_default": True}
     )
     if not created:
         return board

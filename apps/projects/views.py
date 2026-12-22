@@ -47,12 +47,13 @@ def project_list(request):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
     show_archived = request.GET.get("archived") == "1"
-    projects = Project.objects.select_related("lead", "department")
+    projects = Project.objects.for_org(request.organization).select_related("lead", "department")
     projects = (
         projects.filter(is_archived=True) if show_archived else projects.filter(is_archived=False)
     )
     open_counts = dict(
-        Issue.objects.exclude(column__category="done")
+        Issue.objects.for_org(request.organization)
+        .exclude(column__category="done")
         .values("project__key")
         .annotate(n=Count("id"))
         .values_list("project__key", "n")
@@ -78,7 +79,7 @@ def project_list(request):
 def project_create(request):
     if not permissions.can_admin_projects(request.user):
         raise PermissionDenied
-    form = ProjectForm(request.POST or None)
+    form = ProjectForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         project = service.create_project(
@@ -89,6 +90,7 @@ def project_create(request):
             lead=data.get("lead"),
             department=data.get("department"),
             description=data["description"],
+            organization=request.organization,
         )
         if data["is_archived"]:
             Project.objects.filter(pk=project.pk).update(is_archived=True)
@@ -105,13 +107,13 @@ def project_create(request):
 def project_settings(request, key):
     if not permissions.can_admin_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     new_column_form = ColumnForm()
-    form = ProjectForm(instance=project)
+    form = ProjectForm(instance=project, organization=request.organization)
     if request.method == "POST":
         posted = request.POST
         if posted.get("action") != "columns":
-            form = ProjectForm(posted, instance=project)
+            form = ProjectForm(posted, instance=project, organization=request.organization)
             if form.is_valid():
                 form.save()
                 messages.success(request, f"Project “{project.key}” updated.")
@@ -214,7 +216,7 @@ def _save_columns(request, project) -> None:
 def project_detail(request, key):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     issues = project.issues.select_related("column", "assignee", "sprint")
 
     issue_type = request.GET.get("type", "").strip()
@@ -256,7 +258,7 @@ def project_detail(request, key):
         "query": query,
         "statuses": Column.CATEGORY_CHOICES,
         "types": Issue.TYPE_CHOICES,
-        "staff": permissions.staff_users(),
+        "staff": permissions.staff_users(request.organization),
         "can_see_cost": permissions.can_see_cost(request.user),
         **project_shell(request, project, "board"),
     }
@@ -267,7 +269,7 @@ def project_detail(request, key):
 def issue_create(request, key):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     form = IssueForm(request.POST or None, project=project, initial=_create_initial(request))
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
@@ -308,7 +310,8 @@ def _create_initial(request):
     parent_key = request.GET.get("parent", "").strip().upper()
     prefix, dash, number = parent_key.rpartition("-")
     if dash and number.isdigit():
-        parent = Issue.objects.filter(project__key=prefix, number=int(number)).first()
+        issues = Issue.objects.for_org(request.organization)
+        parent = issues.filter(project__key=prefix, number=int(number)).first()
         if parent is not None:
             initial["parent"] = parent.pk
     return initial
@@ -318,13 +321,8 @@ def _create_initial(request):
 def issue_detail(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related(
-            "project", "column", "assignee", "reporter", "sprint", "parent"
-        ),
-        project__key=key.upper(),
-        number=number,
+    issue = permissions.issue_or_404(
+        request, ref, "column", "assignee", "reporter", "sprint", "parent"
     )
     children = list(issue.children.select_related("column").order_by("number"))
     events = list(issue.events.select_related("actor").order_by("-created_at", "-id")[:40])
@@ -336,7 +334,9 @@ def issue_detail(request, ref):
         "comment_url": sub_url(issue, "issue_comment"),
         "parent_url": issue_url(issue.parent) if issue.parent else "",
         "is_done": issue.is_done,
-        "description_html": render_markdown(issue.description, user=request.user),
+        "description_html": render_markdown(
+            issue.description, user=request.user, organization=request.organization
+        ),
         "type_tone": TYPE_TONE.get(issue.type, "tc-sky"),
         "priority_tone": PRIORITY_TONE.get(issue.priority, "tc-sky"),
         "assignee": display_name(issue.assignee),
@@ -352,7 +352,9 @@ def issue_detail(request, ref):
             {
                 "author": display_name(comment.author),
                 "created_at": comment.created_at,
-                "body_html": render_markdown(comment.body, user=request.user),
+                "body_html": render_markdown(
+                    comment.body, user=request.user, organization=request.organization
+                ),
             }
             for comment in issue.comments.select_related("author")
         ],
@@ -379,10 +381,7 @@ def project_columns(project):
 def issue_edit(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     project = issue.project
     points_before = issue.story_points
     sprint_before = issue.sprint_id
@@ -447,10 +446,7 @@ def _apply_changes(request, issue, data, points_before, sprint_before, assignee_
 def issue_move(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     if request.method == "POST":
         posted = request.POST.get("column", "").strip()
         target = (
@@ -470,10 +466,7 @@ def issue_move(request, ref):
 def issue_comment(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     if request.method == "POST":
         body = request.POST.get("body", "").strip()
         if body:

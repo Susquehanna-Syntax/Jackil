@@ -35,7 +35,7 @@ class CsvGateTests(ReportTestCase):
         self.admin = make_user("boss", "admin")
         self.report_row = self.report([{"kind": "agent_load"}], owner=self.agent)
         self.api = APIClient()
-        self.api.force_authenticate(self.agent)
+        self.api.force_login(self.agent)
 
     def test_report_csv_needs_business(self):
         with business(False):
@@ -71,7 +71,7 @@ class CsvGateTests(ReportTestCase):
 class CsatCardTests(ReportTestCase):
     def test_csat_card_is_unavailable_in_community(self):
         api = APIClient()
-        api.force_authenticate(self.agent)
+        api.force_login(self.agent)
         with business(False):
             body = api.get("/reports/api/widgets/").json()
         self.assertFalse(body["widgets"]["csat"]["available"])
@@ -98,5 +98,5 @@ class CsatCardTests(ReportTestCase):
             "saved_views": [],
         }
         with business(False):
-            errors = validate_report(payload, self.agent)
+            errors = validate_report(payload, self.agent, self.agent.organization)
         self.assertTrue(any("SQSY Business" in e for e in errors), errors)

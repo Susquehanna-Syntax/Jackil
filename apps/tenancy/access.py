@@ -9,7 +9,11 @@ STAFF_ROLES = ("agent", "admin")
 
 
 def organizations_for(user):
-    """A customer's one home; for staff, their home and every membership."""
+    """A customer's one home; for staff, their home and every membership. Whoever
+    came with an API key is in the key's organization and no other."""
+    key_organization_id = getattr(user, "key_organization_id", None)
+    if key_organization_id is not None:
+        return Organization.objects.filter(pk=key_organization_id)
     home = Q(pk=user.organization_id)
     if user.role not in STAFF_ROLES:
         return Organization.objects.filter(home)

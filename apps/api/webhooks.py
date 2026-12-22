@@ -60,7 +60,8 @@ def _queue(event, ticket):
 
     # Only the ids: reading the secret here would make every new ticket fail
     # if it could not be decrypted.
-    hooks = list(Webhook.objects.filter(is_active=True, event=event).values_list("pk", flat=True))
+    own = Webhook.objects.filter(organization=ticket.organization_id)
+    hooks = list(own.filter(is_active=True, event=event).values_list("pk", flat=True))
     if not hooks:
         return 0
     body = json.dumps(_payload(event, ticket))

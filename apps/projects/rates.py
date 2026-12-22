@@ -15,7 +15,7 @@ from .views import display_name
 def rates_page(request):
     if not permissions.can_admin_projects(request.user):
         raise PermissionDenied
-    users = list(permissions.staff_users())
+    users = list(permissions.staff_users(request.organization))
     posted = request.POST if request.method == "POST" else None
     action = posted.get("action") if posted is not None else None
     if action == "rates":

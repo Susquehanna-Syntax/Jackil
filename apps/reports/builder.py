@@ -23,7 +23,7 @@ def report_edit(request, report_id):
     """Everything about one report, on one page. Only its owner may change it."""
     if request.user.role not in STAFF_ROLES:
         return redirect("tickets:dashboard")
-    report = visible_reports(request.user).filter(id=report_id).first()
+    report = visible_reports(request.user, request.organization).filter(id=report_id).first()
     if report is None:
         raise Http404("No such report.")
     if report.owner_id != request.user.pk:
@@ -43,7 +43,7 @@ def report_edit(request, report_id):
         widgets = [*widgets, {"kind": add_kind}]
 
     values = _values(report, post, widgets)
-    errors = validate_report(values, request.user) if post is not None else []
+    errors = validate_report(values, request.user, request.organization) if post is not None else []
     if errors:
         return _render(request, report, values, errors)
 
@@ -162,6 +162,10 @@ def _int_or_none(value):
 def _render(request, report, values, errors):
     """The editor, showing *values* — the saved ones on GET, the posted ones back."""
     user = request.user
+
+    def own(model):
+        return model.objects.for_org(request.organization)
+
     cards = []
     for index, card in enumerate(values["widgets"]):
         entry = REPORT_WIDGETS.get(card.get("kind"))
@@ -202,15 +206,15 @@ def _render(request, report, values, errors):
             "shared": values["shared"],
             "range_days": values["range_days"],
             "departments": _source_rows(
-                Department.objects.order_by("name"), lambda row: row.name, values["departments"]
+                own(Department).order_by("name"), lambda row: row.name, values["departments"]
             ),
             "projects": _source_rows(
-                Project.objects.filter(is_archived=False).order_by("key"),
+                own(Project).filter(is_archived=False).order_by("key"),
                 lambda row: f"{row.key} — {row.name}",
                 values["projects"],
             ),
             "saved_views": _source_rows(
-                SavedView.objects.filter(Q(owner=user) | Q(is_shared=True)).order_by("name"),
+                own(SavedView).filter(Q(owner=user) | Q(is_shared=True)).order_by("name"),
                 lambda row: row.name,
                 values["saved_views"],
             ),

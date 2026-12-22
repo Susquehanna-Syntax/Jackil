@@ -84,7 +84,7 @@ class VigilWidgetsTests(TestCase):
         self.addCleanup(patcher.stop)
 
     def _login(self, user):
-        self.api.force_authenticate(user)
+        self.api.force_login(user)
 
     def test_catalog_lists_vigil_widgets_in_their_own_group(self):
         self._login(self.agent)

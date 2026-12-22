@@ -23,6 +23,7 @@ from apps.inbox.models import Inbox, OutboundEmail
 from apps.reports.compute import csv_for
 from apps.reports.models import ReportSchedule
 from apps.reports.widgets import REPORT_WIDGETS
+from apps.tenancy.access import in_organization
 
 logger = logging.getLogger(__name__)
 
@@ -127,12 +128,16 @@ def _is_email(address) -> bool:
 def _retire_if_owner_gone(schedule) -> bool:
     """Deactivate and report *schedule* when its report's owner can no longer send."""
     owner = schedule.report.owner
-    if owner.is_active and owner.role in ReportSchedule.OWNER_ROLES:
+    if (
+        owner.is_active
+        and owner.role in ReportSchedule.OWNER_ROLES
+        and in_organization(owner, schedule.report.organization_id)
+    ):
         return False
     schedule.active = False
     schedule.save(update_fields=["active"])
     logger.warning(
-        "Deactivated report schedule %s: owner %s is no longer an active agent or admin.",
+        "Deactivated report schedule %s: owner %s is no longer an active agent or admin there.",
         schedule.pk,
         owner.pk,
     )

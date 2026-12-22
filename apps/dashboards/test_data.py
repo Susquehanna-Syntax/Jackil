@@ -83,7 +83,7 @@ class WidgetDataTests(TestCase):
 
     def data(self, kind, **settings):
         raw = {**default_settings(kind), **settings}
-        return widget_data(kind, raw, self.agent)["data"]
+        return widget_data(kind, raw, self.agent, self.agent.organization)["data"]
 
     # -- envelope ----------------------------------------------------------
 
@@ -93,7 +93,7 @@ class WidgetDataTests(TestCase):
             # covered against real cards in test_report_chart.
             if kind == "report_chart":
                 continue
-            payload = widget_data(kind, {}, self.agent)
+            payload = widget_data(kind, {}, self.agent, self.agent.organization)
             self.assertEqual(payload["version"], 1, kind)
             self.assertEqual(payload["shape"], spec["shape"], kind)
             validate_payload(spec["shape"], payload["data"])

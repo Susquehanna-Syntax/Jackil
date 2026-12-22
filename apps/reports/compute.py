@@ -16,12 +16,14 @@ from django.http import QueryDict
 from django.utils import timezone
 
 from apps.dashboards.contract import envelope
+from apps.projects.permissions import staff_users
 from apps.reports.access import HIDDEN_LABELS, REFUSALS, may_use
 from apps.reports.csvsafe import safe_row
 from apps.reports.models import Report
 from apps.reports.widgets import QUERIES, REPORT_WIDGETS
 from apps.tickets.filters import filter_tickets
 from apps.tickets.models import SavedView, Ticket
+from apps.wiki.models import Page
 
 STAFF_ROLES = ("agent", "admin")
 
@@ -32,16 +34,17 @@ MAX_NAME = 120
 MAX_TITLE = 80
 
 
-def visible_reports(user):
-    """Reports *user* may open: their own, plus shared ones for staff."""
+def visible_reports(user, organization):
+    """Reports of *organization* that *user* may open: their own, plus shared ones."""
     if user.role in STAFF_ROLES:
-        return Report.objects.filter(Q(owner=user) | Q(shared=True))
+        return Report.objects.for_org(organization).filter(Q(owner=user) | Q(shared=True))
     return Report.objects.none()
 
 
 def report_tickets(report, user):
     """The report's sources applied to the ticket queryset."""
-    tickets = Ticket.objects.all()
+    own = Ticket.objects.for_org(report.organization)
+    tickets = own
     departments = list(report.departments.all())
     if departments:
         tickets = tickets.filter(department__in=departments)
@@ -50,21 +53,19 @@ def report_tickets(report, user):
         pks = set()
         for view in views:
             pks.update(
-                filter_tickets(Ticket.objects.all(), QueryDict(view.query), user).values_list(
-                    "pk", flat=True
-                )
+                filter_tickets(own, QueryDict(view.query), user).values_list("pk", flat=True)
             )
         tickets = tickets.filter(pk__in=pks)
     return tickets
 
 
 def report_projects(report):
-    """The report's projects, or every project when it names none."""
+    """The report's projects, or all of its organization's when it names none."""
     from apps.projects.models import Project
 
-    projects = report.projects.all()
+    projects = report.projects.for_org(report.organization)
     if not projects.exists():
-        projects = Project.objects.filter(is_archived=False)
+        projects = Project.objects.for_org(report.organization).filter(is_archived=False)
     return projects.order_by("key")
 
 
@@ -123,10 +124,12 @@ def compute(report, index, user, today=None):
     start, end = window(report, today)
     kind = card["kind"]
     family = entry["family"]
+    # Cards with a line per person also need to know who works there.
+    extra = {"staff": staff_users(report.organization)} if entry.get("per_person") else {}
     if family in ("days", "groups"):
-        labels, series = QUERIES[kind](source, start, end)
+        labels, series = QUERIES[kind](source, start, end, **extra)
     else:
-        rows = QUERIES[kind](source, start, end)
+        rows = QUERIES[kind](source, start, end, **extra)
 
     if chart == "table":
         money = bool(entry.get("money"))
@@ -177,8 +180,10 @@ def csv_for(report, index, user, today=None):
     return out.getvalue()
 
 
-def validate_report(payload, user):
+def validate_report(payload, user, organization):
     """Plain-words errors for a builder payload; an empty list means it is good.
+
+    Sources of another organization do not exist here.
 
     A saved view is checked twice over: that the id names a view at all, and
     that it is one *you* may use — saving someone else's private view would be
@@ -202,7 +207,7 @@ def validate_report(payload, user):
     for number, card in enumerate(cards[:MAX_CARDS], start=1):
         errors.extend(_card_errors(card, number, user))
 
-    errors.extend(_source_errors(payload, user))
+    errors.extend(_source_errors(payload, user, organization))
     return errors
 
 
@@ -221,7 +226,7 @@ def _source(report, entry, user):
     if source == "projects":
         return report_projects(report)
     if source == "wiki":
-        return None
+        return Page.objects.for_org(report.organization)
     return report_tickets(report, user)
 
 
@@ -272,23 +277,23 @@ def _grid_number(card, key):
     return number
 
 
-def _source_errors(payload, user):
+def _source_errors(payload, user, organization):
     from apps.accounts.models import Department
     from apps.projects.models import Project
 
     missing = False
     for model, key in ((Department, "departments"), (Project, "projects")):
-        missing = missing or _ids_are_unknown(payload.get(key), model)
+        missing = missing or _ids_are_unknown(payload.get(key), model, organization)
 
     view_ids = _valid_ids(payload.get("saved_views"))
     if view_ids:
-        missing = missing or _ids_are_unknown(view_ids, SavedView)
+        missing = missing or _ids_are_unknown(view_ids, SavedView, organization)
     foreign_view = False
     if view_ids:
         usable = set(
-            SavedView.objects.filter(
-                Q(owner=user) | Q(is_shared=True), pk__in=view_ids
-            ).values_list("pk", flat=True)
+            SavedView.objects.for_org(organization)
+            .filter(Q(owner=user) | Q(is_shared=True), pk__in=view_ids)
+            .values_list("pk", flat=True)
         )
         foreign_view = any(pk not in usable for pk in view_ids)
 
@@ -312,11 +317,12 @@ def _valid_ids(value):
     return ids
 
 
-def _ids_are_unknown(ids, model):
+def _ids_are_unknown(ids, model, organization):
     """True when the list holds something that is not the id of a row."""
     if not isinstance(ids, (list, tuple)):
         return False
-    known = set(model.objects.filter(pk__in=_valid_ids(ids)).values_list("pk", flat=True))
+    own = model.objects.for_org(organization)
+    known = set(own.filter(pk__in=_valid_ids(ids)).values_list("pk", flat=True))
     return any(pk not in known for pk in _valid_ids(ids))
 
 

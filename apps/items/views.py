@@ -117,7 +117,12 @@ def _vigil_rows(slug: str, q: str):
     return rows, ""
 
 
-def _open_ticket_item_ids():
+def _item_or_404(request, pk):
+    items = Item.objects.for_org(request.organization)
+    return get_object_or_404(items.select_related("kind", "owner", "department"), pk=pk)
+
+
+def _open_ticket_item_ids(own_items):
     """Item pks with a link, in either direction, to a ticket still open.
 
     Two queries, one per direction; the join runs on the link table's own
@@ -125,7 +130,7 @@ def _open_ticket_item_ids():
     rather than by a foreign key. The id sets are built separately so an Item
     pk can never be matched against a ticket number that happens to equal it.
     """
-    item_pks = {str(pk) for pk in Item.objects.values_list("pk", flat=True)}
+    item_pks = {str(pk) for pk in own_items.values_list("pk", flat=True)}
     as_source = DynamicLink.objects.filter(
         source_type="item",
         target_type="ticket",
@@ -165,7 +170,8 @@ def item_list(request):
     if vigil_kind:
         vigil_rows, vigil_hint = _vigil_rows(vigil_kind, query)
 
-    items = Item.objects.select_related("kind", "owner", "department")
+    own_items = Item.objects.for_org(request.organization)
+    items = own_items.select_related("kind", "owner", "department")
     if not vigil_kind:
         if query:
             items = items.filter(
@@ -185,15 +191,15 @@ def item_list(request):
         if "unowned" in checked:
             items = items.filter(owner__isnull=True)
         if "open_tickets" in checked:
-            items = items.filter(pk__in=_open_ticket_item_ids())
+            items = items.filter(pk__in=_open_ticket_item_ids(own_items))
 
-    kinds = list(ItemKind.objects.all())
+    kinds = list(ItemKind.objects.for_org(request.organization))
     counts = {kind.pk: kind.items.count() for kind in kinds}
     tabs = [
         {
             "label": "All",
             "colour": "all",
-            "count": Item.objects.count(),
+            "count": own_items.count(),
             "url": "?",
             "active": not kind_slug,
             "value": "",
@@ -235,7 +241,7 @@ def item_list(request):
 def item_detail(request, pk):
     if not can_view_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item.objects.select_related("kind", "owner", "department"), pk=pk)
+    item = _item_or_404(request, pk)
     ctx = {
         "item": item,
         "attributes": sorted((item.attributes or {}).items()),
@@ -255,7 +261,7 @@ def item_detail(request, pk):
 def item_link_host(request, pk):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
+    item = _item_or_404(request, pk)
     host_id = (request.POST.get("host_id") or "").strip()[:64]
     if not host_id:
         item.vigil_host_id = ""
@@ -293,7 +299,7 @@ def item_link_host(request, pk):
 def item_create(request):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    form = ItemForm(request.POST or None)
+    form = ItemForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         kind = form.cleaned_data["kind"]
         # The connection is looked up once, so the answer cannot change
@@ -332,8 +338,8 @@ def _create_in_vigil(request, form, client):
 def item_edit(request, pk):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
-    form = ItemForm(request.POST or None, instance=item)
+    item = _item_or_404(request, pk)
+    form = ItemForm(request.POST or None, instance=item, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, f"Dynamic Item “{item.name}” updated.")
@@ -345,7 +351,7 @@ def item_edit(request, pk):
 def item_delete(request, pk):
     if not can_delete_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
+    item = _item_or_404(request, pk)
     if request.method == "POST":
         name = item.name
         item.delete()
@@ -362,13 +368,13 @@ def item_delete(request, pk):
 def kind_list(request):
     if not can_manage_kinds(request.user):
         raise PermissionDenied
-    form = ItemKindForm(request.POST or None)
+    form = ItemKindForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         kind = form.save()
         messages.success(request, f"Kind “{kind.name}” added.")
         return redirect("items:kind_list")
     ctx = {
-        "kinds": ItemKind.objects.annotate(item_count=Count("items")),
+        "kinds": ItemKind.objects.for_org(request.organization).annotate(item_count=Count("items")),
         "form": form,
     }
     return render(request, "items/kinds.html", ctx)
@@ -378,7 +384,7 @@ def kind_list(request):
 def kind_delete(request, pk):
     if not can_manage_kinds(request.user):
         raise PermissionDenied
-    kind = get_object_or_404(ItemKind, pk=pk)
+    kind = get_object_or_404(ItemKind.objects.for_org(request.organization), pk=pk)
     if request.method == "POST":
         if kind.items.exists():
             messages.error(request, f"“{kind.name}” still has Dynamic Items. Move them first.")

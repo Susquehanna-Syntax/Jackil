@@ -3,20 +3,17 @@ import re
 from django import forms
 from django.core.exceptions import ValidationError
 
-from apps.accounts.models import User
+from apps.tenancy.forms import TenantFormMixin
 
 from .models import Column, CostSettings, Issue, Project
+from .permissions import staff_users
 
 INPUT = {"class": "form-input"}
 SELECT = {"class": "form-select"}
 TEXTAREA = {"class": "form-textarea"}
 
 
-def staff_users():
-    return User.objects.filter(role__in=["agent", "admin"]).order_by("username")
-
-
-class ProjectForm(forms.ModelForm):
+class ProjectForm(TenantFormMixin, forms.ModelForm):
     class Meta:
         model = Project
         fields = ["key", "name", "method", "lead", "department", "description", "is_archived"]
@@ -33,7 +30,7 @@ class ProjectForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["lead"].required = False
-        self.fields["lead"].queryset = staff_users()
+        self.fields["lead"].queryset = staff_users(self.instance.organization)
         self.fields["department"].required = False
         self.fields["is_archived"].label = "Archived"
 
@@ -110,7 +107,11 @@ class IssueForm(forms.ModelForm):
             else Issue.objects.none()
         )
         self.fields["assignee"].required = False
-        self.fields["assignee"].queryset = staff_users()
+        self.fields["assignee"].queryset = (
+            staff_users(self.project.organization)
+            if self.project is not None
+            else staff_users(None)
+        )
         self.fields["labels"].required = False
         self.fields["labels"].help_text = "Comma-separated."
         self.fields["story_points"].widget.attrs["data-points-field"] = "1"

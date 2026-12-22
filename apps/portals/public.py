@@ -141,7 +141,9 @@ def _context(request, portal, query=""):
     other_forms = [form for form in form_choices(organization) if form[0] not in pinned_slugs]
     return {
         "portal": portal,
-        "intro_html": render_markdown(portal.intro, user=request.user) if portal else "",
+        "intro_html": render_markdown(portal.intro, user=request.user, organization=organization)
+        if portal
+        else "",
         "forms": forms,
         # A portal offers its own forms only (a department's portal must not
         # list another department's); /help/ with no portal offers every one.

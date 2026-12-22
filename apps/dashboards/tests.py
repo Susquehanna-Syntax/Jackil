@@ -31,7 +31,7 @@ class DashboardTests(TestCase):
         self.other = agent("bob")
 
     def _login(self, user):
-        self.client.force_authenticate(user)
+        self.client.force_login(user)
 
     def _board(self, user, name="Overview", **kwargs):
         return Dashboard.objects.create(owner=user, name=name, **kwargs)
@@ -69,7 +69,7 @@ class DashboardTests(TestCase):
 
     def test_creating_a_second_dashboard_does_not_steal_the_default(self):
         self._login(self.user)
-        starter_dashboard(self.user)
+        starter_dashboard(self.user, self.user.organization)
         second = self._board(self.user, name="NOC wall")
         resp = self.client.patch(
             reverse("dashboards:dashboard-detail", [second.id]), {"name": "NOC wall 2"}
@@ -149,7 +149,7 @@ class DashboardTests(TestCase):
     def test_a_layout_of_all_new_widgets_replaces_the_old_ones(self):
         """Widgets the client does not send are gone; ones it sends without an
         id are new."""
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         new_widgets = [
             {
@@ -175,7 +175,7 @@ class DashboardTests(TestCase):
 
     def test_a_widget_keeps_its_id_across_a_save(self):
         """Moving a widget must move it, not destroy and recreate it."""
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         before = list(board.widgets.all().order_by("y", "x"))
         payload = [
@@ -204,7 +204,7 @@ class DashboardTests(TestCase):
             self.assertEqual(after[str(w.id)].y, w.y + 1)
 
     def test_a_removed_widget_is_deleted_and_the_rest_survive(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         before = list(board.widgets.all())
         dropped = before[0]
@@ -234,7 +234,7 @@ class DashboardTests(TestCase):
 
     def test_two_saves_in_a_row_are_stable(self):
         """Save, read, save again, and the board must be the same board."""
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
 
         def save():
@@ -263,7 +263,7 @@ class DashboardTests(TestCase):
         self.assertEqual(first, second)
 
     def test_an_unknown_widget_kind_is_refused_by_name(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -275,7 +275,7 @@ class DashboardTests(TestCase):
         self.assertEqual(board.widgets.count(), 8)  # original layout intact
 
     def test_a_widget_wider_than_the_grid_is_clamped(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -294,7 +294,7 @@ class DashboardTests(TestCase):
         server grew each one to catalogue size, which reflowed the whole grid.
         A request that cannot say how big a widget is, is incomplete.
         """
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -308,7 +308,7 @@ class DashboardTests(TestCase):
     def test_a_minimum_sized_widget_survives_a_save_round_trip(self):
         """The shape of the scramble: a widget saved at its minimum must read
         back at its minimum, not at the catalogue default."""
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         spec = WIDGET_REGISTRY["ticket_list"]
         self.assertNotEqual(spec["min_w"], spec["w"], "this test is meaningless if min == default")
@@ -329,7 +329,7 @@ class DashboardTests(TestCase):
         self.assertEqual((row["w"], row["h"]), (spec["min_w"], spec["min_h"]))
 
     def test_a_widget_smaller_than_its_minimum_is_clamped(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -342,7 +342,7 @@ class DashboardTests(TestCase):
         self.assertEqual(widget.h, WIDGET_REGISTRY["ticket_list"]["min_h"])
 
     def test_unknown_settings_keys_are_dropped(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -370,7 +370,7 @@ class DashboardTests(TestCase):
         self.assertEqual(widget.settings["limit"], 7)
 
     def test_an_out_of_range_int_setting_is_clamped(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         layout = reverse("dashboards:dashboard-layout", [board.id])
         resp = self.client.put(
@@ -413,7 +413,7 @@ class DashboardTests(TestCase):
         self.assertEqual(widget.settings["limit"], 1)
 
     def test_a_choice_setting_outside_its_options_falls_back_to_the_default(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         resp = self.client.put(
             reverse("dashboards:dashboard-layout", [board.id]),
@@ -450,7 +450,7 @@ class DashboardTests(TestCase):
                 self.assertIn(field, entry, f"{kind} has no {field!r}")
 
     def test_deleting_a_dashboard_takes_its_widgets_with_it(self):
-        board = starter_dashboard(self.user)
+        board = starter_dashboard(self.user, self.user.organization)
         self._login(self.user)
         self.assertEqual(board.widgets.count(), 8)
         resp = self.client.delete(reverse("dashboards:dashboard-detail", [board.id]))
@@ -467,18 +467,18 @@ class StarterRaceTests(TestCase):
         self.user = agent("racer")
 
     def test_creating_the_starter_dashboard_twice_is_harmless(self):
-        first = starter_dashboard(self.user)
-        second = starter_dashboard(self.user)
+        first = starter_dashboard(self.user, self.user.organization)
+        second = starter_dashboard(self.user, self.user.organization)
         self.assertEqual(first.pk, second.pk)
 
     def test_the_second_attempt_does_not_duplicate_the_widgets(self):
-        starter_dashboard(self.user)
-        starter_dashboard(self.user)
+        starter_dashboard(self.user, self.user.organization)
+        starter_dashboard(self.user, self.user.organization)
         self.assertEqual(DashboardWidget.objects.filter(dashboard__owner=self.user).count(), 8)
 
     def test_listing_twice_leaves_exactly_one_dashboard(self):
         client = APIClient()
-        client.force_authenticate(self.user)
+        client.force_login(self.user)
         url = reverse("dashboards:dashboard-list")
         client.get(url)
         client.get(url)
@@ -486,7 +486,7 @@ class StarterRaceTests(TestCase):
 
     def test_a_duplicate_name_is_refused_rather_than_erroring(self):
         client = APIClient()
-        client.force_authenticate(self.user)
+        client.force_login(self.user)
         url = reverse("dashboards:dashboard-list")
         client.post(url, {"name": "Twice"}, format="json")
         resp = client.post(url, {"name": "Twice"}, format="json")
@@ -497,8 +497,8 @@ class WidgetHeightTests(TestCase):
     def setUp(self):
         self.user = agent("tall")
         self.client = APIClient()
-        self.client.force_authenticate(self.user)
-        self.board = starter_dashboard(self.user)
+        self.client.force_login(self.user)
+        self.board = starter_dashboard(self.user, self.user.organization)
         self.layout = reverse("dashboards:dashboard-layout", [self.board.id])
 
     def test_a_widget_may_be_taller_than_the_grid_is_wide(self):
@@ -528,12 +528,12 @@ class DashboardShareTests(TestCase):
     def setUp(self):
         self.owner = agent("own")
         self.other = agent("oth")
-        self.board = starter_dashboard(self.owner)
+        self.board = starter_dashboard(self.owner, self.owner.organization)
         self.url = reverse("dashboards:dashboard-share", [self.board.id])
 
     def _post(self, user, shared):
         client = APIClient()
-        client.force_authenticate(user)
+        client.force_login(user)
         return client.post(self.url, {"shared": shared}, format="json")
 
     def test_owner_can_share_and_unshare(self):
@@ -568,7 +568,7 @@ class DashboardShareTests(TestCase):
         self.board.shared = True
         self.board.save(update_fields=["shared"])
         client = APIClient()
-        client.force_authenticate(self.other)
+        client.force_login(self.other)
         detail = reverse("dashboards:dashboard-detail", [self.board.id])
         r = client.patch(detail, {"name": "hijack"}, format="json")
         self.assertEqual(r.status_code, 403)
@@ -636,7 +636,7 @@ class RegistryShapeTests(TestCase):
     def test_the_catalog_reports_the_group_for_each_widget(self):
         user = agent("cat")
         client = APIClient()
-        client.force_authenticate(user)
+        client.force_login(user)
         body = client.get(reverse("dashboards:dashboard-catalog")).json()
         self.assertEqual(len(body["widgets"]), len(WIDGET_REGISTRY))
         for entry in body["widgets"].values():
@@ -650,7 +650,7 @@ class WidgetDataEndpointTests(TestCase):
         self.agent = agent("wagent")
         self.customer = User.objects.create_user("wcust", "wc@x.com", "pw", role="customer")
         self.client = APIClient()
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
 
     def test_returns_the_envelope(self):
         resp = self.client.get(reverse("dashboards:widget-data", args=["stat_tile"]))
@@ -679,7 +679,7 @@ class WidgetDataEndpointTests(TestCase):
         self.assertEqual(resp.json(), {"error": "unknown widget kind: 'nope'"})
 
     def test_customer_gets_403(self):
-        self.client.force_authenticate(self.customer)
+        self.client.force_login(self.customer)
         resp = self.client.get(reverse("dashboards:widget-data", args=["stat_tile"]))
         self.assertEqual(resp.status_code, 403)
 
@@ -694,9 +694,9 @@ class CustomerAccessTests(TestCase):
     def setUp(self):
         self.agent = agent("staff")
         self.customer = User.objects.create_user("cust", "c@x.com", "pw", role="customer")
-        self.board = starter_dashboard(self.agent)
+        self.board = starter_dashboard(self.agent, self.agent.organization)
         self.client = APIClient()
-        self.client.force_authenticate(self.customer)
+        self.client.force_login(self.customer)
 
     def test_customer_gets_403_from_every_endpoint(self):
         list_url = reverse("dashboards:dashboard-list")
@@ -736,7 +736,7 @@ class SavedViewOptionsTests(TestCase):
         self.url = reverse("dashboards:dashboard-options-saved-view")
 
     def _login(self, user):
-        self.client.force_authenticate(user)
+        self.client.force_login(user)
 
     def test_lists_own_and_shared_views_with_all_open_first(self):
         self._login(self.alice)
@@ -772,8 +772,8 @@ class SavedViewSettingTests(TestCase):
     def setUp(self):
         self.user = agent("sv-clean")
         self.client = APIClient()
-        self.client.force_authenticate(self.user)
-        self.board = starter_dashboard(self.user)
+        self.client.force_login(self.user)
+        self.board = starter_dashboard(self.user, self.user.organization)
 
     def _clean_saved_view(self, raw):
         # clean_settings is what DashboardWidget.save runs on every write, and
@@ -816,8 +816,8 @@ class LayoutSettingsRoundTripTests(TestCase):
     def setUp(self):
         self.user = agent("sv-roundtrip")
         self.client = APIClient()
-        self.client.force_authenticate(self.user)
-        self.board = starter_dashboard(self.user)
+        self.client.force_login(self.user)
+        self.board = starter_dashboard(self.user, self.user.organization)
 
     def _row(self):
         return DashboardWidget.objects.get(dashboard=self.board, kind="ticket_list")

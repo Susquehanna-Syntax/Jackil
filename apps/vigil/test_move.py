@@ -70,7 +70,7 @@ class MoveTests(TestCase):
 
     def run_move(self, fake):
         with patch.object(move, "get_client", return_value=fake):
-            return move.move_all(self.admin)
+            return move.move_all(self.admin, self.admin.organization)
 
     def test_move_rewrites_links_both_directions_then_deletes(self):
         printer = self.item("Printer")

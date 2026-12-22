@@ -3,17 +3,17 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.text import slugify
 
 from apps.tenancy.managers import TenantManager, TenantQuerySet
 from apps.tenancy.models import default_organization_id
+from apps.tenancy.slugs import free_slug
 
 
 class Space(models.Model):
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
-    name = models.CharField(max_length=120, unique=True)
+    name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=140, unique=True, blank=True)
     description = models.CharField(max_length=300, blank=True, default="")
     icon_color = models.CharField(max_length=20, default="lavender")
@@ -24,13 +24,18 @@ class Space(models.Model):
 
     class Meta:
         ordering = ["order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "name"], name="uniq_space_organization_name"
+            )
+        ]
 
     def __str__(self):
         return self.name
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)[:140]
+            self.slug = free_slug(self, self.name, "space")
         super().save(*args, **kwargs)
 
 
@@ -87,13 +92,7 @@ class Page(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base = slugify(self.title)[:200] or "page"
-            slug = base
-            n = 1
-            while Page.objects.exclude(pk=self.pk).filter(slug=slug).exists():
-                n += 1
-                slug = f"{base}-{n}"
-            self.slug = slug
+            self.slug = free_slug(self, self.title, "page")
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):

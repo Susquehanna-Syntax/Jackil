@@ -47,7 +47,7 @@ class RegistryTests(ProjectWidgetTests):
     def test_new_widgets_return_valid_envelopes(self):
         for kind in KINDS:
             for settings in ({}, {"project": "net"}):
-                payload = widget_data(kind, settings, self.agent)
+                payload = widget_data(kind, settings, self.agent, self.agent.organization)
                 self.assertEqual(payload["version"], WIDGET_SCHEMA_VERSION, kind)
                 self.assertEqual(payload["shape"], WIDGET_REGISTRY[kind]["shape"], kind)
                 validate_payload(payload["shape"], payload["data"])
@@ -56,7 +56,9 @@ class RegistryTests(ProjectWidgetTests):
 class BurndownWidgetTests(ProjectWidgetTests):
     def test_sprint_burndown_without_an_active_sprint_is_empty(self):
         self.sprint(state="planned", start_date=None, end_date=None)
-        data = widget_data("sprint_burndown", {"project": "net"}, self.agent)["data"]
+        data = widget_data(
+            "sprint_burndown", {"project": "net"}, self.agent, self.agent.organization
+        )["data"]
         self.assertEqual(
             data,
             {
@@ -71,7 +73,9 @@ class BurndownWidgetTests(ProjectWidgetTests):
         service.set_sprint(self.admin, self.issue(story_points=5), sprint)
         today = timezone.localdate()
         service.start_sprint(self.admin, sprint, today - timedelta(days=1), today)
-        data = widget_data("sprint_burndown", {"project": "NET"}, self.agent)["data"]
+        data = widget_data(
+            "sprint_burndown", {"project": "NET"}, self.agent, self.agent.organization
+        )["data"]
         self.assertEqual(data["kind"], "line")
         self.assertEqual([s["name"] for s in data["series"]], ["Remaining", "Ideal"])
         self.assertEqual(data["series"][0]["values"][-1], 5)
@@ -79,7 +83,7 @@ class BurndownWidgetTests(ProjectWidgetTests):
 
 class TeamLoadWidgetTests(ProjectWidgetTests):
     def test_team_load_without_a_project_asks_for_one(self):
-        data = widget_data("team_load", {}, self.agent)["data"]
+        data = widget_data("team_load", {}, self.agent, self.agent.organization)["data"]
         self.assertEqual(data["columns"], ["Person", "Committed", "Usual"])
         self.assertTrue(data["rows"][0][0].startswith("Pick a project"))
 
@@ -88,7 +92,9 @@ class TeamLoadWidgetTests(ProjectWidgetTests):
         service.set_sprint(
             self.admin, self.issue(title="Commit five", assignee=self.agent, story_points=5), sprint
         )
-        rows = widget_data("team_load", {"project": "net"}, self.agent)["data"]["rows"]
+        rows = widget_data("team_load", {"project": "net"}, self.agent, self.agent.organization)[
+            "data"
+        ]["rows"]
         self.assertIn(["aria", 5, "—"], rows)
 
 
@@ -101,7 +107,7 @@ class MyIssuesWidgetTests(ProjectWidgetTests):
         theirs = self.issue(title="Not mine", assignee=someone_else)
         subtask = self.issue(title="Sub of mine", assignee=self.agent, type="subtask", parent=mine)
 
-        items = widget_data("my_issues", {}, self.agent)["data"]["items"]
+        items = widget_data("my_issues", {}, self.agent, self.agent.organization)["data"]["items"]
         titles = [item["title"] for item in items]
 
         self.assertIn(f"{mine.key} Mine is open", titles)
@@ -114,20 +120,24 @@ class MyIssuesWidgetTests(ProjectWidgetTests):
         self.issue(title="Filed away", assignee=self.agent)
         self.project.is_archived = True
         self.project.save(update_fields=["is_archived"])
-        data = widget_data("my_issues", {}, self.agent)["data"]
+        data = widget_data("my_issues", {}, self.agent, self.agent.organization)["data"]
         self.assertEqual(data["items"], [])
         self.assertEqual(data["empty"], "No open project issues are assigned to you.")
 
 
 class ProjectCostWidgetTests(ProjectWidgetTests):
     def test_project_cost_widget_hides_cost_from_agents_without_the_setting(self):
-        hidden = widget_data("project_cost", {"project": "NET"}, self.agent)["data"]
+        hidden = widget_data(
+            "project_cost", {"project": "NET"}, self.agent, self.agent.organization
+        )["data"]
         self.assertEqual(hidden["label"], "Cost hidden")
         self.assertEqual(hidden["value"], 0)
 
         CostSettings.get_solo()
         CostSettings.objects.filter(pk=1).update(show_cost_totals_to_agents=True)
-        shown = widget_data("project_cost", {"project": "net"}, self.agent)["data"]
+        shown = widget_data(
+            "project_cost", {"project": "net"}, self.agent, self.agent.organization
+        )["data"]
         self.assertTrue(shown["label"].startswith("Spent on NET"), shown["label"])
 
     def test_project_cost_counts_finished_work_and_notes_whats_left_out(self):
@@ -138,7 +148,9 @@ class ProjectCostWidgetTests(ProjectWidgetTests):
         service.move_issue(self.admin, priced, self.done)
         service.move_issue(self.admin, unpriced, self.done)
 
-        data = widget_data("project_cost", {"project": "NET"}, self.agent)["data"]
+        data = widget_data("project_cost", {"project": "NET"}, self.agent, self.agent.organization)[
+            "data"
+        ]
         # 3 points × the 4.00 default hours per point × $20 an hour, whole units.
         self.assertEqual(data["value"], 240)
         self.assertEqual(data["label"], "Spent on NET (USD)")
@@ -146,7 +158,7 @@ class ProjectCostWidgetTests(ProjectWidgetTests):
         self.assertEqual(data["sub"], "1 issue left out")
 
     def test_project_cost_without_a_project_asks_for_one(self):
-        data = widget_data("project_cost", {}, self.agent)["data"]
+        data = widget_data("project_cost", {}, self.agent, self.agent.organization)["data"]
         self.assertEqual(data["value"], 0)
         self.assertTrue(data["label"].startswith("Pick a project"))
 
@@ -158,7 +170,7 @@ class ProjectOptionsTests(ProjectWidgetTests):
         self.project.save(update_fields=["is_archived"])
 
         client = APIClient()
-        client.force_authenticate(self.agent)
+        client.force_login(self.agent)
         body = client.get(reverse("dashboards:dashboard-options-project")).json()
         self.assertIn(["", "Pick a project"], body)
         self.assertIn(["OLD", "OLD — Retired Wiring"], body)
@@ -169,6 +181,6 @@ class ProjectOptionsTests(ProjectWidgetTests):
         body = client.get(reverse("dashboards:dashboard-options-project")).json()
         self.assertIn(["NET", "NET — Field Networking"], body)
 
-        client.force_authenticate(self.customer)
+        client.force_login(self.customer)
         response = client.get(reverse("dashboards:dashboard-options-project"))
         self.assertEqual(response.status_code, 403)
