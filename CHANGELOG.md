@@ -140,6 +140,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   accounts, makes the members of two groups agents and admins, and can switch off accounts
   of people who left. `DIRECTORY_SYNC_EVERY_MINUTES` runs it on a schedule. New
   dependency: `ldap3`. See `docs/guides/directory-sync.md`.
+- #57: **Tickets from Zammad and Freshdesk.** `manage.py import_zammad` and `import_freshdesk` read
+  tickets with their messages, notes, files, people and dates from the other help desk's API, for
+  any organization, with a dry run first. Each ticket comes once, and nobody is emailed. See
+  "Imports" in the README.
 - #57: **CSV imports.** `manage.py import_contacts` and `import_items` read a client's
   contacts and items, for any organization, with a dry run first.
 - #56: **More of the API.** Read departments, users, help center articles and items, add

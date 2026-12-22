@@ -232,6 +232,21 @@ Contacts need an `email` column and may have `first_name`, `last_name` and
 with a mistake are listed and skipped, and running a file again adds nothing
 twice. Nobody is emailed.
 
+```bash
+ZAMMAD_TOKEN=... python manage.py import_zammad --url https://help.example.com --dry-run
+FRESHDESK_API_KEY=... python manage.py import_freshdesk --url https://acme.freshdesk.com --dry-run
+```
+
+These read every ticket the key can see, with its messages, private notes and
+files. Requesters become contacts; tickets and answers go to staff here with the
+same email address, so create those accounts first. Each ticket comes once:
+running it again brings only what is new over there, not later changes to a
+ticket that is here already. Nobody is emailed, and no webhook, automation rule
+or SLA clock starts for them. Rules that wait for a number of hours count from
+the day of the import, so look at yours before you import open tickets. A file
+over `MAX_ATTACHMENT_SIZE` is left out, and named in a note on its ticket. A
+customer who answers an old email from there opens a new ticket here.
+
 Accounts from Entra ID, Active Directory or another LDAP server:
 `docs/guides/directory-sync.md`.
 
