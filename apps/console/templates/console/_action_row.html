@@ -1,0 +1,16 @@
+<div class="rule-row rule-row-action">
+  <select name="act_type" class="form-select" aria-label="Action">
+    {% for t in action_types %}<option value="{{ t }}" {% if a.type == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+  </select>
+  <div data-for="other"><input type="text" name="act_value" class="form-input" value="{{ a.value|default:'' }}" placeholder="value" aria-label="Value"></div>
+  <div data-for="send_email" hidden>
+    <input type="text" name="act_to" class="form-input" value="{{ a.to|default:'' }}" placeholder="requester, assignee or an address" aria-label="To">
+    <input type="text" name="act_subject" class="form-input" value="{{ a.subject|default:'' }}" placeholder="Subject" aria-label="Subject">
+    <textarea name="act_email_body" class="form-textarea" rows="4" placeholder="Text" aria-label="Text">{{ a.email_body|default:'' }}</textarea>
+  </div>
+  <div data-for="webhook" hidden>
+    <input type="text" name="act_url" class="form-input" value="{{ a.url|default:'' }}" placeholder="https://" aria-label="URL">
+    <textarea name="act_json" class="form-textarea" rows="4" placeholder="JSON body; leave empty to send the ticket" aria-label="JSON body">{{ a.json|default:'' }}</textarea>
+  </div>
+  <button type="button" class="rule-row-remove" title="Remove">&times;</button>
+</div>

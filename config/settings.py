@@ -252,6 +252,11 @@ MAIL_FAILED_FOLDER = config("MAIL_FAILED_FOLDER", default="Jackil/Failed")
 MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int)
 
 # Public base URL used when building links in outbound email.
+# Whether webhooks may reach this machine and the local network. Off, because
+# whoever may write a rule could otherwise make the server call its neighbours.
+AUTOMATION_WEBHOOK_ALLOW_PRIVATE = config(
+    "AUTOMATION_WEBHOOK_ALLOW_PRIVATE", default=False, cast=bool
+)
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
 
 # Prefix the default organization's ticket keys (TKT-1042) start out with. Each

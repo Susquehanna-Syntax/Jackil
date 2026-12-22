@@ -17,15 +17,18 @@ import time
 import urllib.error
 import urllib.request
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+
+from .outbound import open_url
 
 WEBHOOK_TIMEOUT = 5
 # Longest one deliver_due run keeps starting new attempts.
 RUN_BUDGET_SECONDS = 30
 
 
-def _payload(event, ticket):
+def ticket_payload(event, ticket):
     return {
         "event": event,
         "ticket": {
@@ -64,7 +67,7 @@ def _queue(event, ticket):
     hooks = list(own.filter(is_active=True, event=event).values_list("pk", flat=True))
     if not hooks:
         return 0
-    body = json.dumps(_payload(event, ticket))
+    body = json.dumps(ticket_payload(event, ticket))
     WebhookDelivery.objects.bulk_create(
         [
             WebhookDelivery(webhook_id=hook, event=event, ticket_id=ticket.pk, payload=body)
@@ -88,25 +91,29 @@ def send(delivery, timeout=WEBHOOK_TIMEOUT):
     """POST one claimed delivery. Returns the HTTP status; raises on failure."""
     from .models import Webhook
 
-    hook = Webhook.objects.filter(pk=delivery.webhook_id).first()
-    if not hook:
-        raise urllib.error.URLError("webhook removed")
     # Signed over exactly these bytes, so any change in transit fails verification.
     body = delivery.payload.encode()
     timestamp = str(int(time.time()))
-    req = urllib.request.Request(
-        hook.url,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Jackil-Event": delivery.event,
-            "X-Jackil-Timestamp": timestamp,
-            "X-Jackil-Signature": sign(hook.secret, timestamp, body),
-            "X-Jackil-Delivery": str(delivery.uid),
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    headers = {
+        "Content-Type": "application/json",
+        "X-Jackil-Event": delivery.event,
+        "X-Jackil-Timestamp": timestamp,
+        "X-Jackil-Delivery": str(delivery.uid),
+    }
+    allow_private = settings.AUTOMATION_WEBHOOK_ALLOW_PRIVATE
+    url = delivery.url
+    if not url:
+        hooks = Webhook.objects.select_related("organization")
+        hook = hooks.filter(pk=delivery.webhook_id).first()
+        if not hook:
+            raise urllib.error.URLError("webhook removed")
+        url = hook.url
+        headers["X-Jackil-Signature"] = sign(hook.secret, timestamp, body)
+        # The default organization runs this server, and its webhooks have
+        # always been able to reach the local network.
+        allow_private = allow_private or hook.organization.is_default
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with open_url(req, timeout, allow_private=allow_private) as resp:
         return f"{resp.status}"
 
 
@@ -125,7 +132,7 @@ def deliver(delivery, timeout=WEBHOOK_TIMEOUT):
     except Exception as exc:  # noqa: BLE001 — a dead receiver must not kill the worker
         detail = f"error: {exc}"[:40]
     else:
-        delivery.finish_success()
+        delivery.finish_success(status)
         Webhook.objects.filter(pk=delivery.webhook_id).update(
             last_fired_at=timezone.now(), last_status=status
         )

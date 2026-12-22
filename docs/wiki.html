@@ -696,6 +696,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
         </ol>
         <p>A match appends the message to that ticket; anything else opens a new ticket titled with the subject (the token removed), with the sender as requester, creating a customer account for an address Jackil has not seen. Attachments are stored with the message. Your mail server must deliver plus-addressed mail to the inbox (most do; on Microsoft 365 plus addressing has to be switched on).</p>
         <h3>What polling does</h3>
+        <p>Microsoft 365 refuses passwords over IMAP. Connect those mailboxes with a Microsoft sign-in instead: <code>docs/guides/m365-oauth.md</code>.</p>
         <p>Each run logs in over IMAP (SSL on port 993 by default), searches the configured folder (<code>INBOX</code> by default) for <code>UNSEEN</code> messages, and ingests them. Each message is flagged <code>\Seen</code> once it has been taken, so it is ingested once. Another client reading the mailbox first marks the message seen too, and Jackil then skips it: give the inbox to Jackil alone. Each inbox records its last poll time and status, shown on its settings page.</p>
         <h3>Outbound</h3>
         <p>Replies leave through the ticket's inbox's SMTP server (STARTTLS on 587 by default) from that inbox's address, with its signature. An inbox without an SMTP host falls back to the system <code>EMAIL_*</code> settings.</p>
@@ -744,7 +745,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-title">Automation &amp; <span style="color:var(--mint)">Macros</span></div>
       <div class="section-desc">Rules that react to ticket events, and canned responses for agents.</div>
       <div class="prose">
-        <p><strong>Automation rules</strong> match conditions (fields on the ticket) against a trigger — <code>on_create</code>, <code>on_reply</code>, or <code>on_status_change</code> — and apply actions such as setting priority, assigning, or tagging. <strong>Macros</strong> are reusable canned replies an agent inserts into the composer; they can be personal or shared.</p>
+        <p><strong>Automation rules</strong> match conditions (fields on the ticket) against a trigger — <code>on_create</code>, <code>on_reply</code>, or <code>on_status_change</code> — and apply actions such as setting priority, assigning, or tagging. <code>send_email</code> writes to the requester, the assignee or an address; <code>webhook</code> posts JSON to a URL. Both accept placeholders such as <code>{{ticket.key}}</code>, and note the result on the ticket. Rule webhooks are not signed: put a token in the URL if the receiver needs one. <strong>Macros</strong> are reusable canned replies an agent inserts into the composer; they can be personal or shared.</p>
       </div>
       <div class="code-block"><span class="code-label">rule</span><pre><span class="hl-keyword">WHEN</span> on_create
 <span class="hl-keyword">IF</span>   priority <span class="hl-cmd">==</span> <span class="hl-string">"critical"</span>
@@ -800,6 +801,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
      <span class="hl-string">"https://help.acme.com/api/v1/tickets/?page_size=50&amp;status=open"</span></pre></div>
       <div class="prose"><h3>Webhooks</h3>
         <p>Register a webhook URL in the console to receive a POST when a ticket event fires — <code>ticket.created</code> and <code>ticket.updated</code>. Payloads carry the event name and ticket data, so you can wire Jackil into Slack, PagerDuty, or your own systems.</p>
+        <p>Redirects are not followed. Webhooks of organizations other than the default one, and those of automation rules, cannot reach this server's own network unless <code>AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1</code>; the addresses clouds use to hand out credentials are refused always.</p>
       </div>
     </div>
 

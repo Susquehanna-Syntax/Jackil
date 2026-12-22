@@ -6,12 +6,15 @@ put its client id/secret/tenant in the environment; each inbox keeps its own
 refresh token (encrypted at rest, issue #12), which is exchanged for a short
 lived access token used for XOAUTH2 IMAP and for Graph ``sendMail``.
 
-The consent link that produces the first refresh token is phase 46.3.
+The first refresh token comes from an admin signing in (``oauth_views``).
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,8 +42,11 @@ SCOPES = {
     ],
 }
 # What the sign-in page has to ask for (there, one request may name both).
-CONSENT_SCOPES = [*SCOPES[IMAP], *SCOPES[GRAPH], "offline_access"]
+# The last three say which account it was.
+WHO = ["openid", "profile", "email"]
+CONSENT_SCOPES = [*SCOPES[IMAP], *SCOPES[GRAPH], "offline_access", *WHO]
 
+AUTHORIZE_ENDPOINT = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize"
 TOKEN_ENDPOINT = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
 
 
@@ -68,6 +74,16 @@ def client_secret() -> str:
 
 def tenant() -> str:
     return config("OAUTH_MICROSOFT_TENANT", default="common") or "common"
+
+
+def redirect_base() -> str:
+    """Where people open Jackil, as registered with Microsoft. Never guessed."""
+    return config("OAUTH_REDIRECT_BASE", default="").strip().rstrip("/")
+
+
+def redirect_uri() -> str:
+    # Not reverse(): that would put /o/<slug>/ of the current page in front.
+    return f"{redirect_base()}/inbox/oauth/callback/"
 
 
 def token_url() -> str:
@@ -113,42 +129,136 @@ def post_token(url: str, fields: dict) -> tuple[int, dict]:
         raise OAuthError("provider_unreachable") from None
 
 
+def authorize_url(state: str, verifier: str) -> str:
+    """Microsoft's sign-in page for a mailbox account (PKCE, RFC 7636)."""
+    digest = hashlib.sha256(verifier.encode()).digest()
+    query = {
+        "client_id": client_id(),
+        "response_type": "code",
+        "response_mode": "query",
+        "redirect_uri": redirect_uri(),
+        "scope": " ".join(CONSENT_SCOPES),
+        "state": state,
+        "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+        "code_challenge_method": "S256",
+        # Or it would silently take the admin's own account.
+        "prompt": "select_account",
+    }
+    return f"{AUTHORIZE_ENDPOINT.format(tenant=tenant())}?{urllib.parse.urlencode(query)}"
+
+
+def finish_sign_in(inbox, code: str, verifier: str) -> str:
+    """Swap the code Microsoft sent back for tokens and store them. Returns the
+    account that signed in."""
+    payload = _request_token(
+        [*SCOPES[IMAP], "offline_access", *WHO],
+        grant_type="authorization_code",
+        code=code,
+        code_verifier=verifier,
+        redirect_uri=redirect_uri(),
+    )
+    if not payload.get("refresh_token"):
+        raise OAuthError("no_refresh_token")
+    fields = {
+        **_no_tokens(),
+        **_token_fields(IMAP, payload),
+        "auth_method": inbox.AUTH_OAUTH_MICROSOFT,
+        "oauth_account": _account(payload.get("id_token"), inbox.mailbox),
+    }
+    _store(inbox, fields)
+    return fields["oauth_account"]
+
+
+def disconnect(inbox) -> None:
+    fields = {"auth_method": inbox.AUTH_PASSWORD, "oauth_account": "", **_no_tokens()}
+    _store(inbox, fields)
+
+
+def _no_tokens() -> dict:
+    fields = {"oauth_refresh_token": ""}
+    for service in SCOPES:
+        fields[f"oauth_{service}_token"] = ""
+        fields[f"oauth_{service}_expires_at"] = None
+    return fields
+
+
+def _store(inbox, fields) -> None:
+    for name, value in fields.items():
+        setattr(inbox, name, value)
+    inbox.save(update_fields=list(fields))
+
+
+def _account(id_token, mailbox: str) -> str:
+    """The address of the account an ID token is about.
+
+    Its signature is not checked: it came straight from Microsoft over TLS
+    (OpenID Connect Core 3.1.3.7). It only decides how mail is sent, never who
+    may do what, which these claims are not good for.
+    """
+    try:
+        body = str(id_token).split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        audience = claims["aud"]
+        names = [str(claims[key]) for key in ("email", "preferred_username") if claims.get(key)]
+    except (IndexError, KeyError, TypeError, ValueError):
+        raise OAuthError("invalid_id_token") from None
+    if not secrets.compare_digest(str(audience).encode(), client_id().encode()) or not names:
+        raise OAuthError("invalid_id_token")
+    # The sign-in name can differ from the address of the same mailbox.
+    own = [name for name in names if name.casefold() == mailbox.casefold()]
+    return (own or names)[0][:254]
+
+
 def refresh_access_token(inbox, service) -> str:
     """Swap the stored refresh token for a new access token and store both."""
+    if not inbox.oauth_refresh_token:
+        raise OAuthError("not_connected")
+    payload = _request_token(
+        [*SCOPES[service], "offline_access"],
+        grant_type="refresh_token",
+        refresh_token=inbox.oauth_refresh_token,
+    )
+    fields = _token_fields(service, payload)
+    # Not saved if the inbox was disconnected while we were asking.
+    type(inbox).objects.filter(pk=inbox.pk, auth_method=inbox.AUTH_OAUTH_MICROSOFT).update(**fields)
+    for name, value in fields.items():
+        setattr(inbox, name, value)
+    return fields[f"oauth_{service}_token"]
+
+
+def _request_token(scopes, **grant) -> dict:
+    """Ask for a token; OAuthError unless there is one."""
     if not client_id() or not client_secret():
         # Without the customer's app registration no M365 call can work.
         raise OAuthError("not_configured")
-    if not inbox.oauth_refresh_token:
-        raise OAuthError("not_connected")
     status, payload = post_token(
         token_url(),
         {
             "client_id": client_id(),
             "client_secret": client_secret(),
-            "grant_type": "refresh_token",
-            "refresh_token": inbox.oauth_refresh_token,
-            "scope": " ".join([*SCOPES[service], "offline_access"]),
+            "scope": " ".join(scopes),
+            **grant,
         },
     )
-    token = payload.get("access_token")
-    if status >= 400 or not token:
+    if status >= 400 or not payload.get("access_token"):
         raise OAuthError(str(payload.get("error") or "invalid_response"))
+    return payload
+
+
+def _token_fields(service, payload) -> dict:
+    """The inbox fields a token answer fills in."""
     try:
         expires_in = int(payload.get("expires_in") or DEFAULT_EXPIRES_IN)
     except (TypeError, ValueError):
         expires_in = DEFAULT_EXPIRES_IN
     fields = {
-        f"oauth_{service}_token": str(token),
+        f"oauth_{service}_token": str(payload["access_token"]),
         f"oauth_{service}_expires_at": timezone.now() + timedelta(seconds=expires_in),
     }
     if payload.get("refresh_token"):
         # Microsoft may rotate it; keep the newest.
         fields["oauth_refresh_token"] = str(payload["refresh_token"])
-    # Not saved if the inbox was disconnected while we were asking.
-    type(inbox).objects.filter(pk=inbox.pk, auth_method=inbox.AUTH_OAUTH_MICROSOFT).update(**fields)
-    for name, value in fields.items():
-        setattr(inbox, name, value)
-    return str(token)
+    return fields
 
 
 def _cached(inbox, service):

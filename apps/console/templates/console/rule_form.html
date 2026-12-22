@@ -2,7 +2,7 @@
 
 {% block settings_content %}
 <a href="{% url 'console:automation_home' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Back to automation</a>
-<div class="section-heading">{% if rule %}Edit rule{% else %}New rule{% endif %}</div>
+<div class="section-heading">{% if rule.pk %}Edit rule{% else %}New rule{% endif %}</div>
 
 <form method="post" id="rule_form">
   {% csrf_token %}
@@ -70,14 +70,8 @@
   <div class="form-card">
     <div class="form-card-title">Actions</div>
     <div id="act_rows">
-      {% for a in rule.actions %}
-      <div class="rule-row">
-        <select name="act_type" class="form-select">
-          {% for t in action_types %}<option value="{{ t }}" {% if a.type == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
-        </select>
-        <input type="text" name="act_value" class="form-input" value="{{ a.value }}" placeholder="value">
-        <button type="button" class="rule-row-remove" title="Remove">&times;</button>
-      </div>
+      {% for a in action_rows %}
+      {% include "console/_action_row.html" %}
       {% endfor %}
     </div>
     <button type="button" class="btn btn-ghost" id="add_act">+ Add action</button>
@@ -85,11 +79,13 @@
       Action values: priority/status use their code (e.g. <code>critical</code>, <code>in_progress</code>);
       <code>assign</code> takes a user id, <code>assign_group</code> an assignment group id{% if groups %} ({% for g in groups %}{{ g.pk }} = {{ g.name }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %};
       <code>add_tag</code> / <code>add_note</code> take text.
+      <code>send_email</code> and <code>webhook</code> texts may use
+      {% for name in placeholders %}<code>{% templatetag openvariable %}{{ name }}{% templatetag closevariable %}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.
     </p>
   </div>
 
   <div class="inbox-form-actions">
-    {% if rule %}<a href="{% url 'console:rule_delete' rule.pk %}" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</a>{% endif %}
+    {% if rule.pk %}<a href="{% url 'console:rule_delete' rule.pk %}" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</a>{% endif %}
     <a href="{% url 'console:automation_home' %}" class="btn btn-outline">Cancel</a>
     <button type="submit" class="btn btn-mint">Save rule</button>
   </div>
@@ -104,11 +100,7 @@
   </div>
 </template>
 <template id="act_tpl">
-  <div class="rule-row">
-    <select name="act_type" class="form-select">{% for t in action_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
-    <input type="text" name="act_value" class="form-input" placeholder="value">
-    <button type="button" class="rule-row-remove" title="Remove">&times;</button>
-  </div>
+  {% include "console/_action_row.html" with a=None %}
 </template>
 
 {% load static %}

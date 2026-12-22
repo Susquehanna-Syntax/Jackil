@@ -37,6 +37,8 @@ ROWS = {
     "tickets:attachment_download": lambda t: [t.attachment.pk],
     "console:inbox_edit": lambda t: [t.inbox_b.pk],
     "console:inbox_delete": lambda t: [t.inbox_b.pk],
+    "inbox:oauth_connect": lambda t: [t.inbox_b.pk],
+    "inbox:oauth_disconnect": lambda t: [t.inbox_b.pk],
     "console:portal_edit": lambda t: [t.portal.pk],
     "console:portal_delete": lambda t: [t.portal.pk],
     "console:portal_publish": lambda t: [t.portal.pk],
@@ -194,6 +196,7 @@ SHARED = {
     "saml-acs",
     "saml-metadata",
     "accounts:register",
+    "inbox:oauth_callback",  # test_oauth_views
     "accounts:login",
     "accounts:logout",
     "accounts:profile",

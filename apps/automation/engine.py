@@ -18,6 +18,8 @@ from django.utils import timezone
 
 from apps.tenancy.access import staff_of
 
+from . import outgoing
+
 logger = logging.getLogger(__name__)
 
 # Fields a condition may read off a ticket.
@@ -34,7 +36,15 @@ CONDITION_FIELDS = [
 ]
 
 # Action types a rule may apply.
-ACTION_TYPES = ["set_priority", "set_status", "add_tag", "assign", "assign_group", "add_note"]
+ACTION_TYPES = [
+    "set_priority",
+    "set_status",
+    "add_tag",
+    "assign",
+    "assign_group",
+    "add_note",
+    *outgoing.TYPES,
+]
 
 # Statuses in which an agent still has work to do on a ticket: they count as
 # load, and the timer sweep visits them. It visits resolved tickets only for
@@ -191,6 +201,7 @@ def apply_actions(rule, ticket, actor=None):
     changed_fields = []
     changes = []  # (field, old, new), recorded once the ticket is saved
     assign_targets = {}
+    sending = []
     for act in actions:
         if not isinstance(act, dict):
             continue
@@ -232,6 +243,8 @@ def apply_actions(rule, ticket, actor=None):
         elif atype == "add_note" and value:
             record_system_event(ticket, actor, f"Automation note: {value}")
             applied.append(atype)
+        elif atype in outgoing.TYPES:
+            sending.append((atype, value))
     if changed_fields:
         ticket.save(update_fields=list(set(changed_fields)))
     for field, old, new in changes:
@@ -244,6 +257,10 @@ def apply_actions(rule, ticket, actor=None):
         ticket.assigned_users.add(*agents)
         for agent in agents:
             notify(agent, f'You were assigned to "{ticket.title}"', actor=actor, ticket=ticket)
+    # Last, so they tell of the ticket as the whole rule left it.
+    for atype, value in sending:
+        if outgoing.run(atype, value, ticket, actor):
+            applied.append(atype)
     return applied
 
 

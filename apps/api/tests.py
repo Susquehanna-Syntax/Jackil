@@ -176,7 +176,7 @@ class WebhookQueueTests(TestCase):
 
     def test_ticket_creation_does_not_post(self):
         with self.captureOnCommitCallbacks(execute=True) as callbacks:
-            with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+            with patch("apps.api.webhooks.open_url") as mock_open:
                 ticket = Ticket.objects.create(
                     title="Slow", description="d", created_by=self.customer
                 )
@@ -191,7 +191,7 @@ class WebhookQueueTests(TestCase):
 
     def test_rolled_back_ticket_never_queues_a_delivery(self):
         with (
-            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+            patch("apps.api.webhooks.open_url") as mock_open,
             self.captureOnCommitCallbacks(execute=True) as callbacks,
         ):
             with transaction.atomic():
@@ -205,7 +205,7 @@ class WebhookQueueTests(TestCase):
         Webhook.objects.create(name="upd", url="https://example.com/upd", event="ticket.updated")
         ticket = Ticket.objects.create(title="Move", description="d", created_by=self.customer)
         with (
-            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+            patch("apps.api.webhooks.open_url") as mock_open,
             self.captureOnCommitCallbacks(execute=True),
         ):
             ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=None, new_status="open")
@@ -225,7 +225,7 @@ class WebhookQueueTests(TestCase):
                 ticket_status_changed.send(
                     sender=Ticket, ticket=ticket, actor=None, new_status=status
                 )
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 200
             deliver_due()
         sent = [json.loads(c.args[0].data) for c in mock_open.call_args_list]
@@ -237,7 +237,7 @@ class WebhookQueueTests(TestCase):
             ticket = Ticket.objects.create(title="Gone", description="d", created_by=self.customer)
         pk = ticket.pk
         ticket.delete()
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 200
             self.assertEqual(deliver_due(), (1, 0))
         self.assertEqual(json.loads(mock_open.call_args.args[0].data)["ticket"]["id"], pk)
@@ -248,7 +248,7 @@ class WebhookQueueTests(TestCase):
                 title="Payload", description="d", created_by=self.customer, source="api"
             )
         delivery = WebhookDelivery.objects.get()
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 200
             deliver(delivery)
         sent = json.loads(mock_open.call_args.args[0].data)["ticket"]
@@ -262,7 +262,7 @@ class WebhookQueueTests(TestCase):
     def test_worker_sends_a_queued_delivery(self):
         with self.captureOnCommitCallbacks(execute=True):
             Ticket.objects.create(title="Queued", description="d", created_by=self.customer)
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 204
             delivered, failed = deliver_due()
         self.assertEqual((delivered, failed), (1, 0))
@@ -275,7 +275,7 @@ class WebhookQueueTests(TestCase):
     def test_failed_delivery_is_retried_with_a_backoff(self):
         with self.captureOnCommitCallbacks(execute=True):
             Ticket.objects.create(title="Retry", description="d", created_by=self.customer)
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.side_effect = urllib.error.URLError("timed out")
             deliver_due()
         delivery = WebhookDelivery.objects.get()
@@ -290,7 +290,7 @@ class WebhookQueueTests(TestCase):
         delivery = WebhookDelivery.objects.get()
         delivery.attempts = delivery.max_attempts - 1
         delivery.save(update_fields=["attempts"])
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.side_effect = urllib.error.HTTPError(
                 "https://example.com/hook", 500, "boom", None, None
             )
@@ -300,7 +300,7 @@ class WebhookQueueTests(TestCase):
         self.assertEqual((delivery.status, delivery.attempts), ("failed", 5))
         self.hook.refresh_from_db()
         self.assertEqual(self.hook.last_status, "http 500")
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             # A dropped delivery is never retried again.
             delivery.next_attempt_at = timezone.now() - datetime.timedelta(minutes=5)
             delivery.save(update_fields=["next_attempt_at"])
@@ -315,7 +315,7 @@ class WebhookQueueTests(TestCase):
         rival = WebhookDelivery.objects.get(pk=delivery.pk)
         self.assertTrue(delivery.claim())
         self.assertFalse(rival.claim())
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             delivered, failed = deliver_due()
         self.assertEqual((delivered, failed), (0, 0))
         self.assertFalse(mock_open.called)
@@ -329,7 +329,7 @@ class WebhookQueueTests(TestCase):
         # counted as an attempt and put back in the queue, so a payload that
         # kills workers cannot strand the delivery in a loop.
         WebhookDelivery.reclaim_abandoned(timezone.now() + datetime.timedelta(seconds=700))
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             self.assertEqual(deliver_due(), (0, 0))
             self.assertFalse(mock_open.called)
         delivery.refresh_from_db()
@@ -350,7 +350,7 @@ class WebhookQueueTests(TestCase):
         clock = iter([0.0, 0.0, 31.0])
         with (
             patch("apps.api.webhooks.time.monotonic", side_effect=lambda: next(clock)),
-            patch("apps.api.webhooks.urllib.request.urlopen") as mock_open,
+            patch("apps.api.webhooks.open_url") as mock_open,
         ):
             mock_open.return_value.__enter__.return_value.status = 200
             self.assertEqual(deliver_due(budget=30), (1, 0))
@@ -359,7 +359,7 @@ class WebhookQueueTests(TestCase):
     def test_worker_command_drains_the_queue(self):
         with self.captureOnCommitCallbacks(execute=True):
             Ticket.objects.create(title="Cmd", description="d", created_by=self.customer)
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 200
             call_command("deliver_webhooks")
         self.assertTrue(mock_open.called)
@@ -514,7 +514,7 @@ class WebhookSigningTests(TransactionTestCase):
     def _sent_request(self, title="Signed", hook=None):
         """Queue and send one delivery for ``hook``, return the captured request."""
         hook = hook or self.hook
-        with patch("apps.api.webhooks.urllib.request.urlopen") as mock_open:
+        with patch("apps.api.webhooks.open_url") as mock_open:
             mock_open.return_value.__enter__.return_value.status = 200
             Ticket.objects.create(title=title, description="d", created_by=self.customer)
             deliver_due()
@@ -562,7 +562,7 @@ class WebhookSigningTests(TransactionTestCase):
         self.assertNotEqual(first, second)
 
     def test_a_retry_repeats_the_id_and_body_with_a_fresh_signature(self):
-        with patch("apps.api.webhooks.urllib.request.urlopen", side_effect=OSError("down")) as post:
+        with patch("apps.api.webhooks.open_url", side_effect=OSError("down")) as post:
             Ticket.objects.create(title="Retry", description="d", created_by=self.customer)
             with patch("apps.api.webhooks.time.time", return_value=1_000):
                 deliver_due()
@@ -581,7 +581,7 @@ class WebhookSigningTests(TransactionTestCase):
         with connection.cursor() as cursor:
             cursor.execute("UPDATE api_webhook SET secret = 'enc1:garbage'")
         Ticket.objects.create(title="Still works", description="d", created_by=self.customer)
-        with patch("apps.api.webhooks.urllib.request.urlopen") as post:
+        with patch("apps.api.webhooks.open_url") as post:
             deliver_due()
         post.assert_not_called()
         self.assertEqual(WebhookDelivery.objects.get().status, "retry")

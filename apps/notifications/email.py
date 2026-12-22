@@ -13,19 +13,24 @@ def send_event_email(event, ticket, recipient_email, context):
     Returns True if queued, False if skipped: no inbox, no recipient, or a
     recipient that is one of Jackil's own inboxes (its mail would come back in
     as a ticket reply, forever)."""
+    rendered = render_to_string(f"notifications/email/{event}.txt", {**context, "ticket": ticket})
+    subject, _, body = rendered.strip("\n").partition("\n\n")
+    return queue_notice(ticket, recipient_email, subject, body.strip("\n")) is not None
+
+
+def queue_notice(ticket, recipient_email, subject, body):
+    """Queue an automatic email about a ticket. Returns the outbox row, or None
+    if it was skipped (see send_event_email)."""
     inbox = inbox_for(ticket)
     recipient = (recipient_email or "").strip()
     if inbox is None or not recipient or is_own_inbox(recipient):
-        return False
-
-    rendered = render_to_string(f"notifications/email/{event}.txt", {**context, "ticket": ticket})
-    subject, _, body = rendered.strip("\n").partition("\n\n")
-    OutboundEmail.objects.create(
+        return None
+    return OutboundEmail.objects.create(
         inbox=inbox,
         to_addr=recipient,
         # A title taken from an email can carry a line break, which no header may.
         subject=" ".join(subject.split())[:255],
-        body=body.strip("\n"),
+        body=body,
         headers={
             # Plus-address so an answer to the notice threads back onto the ticket.
             "Reply-To": inbox.reply_to_address(ticket),
@@ -34,7 +39,6 @@ def send_event_email(event, ticket, recipient_email, context):
         },
         next_attempt_at=timezone.now(),
     )
-    return True
 
 
 def email_assignees(ticket, author):

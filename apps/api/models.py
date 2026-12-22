@@ -2,6 +2,7 @@ import datetime
 import hashlib
 import secrets
 import uuid
+from urllib.parse import urlsplit
 
 from django.db import models
 from django.utils import timezone
@@ -130,6 +131,8 @@ class WebhookDelivery(models.Model):
     webhook = models.ForeignKey(
         Webhook, on_delete=models.CASCADE, related_name="deliveries", null=True, blank=True
     )
+    #: Where an automation rule sends to, which has no webhook of its own (#51).
+    url = models.URLField(max_length=500, blank=True, default="")
     #: Sent as X-Jackil-Delivery. Every retry repeats it, so a receiver that
     #: got the first attempt can drop the second.
     uid = models.UUIDField(default=uuid.uuid4, editable=False)
@@ -148,7 +151,7 @@ class WebhookDelivery(models.Model):
         ordering = ["created_at"]
 
     def __str__(self):
-        return f"{self.event} → {self.webhook_id} ({self.status})"
+        return f"{self.event} → {self.webhook_id or self.url} ({self.status})"
 
     @classmethod
     def due(cls, limit=20, now=None):
@@ -196,12 +199,24 @@ class WebhookDelivery(models.Model):
         self.refresh_from_db()
         return True
 
-    def finish_success(self):
+    def _tell_ticket(self, outcome):
+        """Note on the ticket how an automation rule's webhook ended."""
+        from apps.tickets.models import Ticket
+        from apps.tickets.services import record_system_event
+
+        ticket = Ticket.objects.filter(pk=self.ticket_id).first() if self.url else None
+        if ticket:
+            # The host only: the rest of the URL may hold a token.
+            host = urlsplit(self.url).hostname
+            record_system_event(ticket, None, f"Automation webhook to {host} {outcome}")
+
+    def finish_success(self, answer=""):
         self.status = "sent"
         self.last_error = ""
         self.sent_at = timezone.now()
         self.next_attempt_at = self.sent_at
         self.save(update_fields=["status", "last_error", "sent_at", "next_attempt_at"])
+        self._tell_ticket(f"returned {answer}")
 
     def schedule_retry_or_fail(self, error):
         """Count the failed attempt and either back off for another or give up."""
@@ -215,3 +230,5 @@ class WebhookDelivery(models.Model):
             self.status = "retry"
             self.next_attempt_at = _retry_in(self.attempts, now)
         self.save(update_fields=["status", "attempts", "last_error", "next_attempt_at"])
+        if self.status == "failed":
+            self._tell_ticket(f"failed: {self.last_error}")
