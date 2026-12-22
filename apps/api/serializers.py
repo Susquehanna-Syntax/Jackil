@@ -31,6 +31,7 @@ class TicketSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "priority",
+            "ticket_type",
             "source",
             "created_by",
             "assigned_to",

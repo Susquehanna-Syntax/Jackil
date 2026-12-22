@@ -3,7 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.tickets.models import Ticket
-from apps.tickets.services import change_status_and_priority, post_message
+from apps.tickets.services import change_status_and_priority, post_message, record_type_change
 
 from .serializers import TicketMessageSerializer, TicketSerializer
 
@@ -33,6 +33,9 @@ class TicketViewSet(viewsets.ModelViewSet):
         )
         status_param = self.request.query_params.get("status")
         priority = self.request.query_params.get("priority")
+        ticket_type = self.request.query_params.get("type")
+        if ticket_type:
+            qs = qs.filter(ticket_type=ticket_type)
         if status_param:
             qs = qs.filter(status=status_param)
         if priority:
@@ -51,7 +54,9 @@ class TicketViewSet(viewsets.ModelViewSet):
         # already rejected invalid values with a 400.
         status = serializer.validated_data.pop("status", None)
         priority = serializer.validated_data.pop("priority", None)
+        old_type = serializer.instance.ticket_type
         ticket = serializer.save()
+        record_type_change(ticket, self.request.user, old_type)
         change_status_and_priority(ticket, self.request.user, status=status, priority=priority)
 
     @action(detail=True, methods=["get", "post"])

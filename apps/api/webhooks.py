@@ -36,6 +36,7 @@ def ticket_payload(event, ticket):
             "title": ticket.title,
             "status": ticket.status,
             "priority": ticket.priority,
+            "type": ticket.ticket_type,
             "source": ticket.source,
             "requester_email": ticket.requester_email
             or (ticket.created_by.email if ticket.created_by_id else ""),

@@ -15,7 +15,7 @@ class TicketAdmin(admin.ModelAdmin):
         "department",
         "created_at",
     ]
-    list_filter = ["status", "priority", "department"]
+    list_filter = ["status", "priority", "ticket_type", "department"]
     search_fields = ["title", "description"]
     readonly_fields = ["created_at", "updated_at", "closed_at"]
     actions = ["bulk_open", "bulk_in_progress", "bulk_close"]

@@ -55,6 +55,15 @@
       </div>
     </div>
 
+    <div class="form-group">
+      <label class="form-label" for="id_ticket_type">{% translate "Type" %}</label>
+      <select name="ticket_type" id="id_ticket_type" class="form-select">
+        <option value="incident" {% if ticket.ticket_type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+        <option value="request" {% if ticket.ticket_type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+        <option value="change" {% if ticket.ticket_type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
+      </select>
+    </div>
+
     {% if departments %}
     <div class="form-group">
       <label class="form-label" for="id_department">{% translate "Department" %}</label>

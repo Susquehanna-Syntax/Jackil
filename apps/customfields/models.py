@@ -56,6 +56,15 @@ class RequestForm(models.Model):
     slug = models.SlugField(max_length=140, unique=True, blank=True)
     description = models.CharField(max_length=255, blank=True, default="")
     intro = models.TextField(blank=True, default="")
+    ticket_type = models.CharField(
+        max_length=20,
+        choices=[
+            ("incident", "Incident"),
+            ("request", "Request"),
+            ("change", "Change"),
+        ],
+        default="request",
+    )
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )

@@ -69,6 +69,12 @@ class Ticket(models.Model):
         ("low", "Low"),
     ]
 
+    TYPE_CHOICES = [
+        ("incident", "Incident"),
+        ("request", "Request"),
+        ("change", "Change"),
+    ]
+
     STATUS_CHOICES = [
         ("open", "Open"),
         ("in_progress", "In Progress"),
@@ -84,6 +90,7 @@ class Ticket(models.Model):
     description = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
+    ticket_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="incident")
     created_by = models.ForeignKey(
         "accounts.User",
         on_delete=models.SET_NULL,
@@ -354,6 +361,7 @@ class TicketEvent(models.Model):
     KIND_CHOICES = [
         ("status", "Status"),
         ("priority", "Priority"),
+        ("type", "Type"),
         ("assignee", "Assignee"),
         ("assignees", "Assignees"),
         ("due", "Due date"),

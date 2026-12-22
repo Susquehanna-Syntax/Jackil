@@ -6,6 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.api.serializers import TicketSerializer
+from apps.customfields.models import RequestForm
 from apps.notifications.models import Notification
 from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket, TicketRating
@@ -349,3 +351,123 @@ class WatcherTests(TestCase):
         response = self.client.post(self.watch_url)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.ticket.watchers.count(), 0)
+
+
+class TicketTypeTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user(
+            username="type-agent", email="type-agent@example.com", password="pass", role="agent"
+        )
+        self.customer = User.objects.create_user(
+            username="type-customer",
+            email="type-customer@example.com",
+            password="pass",
+            role="customer",
+        )
+
+    def test_default_type_is_incident(self):
+        ticket = Ticket.objects.create(
+            title="Default type", description="Details", created_by=self.customer
+        )
+
+        self.assertEqual(ticket.ticket_type, "incident")
+
+    def test_form_sets_type_on_create(self):
+        form = RequestForm.objects.create(name="Change request", ticket_type="change")
+        self.client.force_login(self.customer)
+
+        response = self.client.post(
+            reverse("tickets:ticket_create"),
+            {
+                "title": "From form",
+                "description": "Details",
+                "form_slug": form.slug,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Ticket.objects.get(title="From form").ticket_type, "change")
+
+    def test_customer_cannot_set_type(self):
+        self.client.force_login(self.customer)
+
+        response = self.client.post(
+            reverse("tickets:ticket_create"),
+            {
+                "title": "Customer type",
+                "description": "Details",
+                "ticket_type": "change",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Ticket.objects.get(title="Customer type").ticket_type, "incident")
+
+    def test_agent_can_set_type_on_create_and_edit(self):
+        self.client.force_login(self.agent)
+        response = self.client.post(
+            reverse("tickets:ticket_create"),
+            {
+                "title": "Agent type",
+                "description": "Details",
+                "ticket_type": "request",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        ticket = Ticket.objects.get(title="Agent type")
+        self.assertEqual(ticket.ticket_type, "request")
+
+        response = self.client.post(
+            reverse("tickets:ticket_edit", args=[ticket.pk]),
+            {
+                "title": ticket.title,
+                "description": ticket.description,
+                "status": ticket.status,
+                "priority": ticket.priority,
+                "ticket_type": "change",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.ticket_type, "change")
+
+    def test_type_filter(self):
+        incident = Ticket.objects.create(
+            title="Incident ticket", description="Details", ticket_type="incident"
+        )
+        change = Ticket.objects.create(
+            title="Change ticket", description="Details", ticket_type="change"
+        )
+        self.client.force_login(self.agent)
+
+        response = self.client.get(reverse("tickets:ticket_list"), {"type": "change"})
+
+        self.assertContains(response, change.title)
+        self.assertNotContains(response, incident.title)
+        self.assertContains(response, 'name="type"')
+
+    def test_a_change_of_type_is_in_the_history_and_on_the_page(self):
+        ticket = Ticket.objects.create(title="T", description="D", created_by=self.customer)
+        self.client.force_login(self.agent)
+        url = reverse("api:ticket-detail", args=[ticket.pk])
+        self.client.patch(url, {"ticket_type": "change"}, content_type="application/json")
+        event = ticket.events.get(kind="type")
+        self.assertEqual((event.old_value, event.new_value), ("incident", "change"))
+        self.assertEqual(event.actor, self.agent)
+        self.client.patch(url, {"title": "Same type"}, content_type="application/json")
+        self.assertEqual(ticket.events.filter(kind="type").count(), 1)
+        page = self.client.get(reverse("tickets:ticket_detail", args=[ticket.pk]))
+        self.assertContains(page, '<span class="tag">Change</span>')
+        found = self.client.get(reverse("api:ticket-list"), {"type": "incident"}).json()
+        self.assertEqual(found.get("results", found), [])
+
+    def test_api_reads_and_writes_type(self):
+        ticket = Ticket.objects.create(title="API type", description="Details")
+
+        self.assertEqual(TicketSerializer(ticket).data["ticket_type"], "incident")
+        serializer = TicketSerializer(ticket, data={"ticket_type": "change"}, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.ticket_type, "change")

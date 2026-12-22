@@ -16,6 +16,7 @@
     </div>
     {% else %}
     <div style="display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+      <span class="tag">{{ ticket.get_ticket_type_display }}</span>
       <span class="tag tag-{{ ticket.priority }}">{{ ticket.get_priority_display }}</span>
       <span class="tag tag-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
     </div>

@@ -195,11 +195,21 @@ def requestform_form_class():
     class RequestFormForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = RequestForm
-            fields = ["name", "description", "intro", "department", "is_active", "order"]
+            fields = [
+                "name",
+                "description",
+                "intro",
+                "ticket_type",
+                "department",
+                "is_active",
+                "order",
+            ]
             widgets = {"intro": forms.Textarea(attrs={"rows": 3})}
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            # Left out, it keeps the value it has.
+            self.fields["ticket_type"].required = False
             for field in self.fields.values():
                 w = field.widget
                 if isinstance(w, forms.CheckboxInput):
@@ -210,6 +220,9 @@ def requestform_form_class():
                     w.attrs.setdefault("class", "form-select")
                 else:
                     w.attrs.setdefault("class", "form-input")
+
+        def clean_ticket_type(self):
+            return self.cleaned_data.get("ticket_type") or self.instance.ticket_type or "request"
 
     return RequestFormForm
 

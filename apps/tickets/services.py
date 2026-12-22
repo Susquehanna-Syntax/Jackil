@@ -100,6 +100,12 @@ def record_system_event(ticket, actor, text):
     )
 
 
+def record_type_change(ticket, actor, old_type):
+    """Note that the ticket used to be of *old_type*, if it was."""
+    if ticket.ticket_type != old_type:
+        record_event(ticket, actor, "type", "type", old_type, ticket.ticket_type)
+
+
 def record_event(ticket, actor, kind, field, old, new):
     """Store one structured change (who, what field, from, to).
 

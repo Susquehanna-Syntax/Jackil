@@ -254,7 +254,16 @@ class WebhookQueueTests(TestCase):
         sent = json.loads(mock_open.call_args.args[0].data)["ticket"]
         self.assertEqual(
             sorted(sent),
-            ["created_at", "id", "priority", "requester_email", "source", "status", "title"],
+            [
+                "created_at",
+                "id",
+                "priority",
+                "requester_email",
+                "source",
+                "status",
+                "title",
+                "type",
+            ],
         )
         self.assertEqual(sent["id"], ticket.pk)
         self.assertEqual(sent["source"], "api")

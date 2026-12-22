@@ -80,6 +80,15 @@
         <option value="critical">{% translate "Critical" %}</option>
       </select>
     </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_ticket_type">{% translate "Type" %}</label>
+      <select name="ticket_type" id="id_ticket_type" class="form-select">
+        <option value="incident" {% if selected_type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+        <option value="request" {% if selected_type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+        <option value="change" {% if selected_type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
+      </select>
+    </div>
     {% endif %}
 
     {% if departments %}

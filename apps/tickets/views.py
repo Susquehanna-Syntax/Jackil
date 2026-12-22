@@ -34,6 +34,7 @@ from .services import (
     post_message,
     record_event,
     record_system_event,
+    record_type_change,
 )
 
 # Both ticket lists page at this size; the staff list used to stop at 50.
@@ -187,7 +188,10 @@ def ticket_list(request):
         .prefetch_related("assigned_users")
     )
 
-    params = {key: request.GET.get(key, "") for key in ("status", "priority", "assigned", "search")}
+    params = {
+        key: request.GET.get(key, "")
+        for key in ("status", "priority", "type", "assigned", "search")
+    }
     tickets = filter_tickets(tickets, request.GET, request.user)
     total = tickets.count()
 
@@ -530,6 +534,12 @@ def ticket_create(request):
         form_slug = request.POST.get("form_slug") or request.GET.get("form", "")
         selected_form = get_form(form_slug, request.organization) if form_slug else None
 
+    ticket_type = selected_form.ticket_type if selected_form else "incident"
+    if permissions.is_staff(request.user):
+        posted_type = request.POST.get("ticket_type")
+        if posted_type in dict(Ticket.TYPE_CHOICES):
+            ticket_type = posted_type
+
     status = 200
     field_values = {}
     if request.method == "POST":
@@ -594,6 +604,7 @@ def ticket_create(request):
                     title=title,
                     description=description,
                     priority=priority,
+                    ticket_type=ticket_type,
                     created_by=created_by,
                     logged_by=logged_by,
                     source=source,
@@ -616,6 +627,7 @@ def ticket_create(request):
         "departments": departments,
         "request_forms": forms,
         "selected_form": selected_form,
+        "selected_type": ticket_type,
         "form_fields": selected_form.ordered_fields() if selected_form else [],
         "field_values": field_values,
         "chosen_requester": _chosen_requester(request)
@@ -648,11 +660,15 @@ def ticket_edit(request, pk):
         if permissions.is_staff(request.user):
             status = request.POST.get("status", ticket.status)
             priority = request.POST.get("priority", ticket.priority)
+            ticket_type = request.POST.get("ticket_type", ticket.ticket_type)
             if status not in dict(Ticket.STATUS_CHOICES):
                 messages.error(request, f"Invalid status: {status}")
                 return _render_edit_page(ticket, departments, request, status=400)
             if priority not in dict(Ticket.PRIORITY_CHOICES):
                 messages.error(request, f"Invalid priority: {priority}")
+                return _render_edit_page(ticket, departments, request, status=400)
+            if ticket_type not in dict(Ticket.TYPE_CHOICES):
+                messages.error(request, f"Invalid ticket type: {ticket_type}")
                 return _render_edit_page(ticket, departments, request, status=400)
             try:
                 department_id = _posted_department(request, departments)
@@ -675,6 +691,7 @@ def ticket_edit(request, pk):
                 ticket.created_by = new_requester
                 # The address the ticket came from is the old requester's: replies went there.
                 ticket.requester_email = ""
+            old_type, ticket.ticket_type = ticket.ticket_type, ticket_type
             # Before the save below, whose signals run rules that read the tags.
             ticket.tags.set(Tag.from_text(request.POST.get("tags")))
             old_department = ticket.department_id
@@ -683,6 +700,7 @@ def ticket_edit(request, pk):
             # Saves the instance (so the assignments above go in too), records
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
+            record_type_change(ticket, request.user, old_type)
             if new_requester:
                 record_system_event(
                     ticket,

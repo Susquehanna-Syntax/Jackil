@@ -34,6 +34,12 @@
     <option value="resolved" {% if status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
     <option value="closed" {% if status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
   </select>
+  <select class="form-select" name="type" id="type_filter">
+    <option value="">{% translate "All Types" %}</option>
+    <option value="incident" {% if type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+    <option value="request" {% if type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+    <option value="change" {% if type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
+  </select>
   <select class="form-select" name="priority" id="priority_filter">
     <option value="">{% translate "All Priority" %}</option>
     <option value="critical" {% if priority == "critical" %}selected{% endif %}>{% translate "Critical" %}</option>
