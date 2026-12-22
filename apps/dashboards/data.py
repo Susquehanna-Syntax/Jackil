@@ -34,7 +34,7 @@ from .widgets import WIDGET_REGISTRY, clean_settings
 
 #: Statuses a ticket is still "live" in. Resolved and closed are out of the
 #: operational counts.
-OPEN = ("open", "in_progress", "pending")
+OPEN = ("open", "in_progress", "pending", "awaiting_approval")
 RESOLVED = ("resolved", "closed")
 
 #: How close to its resolution due time makes a ticket "needs attention".

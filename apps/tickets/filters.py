@@ -38,6 +38,8 @@ def filter_tickets(qs, params, user):
         qs = qs.filter(Q(assigned_to=user) | Q(assigned_users=user)).distinct()
     elif assigned == "unassigned":
         qs = qs.filter(assigned_to__isnull=True, assigned_users__isnull=True).distinct()
+    elif assigned == "approval":
+        qs = qs.filter(approvals__approver=user, approvals__status="pending")
     if search:
         qs = qs.filter(
             Q(title__icontains=search) | Q(description__icontains=search) | tag_matches(search)

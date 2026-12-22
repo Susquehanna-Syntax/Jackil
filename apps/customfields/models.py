@@ -69,6 +69,14 @@ class RequestForm(models.Model):
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
     fields = models.ManyToManyField(CustomField, through="RequestFormField", blank=True)
+    # Tickets from this form wait until these people approve them.
+    approval_required = models.BooleanField(default=False)
+    approvers = models.ManyToManyField("accounts.User", blank=True, related_name="+")
+    approval_mode = models.CharField(
+        max_length=3,
+        choices=[("any", "One of them is enough"), ("all", "Everybody has to approve")],
+        default="any",
+    )
     is_active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

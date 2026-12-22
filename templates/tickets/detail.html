@@ -82,6 +82,7 @@
   {% endwith %}
   </div>
   <div class="td-col td-main">
+  {% if approvals %}{% include "tickets/_approvals.html" %}{% endif %}
 
   {% if rating %}
   <div class="csat-card rated">
@@ -226,6 +227,9 @@
         </button>
         {% if escalate_projects %}
         <button type="button" class="btn btn-outline" data-modal-open="escalate_modal">{% translate "Escalate to project" %}</button>
+        {% endif %}
+        {% if possible_approvers %}
+        <button type="button" class="btn btn-outline" data-modal-open="approval_modal">{% translate "Ask for approval" %}</button>
         {% endif %}
         {% if can_edit %}<a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">{% translate "Edit ticket" %}</a>{% endif %}
         <form method="post" action="{% url 'tickets:ticket_watch' ticket.pk %}">
@@ -372,6 +376,39 @@
   </div>
 </div>
 {% endif %}
+{% if possible_approvers %}
+<div class="modal-overlay" id="approval_modal">
+  <div class="modal">
+    <form method="post" action="{% url 'tickets:ticket_detail' ticket.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="request_approval">
+      <div class="modal-header">
+        <div class="modal-title">{% translate "Ask for approval" %}</div>
+        <button class="modal-close" type="button" data-modal-close aria-label="{% translate "Close" %}">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="approval-ask">
+        <p class="form-card-hint">{% translate "The ticket waits, with its SLA clock paused, until they answer." %}</p>
+        <div class="approver-list">
+          {% for person in possible_approvers %}
+          <label class="check-field"><input type="checkbox" class="form-check" name="approvers" value="{{ person.pk }}"> <span>{% firstof person.get_full_name person.username %}</span></label>
+          {% endfor %}
+        </div>
+        <label class="form-label" for="approval_mode">{% translate "How many have to approve" %}</label>
+        <select name="approval_mode" id="approval_mode" class="form-select">
+          <option value="any">{% translate "One of them is enough" %}</option>
+          <option value="all">{% translate "Everybody has to approve" %}</option>
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-modal-close>{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-lav">{% translate "Ask" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 <div class="modal-overlay" id="manage_modal" data-user-search-url="{% url 'tickets:user_search' %}">
   <div class="modal">
     <form method="post" action="{% url 'tickets:ticket_detail' ticket.pk %}">
@@ -404,11 +441,9 @@
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label" for="modal_status">{% translate "Status" %}</label>
           <select name="status" id="modal_status" class="form-select">
-            <option value="open" {% if ticket.status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
-            <option value="in_progress" {% if ticket.status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
-            <option value="pending" {% if ticket.status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
-            <option value="resolved" {% if ticket.status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
-            <option value="closed" {% if ticket.status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
+            {% for value, label in ticket.status_options %}
+            <option value="{{ value }}" {% if ticket.status == value %}selected{% endif %}>{% translate label %}</option>
+            {% endfor %}
           </select>
         </div>
       </div>

@@ -31,6 +31,7 @@
     <option value="open" {% if status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
     <option value="in_progress" {% if status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
     <option value="pending" {% if status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
+    <option value="awaiting_approval" {% if status == "awaiting_approval" %}selected{% endif %}>{% translate "Awaiting approval" %}</option>
     <option value="resolved" {% if status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
     <option value="closed" {% if status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
   </select>
@@ -51,6 +52,7 @@
     <option value="">{% translate "All Assignments" %}</option>
     <option value="mine" {% if assigned == "mine" %}selected{% endif %}>{% translate "Assigned to Me" %}</option>
     <option value="unassigned" {% if assigned == "unassigned" %}selected{% endif %}>{% translate "Unassigned" %}</option>
+    <option value="approval" {% if assigned == "approval" %}selected{% endif %}>{% translate "Waiting for my approval" %}</option>
   </select>
 </form>
 

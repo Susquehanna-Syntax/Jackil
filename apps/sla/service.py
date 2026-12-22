@@ -134,7 +134,7 @@ def working_minutes_between(start, end, schedule):
 
 
 # Ticket statuses during which the SLA clock is frozen.
-PAUSED_STATUSES = {"pending"}
+PAUSED_STATUSES = {"pending", "awaiting_approval"}
 
 
 def applicable_policy(ticket):
@@ -195,6 +195,9 @@ def apply_sla(ticket, save=True):
     )
     if save:
         ticket.save(update_fields=["first_response_due", "resolution_due"])
+        if ticket.status in PAUSED_STATUSES:
+            # It got there before it had a deadline to pause.
+            pause_sla(ticket)
     return True
 
 

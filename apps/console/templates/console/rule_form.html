@@ -78,7 +78,8 @@
     <p class="form-card-hint" style="margin-top: 10px;">
       Action values: priority/status use their code (e.g. <code>critical</code>, <code>in_progress</code>);
       <code>assign</code> takes a user id, <code>assign_group</code> an assignment group id{% if groups %} ({% for g in groups %}{{ g.pk }} = {{ g.name }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %};
-      <code>add_tag</code> / <code>add_note</code> take text.
+      <code>add_tag</code> / <code>add_note</code> take text;
+      <code>request_approval</code> takes the ids or usernames of staff, with commas between them.
       <code>send_email</code> and <code>webhook</code> texts may use
       {% for name in placeholders %}<code>{% templatetag openvariable %}{{ name }}{% templatetag closevariable %}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.
     </p>

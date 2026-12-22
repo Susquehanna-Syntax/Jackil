@@ -1,5 +1,6 @@
 from django.dispatch import receiver
 
+from .approvals import stop_waiting
 from .events import ticket_created, ticket_priority_changed, ticket_status_changed
 from .services import record_event
 
@@ -18,6 +19,8 @@ def record_status_changed(
         record_event(ticket, None, "automation", "status", old_status, new_status)
     else:
         record_event(ticket, actor, "status", "status", old_status, new_status)
+    if old_status == "awaiting_approval":
+        stop_waiting(ticket, actor)
 
 
 @receiver(ticket_priority_changed)

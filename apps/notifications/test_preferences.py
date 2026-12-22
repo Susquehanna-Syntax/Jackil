@@ -72,7 +72,7 @@ class EmailPreferenceTests(TestCase):
         self.agent.refresh_from_db()
         self.assertEqual(
             self.agent.preferences["email"],
-            {"assigned": True, "customer_reply": True, "unassigned": False},
+            {"assigned": True, "approval": False, "customer_reply": True, "unassigned": False},
         )
 
     def test_unassigned_goes_to_department_members(self):

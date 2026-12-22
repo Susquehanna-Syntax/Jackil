@@ -59,6 +59,12 @@ class TicketSerializer(serializers.ModelSerializer):
             "closed_at",
         ]
 
+    def validate_status(self, value):
+        now = self.instance.status if self.instance else ""
+        if value == "awaiting_approval" and value != now:
+            raise serializers.ValidationError("A ticket waits for approval once it is asked for.")
+        return value
+
     def create(self, validated_data):
         text = validated_data.pop("tag_text", "")
         # Rules and webhooks for a new ticket must see its tags.

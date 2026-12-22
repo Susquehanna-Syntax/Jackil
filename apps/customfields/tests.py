@@ -252,6 +252,53 @@ class TypedFormViewTests(TestCase):
         self.assertEqual(datetime.date.fromisoformat(values["when"]), datetime.date(2026, 12, 1))
 
 
+class FormApprovalTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user("cust", "c@x.com", "p", role="customer")
+        self.boss = User.objects.create_user("boss", "b@x.com", "p", role="admin")
+        self.form = RequestForm.objects.create(
+            name="Purchase", approval_required=True, approval_mode="all"
+        )
+        self.form.approvers.add(self.boss)
+
+    def post(self, user):
+        self.client.force_login(user)
+        self.client.post(
+            reverse("tickets:ticket_create"),
+            {"title": "T", "description": "D", "form_slug": self.form.slug},
+        )
+        return Ticket.objects.get()
+
+    def test_form_with_approval_creates_approval_rows(self):
+        ticket = self.post(self.customer)
+        self.assertEqual((ticket.status, ticket.approval_mode), ("awaiting_approval", "all"))
+        self.assertEqual([row.approver for row in ticket.approvals.all()], [self.boss])
+        # The clock was started before it was paused.
+        self.assertIsNotNone(ticket.resolution_due)
+        self.assertIsNotNone(ticket.sla_paused_at)
+
+    def test_a_form_without_approval_asks_nobody(self):
+        RequestForm.objects.update(approval_required=False)
+        self.assertEqual(self.post(self.customer).status, "open")
+
+    def test_the_only_approver_cannot_approve_their_own_request(self):
+        ticket = self.post(self.boss)
+        self.assertEqual(ticket.status, "open")
+        self.assertTrue(ticket.messages.filter(body__contains="nobody was found").exists())
+
+    def test_the_console_wants_an_approver(self):
+        self.client.force_login(self.boss)
+        url = reverse("console:reqform_edit", args=[self.form.pk])
+        data = {"name": "Purchase", "order": 0, "approval_required": "on"}
+        self.assertContains(self.client.post(url, data), "Choose who can approve them.")
+        other = {"approvers": [self.customer.pk]}
+        self.assertEqual(self.client.post(url, {**data, **other}).status_code, 200)
+        ok = {"approvers": [self.boss.pk], "approval_mode": "any"}
+        self.assertRedirects(self.client.post(url, {**data, **ok}), reverse("console:field_list"))
+        self.form.refresh_from_db()
+        self.assertEqual(self.form.approval_mode, "any")
+
+
 class FieldDeleteTests(TestCase):
     def setUp(self):
         self.agent = User.objects.create_user("agent", "agent@x.com", "p", role="admin")

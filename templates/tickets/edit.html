@@ -46,11 +46,9 @@
       <div class="form-group">
         <label class="form-label" for="id_status">{% translate "Status" %}</label>
         <select name="status" id="id_status" class="form-select">
-          <option value="open" {% if ticket.status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
-          <option value="in_progress" {% if ticket.status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
-          <option value="pending" {% if ticket.status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
-          <option value="resolved" {% if ticket.status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
-          <option value="closed" {% if ticket.status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
+          {% for value, label in ticket.status_options %}
+          <option value="{{ value }}" {% if ticket.status == value %}selected{% endif %}>{% translate label %}</option>
+          {% endfor %}
         </select>
       </div>
     </div>

@@ -25,6 +25,14 @@ from apps.ui.live import render_live
 from config.features import feature_enabled
 
 from . import permissions
+from .approvals import (
+    DECISIONS,
+    CannotDecide,
+    approval_for,
+    decide,
+    possible_approvers,
+    request_approval,
+)
 from .csat_links import read_rating_token
 from .events import ticket_department_changed
 from .filters import filter_tickets, tag_matches
@@ -279,6 +287,12 @@ def ticket_detail(request, pk):
         if action == "manage" and permissions.can_manage_ticket(request.user):
             _handle_manage(request, ticket)
             return redirect("tickets:ticket_detail", pk=pk)
+        if action == "approve":
+            _handle_decision(request, ticket)
+            return redirect("tickets:ticket_detail", pk=pk)
+        if action == "request_approval" and permissions.can_manage_ticket(request.user):
+            _handle_approval_request(request, ticket)
+            return redirect("tickets:ticket_detail", pk=pk)
         # Default: post a message to the conversation.
         _handle_message(request, ticket)
         return redirect("tickets:ticket_detail", pk=pk)
@@ -318,6 +332,10 @@ def ticket_detail(request, pk):
     }
     if permissions.can_manage_ticket(request.user):
         ctx["history"] = ticket.events.select_related("actor")
+        ctx["approvals"] = ticket.approvals.select_related("approver")
+        ctx["my_approval"] = approval_for(ticket, request.user)
+        if ticket.status not in CLOSED_STATUSES:
+            ctx["possible_approvers"] = possible_approvers(ticket)
         if feature_enabled("timetracking"):
             from apps.timetracking.views import ticket_time_context
 
@@ -460,6 +478,36 @@ def _notify_requester_resolution(ticket, actor):
     notify(ticket.created_by, f'{verb}: "{ticket.title}"', actor=actor, ticket=ticket)
 
 
+def _handle_decision(request, ticket):
+    """The answer of somebody who was asked to approve the ticket."""
+    approval = approval_for(ticket, request.user)
+    decision = request.POST.get("decision")
+    if decision not in DECISIONS:
+        messages.error(request, "Choose whether you approve it.")
+        return
+    try:
+        if approval is None:
+            raise CannotDecide("This ticket is not waiting for your approval.")
+        decide(approval, request.user, decision, request.POST.get("comment", ""))
+    except CannotDecide as exc:
+        messages.error(request, str(exc))
+        return
+    messages.success(request, f"Ticket {ticket.display_key} {decision}.")
+
+
+def _handle_approval_request(request, ticket):
+    chosen = [pk for pk in request.POST.getlist("approvers") if pk.isdecimal() and len(pk) < 19]
+    mode = "all" if request.POST.get("approval_mode") == "all" else "any"
+    people = possible_approvers(ticket).filter(pk__in=chosen)
+    if not people:
+        messages.error(request, "Choose who has to approve it.")
+        return
+    if request_approval(ticket, people, request.user, mode):
+        messages.success(request, f"Ticket {ticket.display_key} waits for approval.")
+    else:
+        messages.error(request, "They were asked already, or the ticket is finished.")
+
+
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
@@ -475,7 +523,7 @@ def _handle_manage(request, ticket):
     else:
         new_status = request.POST.get("status", "")
     new_priority = request.POST.get("priority", "")
-    if new_status and new_status not in dict(Ticket.STATUS_CHOICES):
+    if new_status and new_status not in dict(ticket.status_options):
         messages.error(request, f"Invalid status: {new_status}")
         return
     if new_priority and new_priority not in dict(Ticket.PRIORITY_CHOICES):
@@ -617,24 +665,33 @@ def ticket_create(request):
             ):
                 priority = "medium"
 
-            with transaction.atomic(), deferred_ticket_created():
-                ticket = Ticket.objects.create(
-                    title=title,
-                    description=description,
-                    priority=priority,
-                    ticket_type=ticket_type,
-                    created_by=created_by,
-                    logged_by=logged_by,
-                    source=source,
-                    department_id=department_id,
-                    organization=request.organization or Organization.default(),
-                )
-                if permissions.is_staff(request.user):
-                    ticket.tags.set(Tag.from_text(request.POST.get("tags")))
-                if selected_form is not None:
-                    from apps.customfields.service import save_cleaned_values
+            with transaction.atomic():
+                with deferred_ticket_created():
+                    ticket = Ticket.objects.create(
+                        title=title,
+                        description=description,
+                        priority=priority,
+                        ticket_type=ticket_type,
+                        created_by=created_by,
+                        logged_by=logged_by,
+                        source=source,
+                        department_id=department_id,
+                        organization=request.organization or Organization.default(),
+                    )
+                    if permissions.is_staff(request.user):
+                        ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+                    if selected_form is not None:
+                        from apps.customfields.service import save_cleaned_values
 
-                    save_cleaned_values(ticket, cleaned)
+                        save_cleaned_values(ticket, cleaned)
+                # After the rules for a new ticket, which may ask people too.
+                if selected_form is not None and selected_form.approval_required:
+                    request_approval(
+                        ticket,
+                        selected_form.approvers.all(),
+                        request.user,
+                        mode=selected_form.approval_mode,
+                    )
             messages.success(request, f"Ticket {ticket.display_key} created successfully.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
         else:
@@ -679,7 +736,7 @@ def ticket_edit(request, pk):
             status = request.POST.get("status", ticket.status)
             priority = request.POST.get("priority", ticket.priority)
             ticket_type = request.POST.get("ticket_type", ticket.ticket_type)
-            if status not in dict(Ticket.STATUS_CHOICES):
+            if status not in dict(ticket.status_options):
                 messages.error(request, f"Invalid status: {status}")
                 return _render_edit_page(ticket, departments, request, status=400)
             if priority not in dict(Ticket.PRIORITY_CHOICES):

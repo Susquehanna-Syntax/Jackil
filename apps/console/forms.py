@@ -92,7 +92,7 @@ def macro_form_class():
 
         # What it does to the ticket: one field for each kind of action.
         set_status = forms.ChoiceField(
-            label="Set the status to", required=False, choices=unchanged + Ticket.STATUS_CHOICES
+            label="Set the status to", required=False, choices=unchanged + Ticket.PICKABLE_STATUSES
         )
         set_priority = forms.ChoiceField(
             label="Set the priority to",
@@ -238,18 +238,32 @@ def requestform_form_class():
                 "intro",
                 "ticket_type",
                 "department",
+                "approval_required",
+                "approvers",
+                "approval_mode",
                 "is_active",
                 "order",
             ]
-            widgets = {"intro": forms.Textarea(attrs={"rows": 3})}
+            labels = {
+                "approval_required": "Tickets from this form have to be approved first",
+                "approval_mode": "How many have to approve",
+            }
+            widgets = {
+                "intro": forms.Textarea(attrs={"rows": 3}),
+                "approvers": forms.CheckboxSelectMultiple,
+            }
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             # Left out, it keeps the value it has.
             self.fields["ticket_type"].required = False
+            self.fields["approval_mode"].required = False
+            staff = staff_of(self.instance.organization).filter(is_active=True)
+            self.fields["approvers"].queryset = staff.order_by("username")
+            self.fields["approvers"].label_from_instance = lambda p: p.get_full_name() or p.username
             for field in self.fields.values():
                 w = field.widget
-                if isinstance(w, forms.CheckboxInput):
+                if isinstance(w, forms.CheckboxInput | forms.CheckboxSelectMultiple):
                     w.attrs.setdefault("class", "form-check")
                 elif isinstance(w, forms.Textarea):
                     w.attrs.setdefault("class", "form-textarea")
@@ -260,6 +274,15 @@ def requestform_form_class():
 
         def clean_ticket_type(self):
             return self.cleaned_data.get("ticket_type") or self.instance.ticket_type or "request"
+
+        def clean_approval_mode(self):
+            return self.cleaned_data.get("approval_mode") or self.instance.approval_mode
+
+        def clean(self):
+            data = super().clean()
+            if data.get("approval_required") and not data.get("approvers"):
+                self.add_error("approvers", "Choose who can approve them.")
+            return data
 
     return RequestFormForm
 

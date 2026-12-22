@@ -642,10 +642,15 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
           <tbody>
             <tr>
               <td><span class="badge badge-rose">Critical</span> <span class="badge badge-peach">High</span> <span class="badge badge-sky">Medium</span> <span class="badge badge-mint">Low</span></td>
-              <td>Open → In&nbsp;Progress → Pending → Resolved → Closed</td>
+              <td>Open → In&nbsp;Progress → Pending → Resolved → Closed; <em>Awaiting approval</em> while people decide</td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="prose">
+        <h3>Approvals</h3>
+        <p><strong>Ask for approval</strong> on a ticket and choose who decides: one of them, or everybody. A request form can require approval for each of its tickets, and an automation rule can ask with <code>request_approval</code>. The SLA clock stands still until they answer. Approved or rejected, the ticket is then open again and its requester and assignees are told. Only staff can approve, nobody approves their own request, and staff who change the status earlier move the ticket on without the approval; the ticket&rsquo;s conversation says so.</p>
+        <p>The ticket list can show what is <strong>waiting for my approval</strong>.</p>
       </div>
       <div class="callout callout-tip">
         <div class="callout-icon">✓</div>

@@ -176,6 +176,8 @@ def change_status_and_priority(
     if status and status != old_status:
         if status not in dict(Ticket.STATUS_CHOICES):
             raise ValueError(f"Invalid status: {status}")
+        if status == "awaiting_approval" and not ticket.approvals.filter(status="pending").exists():
+            raise ValueError("Nobody was asked to approve this ticket.")
     if priority and priority != old_priority:
         if priority not in dict(Ticket.PRIORITY_CHOICES):
             raise ValueError(f"Invalid priority: {priority}")

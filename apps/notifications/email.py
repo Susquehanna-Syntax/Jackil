@@ -5,10 +5,12 @@ from apps.inbox.email_service import inbox_for, is_own_inbox
 from apps.inbox.models import OutboundEmail
 from apps.licensing import service as licensing
 from apps.tenancy.access import staff_of
+from apps.tenancy.addresses import mailed_url
 
 #: The notices staff can turn off in their profile (#45).
 EMAIL_EVENTS = {
     "assigned": "a ticket is assigned to me",
+    "approval": "a ticket waits for my approval",
     "customer_reply": "a customer answers on my ticket",
     "unassigned": "a new ticket in my department has nobody",
     "follow_up": "a follow-up of mine is due",
@@ -94,6 +96,12 @@ def _email_staff(event, ticket, people, context, *, actor=None):
 def email_assigned(ticket, people, actor=None):
     """Tell *people* the ticket is theirs now."""
     _email_staff("assigned", ticket, people, {}, actor=actor)
+
+
+def email_approval(ticket, people, actor=None):
+    """Ask *people* to approve the ticket."""
+    url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
+    _email_staff("approval", ticket, people, {"url": url}, actor=actor)
 
 
 def email_unassigned(ticket):

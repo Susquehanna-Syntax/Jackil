@@ -110,6 +110,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #53: **Approvals.** A ticket can wait until the people you choose approve it, one of
+  them or all of them, with its SLA clock paused. Ask on the ticket, set it on a request
+  form, or let an automation rule ask. Approvers are staff and are told by email; nobody
+  approves their own request. Afterwards the ticket is open again, whatever they said.
 - #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
   notified of its replies.
 - #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working

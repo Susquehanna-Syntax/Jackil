@@ -535,6 +535,17 @@ button.sidebar-signout { appearance: none; background: none; border: 0; font: in
 .tag-open { color: var(--sky-ink); background: rgba(var(--rgb-sky), var(--tint-a)); }
 .tag-in_progress { color: var(--peach-ink); background: rgba(var(--rgb-peach), var(--tint-a)); }
 .tag-pending { color: var(--lemon-ink); background: rgba(var(--rgb-lemon), var(--tint-a)); }
+.tag-awaiting_approval, .tag-approval-pending { color: var(--lavender-ink); background: rgba(var(--rgb-lavender), var(--tint-a)); }
+.tag-approval-approved { color: var(--mint-ink); background: rgba(var(--rgb-mint), var(--tint-a)); }
+.tag-approval-rejected { color: var(--coral-ink); background: rgba(var(--rgb-coral), var(--tint-a)); }
+.approval-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.approval-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.approval-who { font-weight: 600; }
+.approval-comment { flex-basis: 100%; font-size: 13px; color: var(--text-2); }
+.approval-answer { margin-top: 18px; }
+.approval-buttons { display: flex; gap: 10px; margin-top: 12px; }
+.approval-ask { padding: 16px 24px; }
+.approver-list { display: flex; flex-direction: column; gap: 10px; max-height: 240px; overflow-y: auto; margin: 12px 0 16px; }
 .tag-resolved { color: var(--mint-ink); background: rgba(var(--rgb-mint), var(--tint-a)); }
 .tag-closed { color: var(--text-3); background: var(--s3); }
 

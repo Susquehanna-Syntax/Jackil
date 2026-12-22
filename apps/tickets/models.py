@@ -18,7 +18,7 @@ def new_reply_token():
     return secrets.token_hex(8)
 
 
-STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"]
+STATUS_VALUES = ["open", "in_progress", "pending", "awaiting_approval", "resolved", "closed"]
 PRIORITY_VALUES = ["critical", "high", "medium", "low"]
 
 #: Shown wherever a ticket names someone whose account has been deleted.
@@ -79,8 +79,17 @@ class Ticket(models.Model):
         ("open", "Open"),
         ("in_progress", "In Progress"),
         ("pending", "Pending"),
+        ("awaiting_approval", "Awaiting approval"),
         ("resolved", "Resolved"),
         ("closed", "Closed"),
+    ]
+
+    # A ticket waits for approval by asking for it (approvals.py), not by hand.
+    PICKABLE_STATUSES = [row for row in STATUS_CHOICES if row[0] != "awaiting_approval"]
+
+    APPROVAL_MODES = [
+        ("any", "One of them is enough"),
+        ("all", "Everybody has to approve"),
     ]
 
     organization = models.ForeignKey(
@@ -128,6 +137,7 @@ class Ticket(models.Model):
         ("walk_in", "Walk in"),
     ]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
+    approval_mode = models.CharField(max_length=3, choices=APPROVAL_MODES, default="any")
     requester_email = models.EmailField(blank=True, default="")
     # Who else gets the replies (#44); see recipients.py for the format.
     cc = models.TextField(blank=True, default="")
@@ -237,6 +247,13 @@ class Ticket(models.Model):
         if self.created_by_id is None:
             return DELETED_USER_LABEL
         return self.created_by.get_full_name() or self.created_by.username
+
+    @property
+    def status_options(self):
+        """The statuses somebody can pick for it, with the one it has."""
+        if self.status == "awaiting_approval":
+            return self.STATUS_CHOICES
+        return self.PICKABLE_STATUSES
 
     @property
     def tag_list(self):
@@ -421,6 +438,35 @@ class Attachment(OrganizationChild, models.Model):
             if n < 1024 or unit == "GB":
                 return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
             n /= 1024
+
+
+class Approval(models.Model):
+    """One person's answer to whether a ticket may go ahead; see approvals.py."""
+
+    STATUS_CHOICES = [
+        ("pending", "Waiting"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+        ("cancelled", "No longer needed"),
+    ]
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="approvals")
+    approver = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, related_name="approvals"
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "approver"], name="uniq_approval_approver")
+        ]
+
+    def __str__(self):
+        return f"{self.approver}: {self.get_status_display()}"
 
 
 class TicketRating(OrganizationChild, models.Model):
