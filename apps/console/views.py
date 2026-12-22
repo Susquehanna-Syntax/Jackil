@@ -399,7 +399,7 @@ def key_delete(request, pk):
     from apps.api.models import ApiKey
 
     if request.method == "POST":
-        _own(request, ApiKey).filter(pk=pk).delete()
+        get_object_or_404(_own(request, ApiKey), pk=pk).delete()
         messages.success(request, "API key revoked.")
     return redirect("console:api_home")
 
@@ -461,7 +461,7 @@ def webhook_delete(request, pk):
     from apps.api.models import Webhook
 
     if request.method == "POST":
-        _own(request, Webhook).filter(pk=pk).delete()
+        get_object_or_404(_own(request, Webhook), pk=pk).delete()
         messages.success(request, "Webhook deleted.")
     return redirect("console:api_home")
 
@@ -578,6 +578,6 @@ def reqform_delete(request, pk):
     from apps.customfields.models import RequestForm
 
     if request.method == "POST":
-        _own(request, RequestForm).filter(pk=pk).delete()
+        get_object_or_404(_own(request, RequestForm), pk=pk).delete()
         messages.success(request, "Request form deleted.")
     return redirect("console:field_list")

@@ -11,6 +11,13 @@ class MembershipInline(admin.TabularInline):
 
 @admin.register(Organization)
 class OrganizationAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "ticket_key_prefix", "is_default", "created_at")
+    list_display = (
+        "name",
+        "slug",
+        "ticket_key_prefix",
+        "custom_domain",
+        "is_default",
+        "created_at",
+    )
     search_fields = ("name", "slug")
     inlines = [MembershipInline]

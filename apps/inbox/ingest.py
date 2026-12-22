@@ -252,23 +252,27 @@ def _by_legacy_pk(digits, inbox):
     return _tickets(inbox).filter(pk=int(digits)).first()
 
 
-def _subject_keys(subject):
-    """The ticket keys in *subject*, as (text, key). Only prefixes this install
-    has used count: "[JIRA-12]" is someone else's number, and part of the title."""
+def _subject_keys(subject, inbox):
+    """The ticket keys in *subject*, as (text, key). Only prefixes the inbox's
+    organization has used count: "[JIRA-12]" is someone else's number, and part
+    of the title."""
     from apps.tickets.models import TicketKeyCounter
 
     found = [(m.group(0), m.group(1), m.group(2)) for m in KEY_TOKEN_RE.finditer(subject)]
     if not found:
         return []
-    ours = set(TicketKeyCounter.objects.values_list("prefix", flat=True))
+    counters = TicketKeyCounter.objects.all()
+    if inbox is not None:
+        counters = counters.filter(organization=inbox.organization_id)
+    ours = set(counters.values_list("prefix", flat=True))
     return [(text, f"{prefix}-{number}") for text, prefix, number in found if prefix in ours]
 
 
-def _strip_subject_tokens(subject):
+def _strip_subject_tokens(subject, inbox):
     """Drop the "[TKT-1042]" / "[#1042]" markers Jackil puts on outbound
     subjects, so a message that opens a new ticket is not titled with another
     ticket's number."""
-    for text, _key in _subject_keys(subject):
+    for text, _key in _subject_keys(subject, inbox):
         subject = subject.replace(text, "")
     return SUBJECT_TOKEN_RE.sub("", subject).strip()
 
@@ -308,7 +312,7 @@ def find_ticket(parsed, inbox=None):
         if sent:
             return sent.ticket
 
-    for _text, key in _subject_keys(parsed["subject"]):
+    for _text, key in _subject_keys(parsed["subject"], inbox):
         ticket = _tickets(inbox).filter(key=key).first()
         if ticket and _is_participant(ticket, parsed["from_addr"]):
             return ticket
@@ -423,7 +427,7 @@ def ingest_email(raw_bytes, inbox=None):
         organization = source.organization if source else Organization.default()
         requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"], organization)
         if ticket is None:
-            subject = _strip_subject_tokens(parsed["subject"]) or "(no subject)"
+            subject = _strip_subject_tokens(parsed["subject"], inbox) or "(no subject)"
             ticket = Ticket.objects.create(
                 title=subject[:255],
                 description=parsed["body"],

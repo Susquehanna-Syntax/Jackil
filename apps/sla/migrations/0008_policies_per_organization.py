@@ -26,6 +26,12 @@ def keep_one_default(apps, schema_editor):
         defaults.exclude(pk=first.pk).update(is_default=False)
 
 
+def check_rows(apps, schema_editor):
+    """Check the changed rows now: Postgres refuses to change a table, or index
+    it, while foreign keys written in the same transaction are still unchecked."""
+    schema_editor.connection.check_constraints()
+
+
 class Migration(migrations.Migration):
     dependencies = [
         ("sla", "0007_sla_policies"),
@@ -36,6 +42,7 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RemoveConstraint(model_name="slapolicy", name="uniq_one_default_sla_policy"),
         migrations.RunPython(settle, keep_one_default),
+        migrations.RunPython(check_rows, check_rows),
         migrations.AddConstraint(
             model_name="slapolicy",
             constraint=models.UniqueConstraint(

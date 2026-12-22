@@ -99,7 +99,7 @@
     <div class="sb-group" data-group="insights">
       <button type="button" class="sb-group-head" data-sb-group-toggle="insights" aria-expanded="true" aria-controls="sb-body-insights"><span class="sb-group-name">Insights</span><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
       <div class="sb-group-body" id="sb-body-insights">
-      <a href="{% url 'reports:reports_home' %}" class="sidebar-icon{% if request.path|slice:":9" == "/reports/" %} active{% endif %}" data-tip="Reports">
+      <a href="{% url 'reports:reports_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'reports' %} active{% endif %}" data-tip="Reports">
           <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         </a>
       </div>
@@ -122,7 +122,7 @@
         <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
       </div>
     {% if user.role == "admin" %}
-      <a href="{% url 'console:settings_home' %}" class="sidebar-icon{% if request.path|slice:":10" == "/settings/" %} active{% endif %}" data-tip="Settings" aria-label="Settings">
+      <a href="{% url 'console:settings_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'console' %} active{% endif %}" data-tip="Settings" aria-label="Settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
       </a>
     {% endif %}

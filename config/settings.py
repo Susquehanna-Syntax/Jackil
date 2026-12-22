@@ -95,10 +95,6 @@ else:
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Seed prefix for the default Organization (issue #16). Per-org prefixes are
-# used from phase 16.5 on; this is only the instance-wide default.
-TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TCK")
-
 # The Vigil outage flag (apps.vigil.client.DOWN_KEY) and the link picker's
 # search results have to be shared by every worker: with the default local-
 # memory cache each process pings a dead Vigil on its own, and one worker's
@@ -151,6 +147,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "apps.tenancy.middleware.OrganizationAddressMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -203,7 +200,8 @@ TIME_ZONE = config("JACKIL_TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+# Absolute: a relative one would follow the /o/<slug>/ of the page being served.
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
@@ -212,7 +210,7 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
 }
 
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 # Max upload size for ticket attachments (default 25 MB).
@@ -256,8 +254,8 @@ MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int
 # Public base URL used when building links in outbound email.
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
 
-# Prefix for readable ticket keys (TKT-1042). Global until 16.5 makes it
-# per organization.
+# Prefix the default organization's ticket keys (TKT-1042) start out with. Each
+# organization has its own, changed in the admin.
 TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TKT")
 if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", TICKET_KEY_PREFIX):
     raise ImproperlyConfigured("TICKET_KEY_PREFIX must match ^[A-Z][A-Z0-9]{1,9}$.")

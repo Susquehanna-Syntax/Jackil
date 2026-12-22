@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Page not found" %} — Jackil{% endblock %}
+{% block content %}
+<div class="fade-in d1">
+  <div class="hero-title">{% translate "Not your organization" %}</div>
+  <div class="hero-sub">{% blocktranslate with name=addressed.name user=user.username %}This address belongs to {{ name }}, and {{ user }} is not in it. Sign out to use another account.{% endblocktranslate %}</div>
+</div>
+<form method="post" action="{% url 'accounts:logout' %}">
+  {% csrf_token %}
+  <button type="submit" class="btn">{% translate "Sign out" %}</button>
+</form>
+{% endblock %}

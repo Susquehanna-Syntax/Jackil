@@ -68,6 +68,8 @@ def register(request):
         if form.is_valid():
             user = form.save(commit=False)
             user.set_password(form.cleaned_data["password"])
+            if request.addressed_organization is not None:
+                user.organization = request.addressed_organization
             user.save()
             login(request, user)
             messages.success(request, "Registration successful.")

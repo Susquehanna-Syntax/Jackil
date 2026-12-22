@@ -31,7 +31,6 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
         user.key_organization_id = api_key.organization_id
         user._organization_ids = {api_key.organization_id}
         request._request.organization = api_key.organization
-        request._request.organizations = [api_key.organization]
         ApiKey.objects.filter(pk=api_key.pk).update(last_used_at=timezone.now())
         return (user, api_key)
 

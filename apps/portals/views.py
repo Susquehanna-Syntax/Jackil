@@ -3,10 +3,10 @@
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.console.decorators import admin_required
+from apps.tenancy.addresses import customer_url
 
 from . import service
 from .forms import PortalForm
@@ -20,9 +20,7 @@ def portal_list(request):
     portals = list(Portal.objects.for_org(request.organization).prefetch_related("spaces"))
     for portal in portals:
         # The address people are sent to, whole, so it can be copied as is.
-        portal.public_url = request.build_absolute_uri(
-            reverse("portals:portal", kwargs={"slug": portal.slug})
-        )
+        portal.public_url = customer_url(request, "portals:portal", slug=portal.slug)
     return render(
         request,
         "portals/settings.html",

@@ -251,7 +251,8 @@ class ApiKeyTests(OneOfEach):
 
     def test_vigil_gets_only_the_keys_organization(self):
         ours = Item.objects.create(name="Our box", kind=self.own_kind(), vigil_host_id="77")
-        add_link(self.admin_b, ("ticket", str(self.theirs.pk)), ("vigil:host", "77"), "affects")
+        for end in (("ticket", self.theirs.pk), ("item", self.item.pk), ("page", self.page.pk)):
+            add_link(self.admin_b, (end[0], str(end[1])), ("vigil:host", "77"), "affects")
         answer = self.api.get("/api/v1/vigil/links/?type=host&id=77").json()
         self.assertEqual([row["id"] for row in answer["items"]], [str(ours.pk)])
         self.assertEqual(answer["links"], [])
@@ -344,6 +345,8 @@ class NumbersTests(OneOfEach):
                 text = json.dumps(widget_data(kind, settings, self.admin_a, self.org_a))
                 self.assertNotIn("Beta", text)
                 self.assertNotIn("BET", text)
+                if kind == "ticket_list":
+                    self.assertIn("no longer exists", text)
 
     def test_every_report_card_leaves_the_other_organization_out(self):
         report = Report.objects.create(organization=self.org_a, owner=self.admin_a, name="Ours")
