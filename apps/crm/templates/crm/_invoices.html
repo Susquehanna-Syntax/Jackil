@@ -1,0 +1,8 @@
+{% load i18n crm_tags %}
+<table class="rt-table crm-table"><tbody>
+  {% for invoice in invoices %}<tr>
+    <td><a href="{% url 'crm:invoice_detail' invoice.pk %}">{{ invoice.name }}</a><div class="crm-sub">{% if with_company %}{{ invoice.organization.name }}{% if invoice.due_date and not invoice.credit_of_id %} · {% endif %}{% endif %}{% if invoice.due_date and not invoice.credit_of_id %}{% blocktranslate with day=invoice.due_date|date:"j M Y" %}due {{ day }}{% endblocktranslate %}{% endif %}</div></td>
+    <td>{% include "crm/_invoice_status.html" %}</td>
+    <td class="crm-end">{% if invoice.credit_of_id %}-{% endif %}{{ invoice.total|money }}{% if invoice.state == "partial" or invoice.state == "overdue" %}<div class="crm-sub">{% blocktranslate with amount=invoice.balance|money %}{{ amount }} open{% endblocktranslate %}</div>{% endif %}</td>
+  </tr>{% endfor %}
+</tbody></table>

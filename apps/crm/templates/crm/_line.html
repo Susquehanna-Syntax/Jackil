@@ -1,6 +1,6 @@
 {% load i18n %}
 <div class="crm-line" data-line>
-  {{ line.catalog_item }}
+  {{ line.catalog_item }}{{ line.kept }}
   <div class="crm-line-what">{% include "console/_field.html" with field=line.description %}</div>
   <div class="crm-line-row">
     {% include "console/_field.html" with field=line.quantity %}

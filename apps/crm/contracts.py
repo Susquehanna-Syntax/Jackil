@@ -76,7 +76,9 @@ def entries(contract, start, end):
     """The time that counts against it from *start* to *end*."""
     start = max(start, contract.start)
     end = min(end, contract.end or end)
-    return entries_between(start, end, [contract.organization_id]).filter(billable=True)
+    rows = entries_between(start, end, [contract.organization_id]).filter(billable=True)
+    # Not what was billed on its own, before there was a contract.
+    return rows.filter(Q(crm_billed=None) | Q(crm_billed__contract=contract))
 
 
 def usage(contract, on=None):

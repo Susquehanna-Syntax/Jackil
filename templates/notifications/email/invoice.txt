@@ -1,0 +1,7 @@
+{% load crm_tags %}{% autoescape off %}{{ text }}
+
+{{ text }}.
+Total: {{ invoice.total|money }}
+
+{{ url }}
+{% endautoescape %}

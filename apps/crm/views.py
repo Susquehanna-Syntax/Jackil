@@ -42,6 +42,7 @@ from .models import (
     ContactProfile,
     Contract,
     Deal,
+    Invoice,
     Pipeline,
     Quote,
 )
@@ -168,6 +169,7 @@ def company_detail(request, slug):
             "tasks": _open_tasks(Activity.objects.for_org(organization)),
             "quotes": Quote.objects.for_org(organization).defer("pdf"),
             "deals": Deal.objects.for_org(organization).select_related("stage", "owner"),
+            "invoices": Invoice.objects.for_org(organization).defer("pdf")[:RECENT],
             "contracts": _with_usage(Contract.objects.for_org(organization)),
             "entries": _addressed(request, timeline[:RECENT]),
             "more": timeline.count() > RECENT,

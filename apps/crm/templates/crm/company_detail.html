@@ -52,6 +52,13 @@
     </section>
     <section class="form-card">
       <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Invoices" %}</h2>
+        <a href="{% url 'crm:invoice_create' company.slug %}" class="btn btn-outline">{% translate "New invoice" %}</a>
+      </div>
+      {% if invoices %}{% include "crm/_invoices.html" %}{% else %}<p class="form-card-hint">{% translate "No invoices yet." %}</p>{% endif %}
+    </section>
+    <section class="form-card">
+      <div class="crm-card-head">
         <h2 class="form-card-title">{% translate "Contacts" %}</h2>
         <a href="{% url 'crm:contact_create' company.slug %}" class="btn btn-outline">{% translate "New contact" %}</a>
       </div>

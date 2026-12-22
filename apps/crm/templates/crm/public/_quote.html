@@ -1,8 +1,5 @@
 {% load i18n %}
-<header class="crm-public-head">
-  {% if own.logo %}<img class="crm-logo" src="{% url 'quotes:logo' %}" alt="{{ own.name }}">{% endif %}
-  <div><strong>{{ own.name }}</strong><div class="crm-sub">{{ own.address|linebreaksbr }}</div>{% if own.email %}<div class="crm-sub">{{ own.email }}</div>{% endif %}</div>
-</header>
+{% include "crm/public/_head.html" %}
 {% if not readable %}
 <section class="form-card">
   <h1 class="page-title">{% if closed == "expired" %}{% translate "This quote has expired" %}{% else %}{% translate "This quote has been replaced" %}{% endif %}</h1>

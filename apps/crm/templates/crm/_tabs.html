@@ -4,6 +4,7 @@
   <a href="{% url 'crm:pipeline' %}"{% if here == "pipeline" %} aria-current="page"{% endif %}>{% translate "Pipeline" %}</a>
   <a href="{% url 'crm:quote_list' %}"{% if here == "quote_list" %} aria-current="page"{% endif %}>{% translate "Quotes" %}</a>
   <a href="{% url 'crm:contract_list' %}"{% if here == "contract_list" %} aria-current="page"{% endif %}>{% translate "Contracts" %}</a>
+  <a href="{% url 'crm:invoice_list' %}"{% if here == "invoice_list" %} aria-current="page"{% endif %}>{% translate "Invoices" %}</a>
   <a href="{% url 'crm:forecast' %}"{% if here == "forecast" %} aria-current="page"{% endif %}>{% translate "Forecast" %}</a>
   <a href="{% url 'crm:follow_ups' %}"{% if here == "follow_ups" %} aria-current="page"{% endif %}>{% translate "My follow-ups" %}</a>
 </nav>

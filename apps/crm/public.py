@@ -17,8 +17,8 @@ from django.views.decorators.http import require_GET, require_http_methods
 from apps.accounts.throttle import client_ip
 from apps.licensing import service as licensing
 
-from . import answers
-from .access import contracts_for_client, quotes_for_client
+from . import answers, invoices
+from .access import contracts_for_client, invoices_for_client, quotes_for_client
 from .contracts import usage
 from .forms import AnswerForm
 from .models import CrmSettings, Quote
@@ -90,7 +90,50 @@ def billing(request):
     contracts = list(contracts_for_client(request.user))
     for contract in contracts:
         contract.usage = usage(contract)
-    return render(request, "crm/public/list.html", {"quotes": quotes, "contracts": contracts})
+    context = {
+        "quotes": quotes,
+        "contracts": contracts,
+        "invoices": invoices_for_client(request.user).defer("pdf"),
+    }
+    return render(request, "crm/public/list.html", context)
+
+
+@client_page
+@require_GET
+def invoice(request, token):
+    found = _invoice(token)
+    if _too_many(f"invoice-{found.pk}"):
+        return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    context = {
+        "invoice": found,
+        "own": CrmSettings.get_solo(),
+        "lines": found.lines.all(),
+        "token": token,
+    }
+    return render(request, "crm/public/invoice.html", context)
+
+
+def _invoice(token):
+    found = invoices.by_token(token)
+    if found is None:
+        raise Http404("No such invoice.")
+    return found
+
+
+@client_page
+@require_GET
+def invoice_file(request, token):
+    return _pdf(_invoice(token))
+
+
+@login_required
+@client_page
+@require_GET
+def my_invoice_file(request, pk):
+    found = invoices_for_client(request.user).filter(pk=pk).first()
+    if found is None:
+        raise Http404("No such invoice.")
+    return _pdf(found)
 
 
 def _mine(request, pk):
@@ -153,8 +196,12 @@ def _page(request, quote, here, pdf):
 def _file(quote):
     if answers.closed_because(quote) not in ("", Quote.ACCEPTED, Quote.DECLINED):
         raise Http404
-    answer = HttpResponse(bytes(quote.pdf), content_type="application/pdf")
-    answer["Content-Disposition"] = f'inline; filename="{quote.file_name}"'
+    return _pdf(quote)
+
+
+def _pdf(document):
+    answer = HttpResponse(bytes(document.pdf), content_type="application/pdf")
+    answer["Content-Disposition"] = f'inline; filename="{document.file_name}"'
     return answer
 
 

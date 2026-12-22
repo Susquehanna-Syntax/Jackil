@@ -286,7 +286,12 @@ class PdfTests(QuoteCase):
 
 class SettingsTests(QuoteCase):
     def save_settings(self, **data):
-        base = {"name": "Us", "payment_terms_days": 14, "quote_valid_days": 7}
+        base = {
+            "name": "Us",
+            "payment_terms_days": 14,
+            "quote_valid_days": 7,
+            "bill_time_from": "2026-01-01",
+        }
         return self.post("settings", data=base | data)
 
     def upload(self, content, name="logo.png"):

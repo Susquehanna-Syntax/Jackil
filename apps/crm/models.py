@@ -333,6 +333,14 @@ class DealEvent(models.Model):
         return f"{self.deal}: {self.from_stage} → {self.to_stage}"
 
 
+def days_list(text):
+    """The numbers in "3, 10, 30"."""
+    parts = [part.strip() for part in text.split(",") if part.strip()]
+    if not all(part.isdecimal() and 1 <= int(part) <= 365 for part in parts):
+        raise ValidationError("Write days from 1 to 365 with commas between them.")
+    return sorted({int(part) for part in parts})
+
+
 class CrmSettings(models.Model):
     """The consultancy itself, as its quotes and invoices show it. Singleton (pk=1)."""
 
@@ -351,6 +359,22 @@ class CrmSettings(models.Model):
     )
     quote_valid_days = models.PositiveSmallIntegerField(
         "days a new quote is valid", default=30, validators=[MaxValueValidator(365)]
+    )
+    payment_details = models.TextField(
+        "how to pay, on every invoice", blank=True, default="", max_length=5000
+    )
+    reminder_days = models.CharField(
+        "remind of an unpaid invoice after (days)",
+        max_length=60,
+        blank=True,
+        default="3, 10, 30",
+        validators=[days_list],
+        help_text="Days past the due date, with commas. Empty: no reminders.",
+    )
+    bill_time_from = models.DateField(
+        "bill time worked from",
+        default=timezone.localdate,
+        help_text="Time before this day never gets on an invoice.",
     )
 
     class Meta:
@@ -718,3 +742,234 @@ class ContractAlert(models.Model):
 
     def __str__(self):
         return f"{self.contract}: {self.kind} ({self.period})"
+
+
+class Invoice(models.Model):
+    """What a company owes. A draft changes and has no number; the number comes
+    with sending it, and from then on it stays as it is. A credit note is an
+    invoice that takes away from another one."""
+
+    DRAFT, SENT, PAID, VOID = "draft", "sent", "paid", "void"
+    STATUS_CHOICES = [(DRAFT, "Draft"), (SENT, "Sent"), (PAID, "Paid"), (VOID, "Void")]
+    TOTAL = {"max_digits": 14, "decimal_places": 2, "default": 0, "editable": False}
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, related_name="crm_invoices"
+    )
+    number = models.CharField(max_length=20, unique=True, null=True, editable=False)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=DRAFT, editable=False)
+    credit_of = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, editable=False, related_name="credits"
+    )
+    contact = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_invoices",
+    )
+    terms_days = models.PositiveSmallIntegerField(
+        "to be paid within (days)", default=30, validators=[MaxValueValidator(365)]
+    )
+    notes = models.TextField(blank=True, default="", max_length=20000)
+    issue_date = models.DateField(null=True, editable=False)
+    due_date = models.DateField(null=True, editable=False)
+    # Kept from the last save, and never from a browser.
+    subtotal = models.DecimalField(**TOTAL)
+    tax = models.DecimalField(**TOTAL)
+    #: The sum of its payments and credits.
+    settled = models.DecimalField(**TOTAL)
+    sent_at = models.DateTimeField(null=True, editable=False)
+    void_reason = models.CharField(max_length=300, blank=True, default="", editable=False)
+    #: What the client was sent, byte for byte. Empty while it is a draft.
+    pdf = models.BinaryField(default=bytes, editable=False)
+    #: Empty for a draft that was made by itself.
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def name(self):
+        return self.number or f"Draft {self.pk}"
+
+    @property
+    def file_name(self):
+        return f"{self.name.replace(' ', '-')}.pdf"
+
+    @property
+    def total(self):
+        return self.subtotal + self.tax
+
+    @property
+    def balance(self):
+        """What is still to be paid. Below zero: what we owe them."""
+        return self.total - self.settled
+
+    @property
+    def refund(self):
+        return max(-self.balance, Decimal(0))
+
+    @property
+    def days_late(self):
+        if self.status != self.SENT:
+            return 0
+        return max((timezone.localdate() - self.due_date).days, 0)
+
+    @property
+    def state(self):
+        """The status, or what matters more than that."""
+        if self.credit_of_id and self.status == self.PAID:
+            return "credited"
+        if self.days_late:
+            return "overdue"
+        if self.status == self.SENT and self.settled:
+            return "partial"
+        return self.status
+
+    @property
+    def state_name(self):
+        names = {"credited": "Credit note", "overdue": "Overdue", "partial": "Partly paid"}
+        return names.get(self.state) or self.get_status_display()
+
+
+class InvoiceLine(Line):
+    """One amount, and where it came from. What it came from is billed for as long
+    as the line exists: a line taken off a draft gives it back."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="lines")
+    quote_line = models.OneToOneField(
+        QuoteLine, on_delete=models.PROTECT, null=True, editable=False, related_name="invoiced"
+    )
+    contract = models.ForeignKey(
+        Contract, on_delete=models.SET_NULL, null=True, editable=False, related_name="+"
+    )
+
+
+class BilledTime(models.Model):
+    """A time entry that is dealt with: on a line of an invoice, or among the
+    hours of a contract. One row per entry, so it cannot be billed twice."""
+
+    entry = models.OneToOneField(
+        "timetracking.TimeEntry", on_delete=models.CASCADE, related_name="crm_billed"
+    )
+    line = models.ForeignKey(
+        InvoiceLine, on_delete=models.CASCADE, null=True, related_name="billed_time"
+    )
+    contract = models.ForeignKey(
+        Contract, on_delete=models.CASCADE, null=True, related_name="billed_time"
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(line=None) ^ models.Q(contract=None),
+                name="crm_billed_time_has_one_reason",
+            )
+        ]
+
+    def __str__(self):
+        return f"time entry {self.entry_id}"
+
+
+class ContractMonth(models.Model):
+    """A month whose fee and services are on an invoice. It stays when somebody
+    deletes the draft: that month is not billed then."""
+
+    contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="billed_months")
+    month = models.DateField()
+    invoice = models.ForeignKey(Invoice, on_delete=models.SET_NULL, null=True, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["contract", "month"], name="uniq_crm_contract_month")
+        ]
+
+    def __str__(self):
+        return f"{self.contract} {self.month:%Y-%m}"
+
+
+class ContractUsage(models.Model):
+    """The hours of a contract as they were billed, in minutes. A retainer has a
+    row for every month, a block has one."""
+
+    contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="usages")
+    month = models.DateField()
+    used = models.PositiveIntegerField(default=0)
+    #: What was included then. Changing the contract later does not change the past.
+    included = models.DecimalField(max_digits=10, decimal_places=2)
+    #: What was billed on top.
+    over = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["contract", "month"], name="uniq_crm_contract_usage")
+        ]
+
+    def __str__(self):
+        return f"{self.contract} {self.month:%Y-%m}: {self.used}"
+
+
+class Payment(models.Model):
+    """Money that came in for an invoice, or went back: a refund is below zero."""
+
+    CREDIT = "credit"
+    METHOD_CHOICES = [
+        ("bank", "Bank transfer"),
+        ("card", "Card"),
+        ("cash", "Cash"),
+        ("other", "Other"),
+        (CREDIT, "Credit note"),
+    ]
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    date = models.DateField(default=timezone.localdate)
+    method = models.CharField(max_length=10, choices=METHOD_CHOICES, default="bank")
+    reference = models.CharField(max_length=120, blank=True, default="")
+    #: What a payment provider calls it. Unique, so it is never counted twice.
+    external_id = models.CharField(max_length=255, unique=True, null=True, editable=False)
+    credit = models.OneToOneField(
+        Invoice, on_delete=models.PROTECT, null=True, editable=False, related_name="used_as"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "pk"]
+
+    def __str__(self):
+        return f"{self.amount} for {self.invoice}"
+
+
+class InvoiceReminder(models.Model):
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="reminders")
+    days = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["invoice", "days"], name="uniq_crm_invoice_reminder")
+        ]
+
+    def __str__(self):
+        return f"{self.invoice}: {self.days} days"

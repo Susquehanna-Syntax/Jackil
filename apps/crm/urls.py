@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import contract_views, quote_views, views
+from . import contract_views, invoice_views, quote_views, views
 
 app_name = "crm"
 
@@ -41,6 +41,21 @@ urlpatterns = [
     path("contracts/<int:pk>/edit/", contract_views.contract_edit, name="contract_edit"),
     path("contracts/<int:pk>/start/", contract_views.contract_activate, name="contract_activate"),
     path("contracts/<int:pk>/cancel/", contract_views.contract_cancel, name="contract_cancel"),
+    path("company/<slug:slug>/invoices/new/", invoice_views.invoice_create, name="invoice_create"),
+    path("invoices/", invoice_views.invoice_list, name="invoice_list"),
+    path("invoices/new/", invoice_views.invoice_new, name="invoice_new"),
+    path("receivables/", invoice_views.receivables, name="receivables"),
+    path("invoices/<int:pk>/", invoice_views.invoice_detail, name="invoice_detail"),
+    path("invoices/<int:pk>/edit/", invoice_views.invoice_edit, name="invoice_edit"),
+    path("invoices/<int:pk>/pdf/", invoice_views.invoice_file, name="invoice_file"),
+    path("invoices/<int:pk>/send/", invoice_views.invoice_send, name="invoice_send"),
+    path("invoices/<int:pk>/issue/", invoice_views.invoice_issue, name="invoice_issue"),
+    path("invoices/<int:pk>/delete/", invoice_views.invoice_delete, name="invoice_delete"),
+    path("invoices/<int:pk>/void/", invoice_views.invoice_void, name="invoice_void"),
+    path("invoices/<int:pk>/credit/", invoice_views.invoice_credit, name="invoice_credit"),
+    path("invoices/<int:pk>/copy/", invoice_views.invoice_copy, name="invoice_copy"),
+    path("invoices/<int:pk>/pay/", invoice_views.payment_create, name="payment_create"),
+    path("payments/<int:pk>/delete/", invoice_views.payment_delete, name="payment_delete"),
     path("settings/", quote_views.crm_settings, name="settings"),
     path("settings/logo/", quote_views.settings_logo, name="settings_logo"),
     path("settings/tax/new/", quote_views.tax_rate_edit, name="tax_rate_create"),

@@ -8,9 +8,12 @@ app_name = "quotes"
 
 urlpatterns = [
     path("q/logo.png", public.logo, name="logo"),
+    path("q/invoice/<str:token>/", public.invoice, name="invoice"),
+    path("q/invoice/<str:token>/pdf/", public.invoice_file, name="invoice_file"),
     path("q/<str:token>/", public.quote, name="quote"),
     path("q/<str:token>/pdf/", public.quote_file, name="quote_file"),
     path("my/billing/", public.billing, name="billing"),
+    path("my/invoices/<int:pk>/pdf/", public.my_invoice_file, name="my_invoice_file"),
     path("my/quotes/<int:pk>/", public.my_quote, name="my_quote"),
     path("my/quotes/<int:pk>/pdf/", public.my_quote_file, name="my_quote_file"),
 ]

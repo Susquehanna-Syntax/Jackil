@@ -25,6 +25,9 @@ from .models import (
     ContractLine,
     CrmSettings,
     Deal,
+    Invoice,
+    InvoiceLine,
+    Payment,
     Quote,
     QuoteLine,
     Stage,
@@ -32,8 +35,14 @@ from .models import (
 )
 
 
+def _full_name(person):
+    return person.get_full_name() or person.username
+
+
 def _style(fields):
     for field in fields.values():
+        if isinstance(field, forms.ModelChoiceField) and field.queryset.model is User:
+            field.label_from_instance = _full_name
         if isinstance(field.widget, forms.CheckboxInput):
             continue
         select = isinstance(field.widget, forms.Select)
@@ -414,8 +423,57 @@ def _lines_of(form):
     )
 
 
+class InvoiceLineForm(LineForm):
+    #: Which line of the draft this is, so that it stays tied to its time.
+    kept = forms.IntegerField(widget=forms.HiddenInput, required=False)
+
+    class Meta(LineForm.Meta):
+        model = InvoiceLine
+        fields = ["description", "quantity", "unit_price", "discount", "tax_rate"]
+
+    def clean(self):
+        data = super().clean()
+        self.instance.kept = data.get("kept")
+        return data
+
+
 QuoteLines = _lines_of(LineForm)
+InvoiceLines = _lines_of(InvoiceLineForm)
 ContractLines = _lines_of(ContractLineForm)
+
+
+class InvoiceForm(forms.ModelForm):
+    class Meta:
+        model = Invoice
+        fields = ["contact", "terms_days", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 4})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["contact"].queryset = people_at(self.instance.organization)
+        _style(self.fields)
+
+
+class PaymentForm(forms.ModelForm):
+    class Meta:
+        model = Payment
+        fields = ["amount", "date", "method", "reference"]
+        widgets = {"date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    def __init__(self, *args, invoice, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["amount"] = abs(invoice.balance)
+        methods = [row for row in Payment.METHOD_CHOICES if row[0] != Payment.CREDIT]
+        self.fields["method"].choices = methods
+        _style(self.fields)
+
+
+class VoidForm(forms.Form):
+    reason = forms.CharField(label="Why", max_length=300)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _style(self.fields)
 
 
 class ContractForm(forms.ModelForm):
@@ -536,11 +594,16 @@ class SettingsForm(forms.ModelForm):
             "tax_id",
             "payment_terms_days",
             "quote_valid_days",
+            "reminder_days",
+            "bill_time_from",
             "address",
+            "payment_details",
             "default_terms",
         ]
         widgets = {
+            "bill_time_from": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "address": forms.Textarea(attrs={"rows": 3}),
+            "payment_details": forms.Textarea(attrs={"rows": 3}),
             "default_terms": forms.Textarea(attrs={"rows": 8}),
         }
 

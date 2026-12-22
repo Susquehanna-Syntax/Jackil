@@ -1,0 +1,13 @@
+{% load crm_tags %}{% autoescape off %}{% if ours.name %}{{ ours.name }}: {% endif %}invoice {{ invoice.name }} is overdue
+
+Hello,
+
+Invoice {{ invoice.name }} was due on {{ invoice.due_date|date:"j F Y" }}. {{ invoice.balance|money }} is still open.
+If you have paid it in the last few days, please ignore this email.
+
+It is attached, and you can also read it here:
+
+{{ url }}
+{% if ours.name %}
+{{ ours.name }}
+{% endif %}{% endautoescape %}

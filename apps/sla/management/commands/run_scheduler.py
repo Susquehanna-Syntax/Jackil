@@ -32,13 +32,14 @@ def _env_seconds(name, default):
 
 
 #: Jobs of apps an installation can leave out.
-OPTIONAL_JOBS = ["crm_reminders"] if apps.is_installed("apps.crm") else []
+OPTIONAL_JOBS = ["crm_reminders", "crm_generate_invoices"] if apps.is_installed("apps.crm") else []
 
 
 class Command(BaseCommand):
     help = (
         "Run poll_inbox, process_outbox, check_sla, run_automation_timers, "
-        "send_scheduled_reports, crm_reminders and deliver_webhooks on an interval until stopped."
+        "send_scheduled_reports, crm_reminders, crm_generate_invoices and deliver_webhooks "
+        "on an interval until stopped."
     )
 
     def __init__(self, *args, **kwargs):

@@ -6,7 +6,7 @@
 {% block content %}
 <a class="crm-back" href="{% url 'crm:quote_list' %}">← {% translate "Quotes" %}</a>
 <div class="page-title">{% translate "CRM settings" %}</div>
-<div class="crm-sub">{% translate "How your company appears on quotes" %}</div>
+<div class="crm-sub">{% translate "How your company appears on quotes and invoices, and how it bills" %}</div>
 <form method="post" class="crm-form" enctype="multipart/form-data">{% csrf_token %}
   {% if own.logo %}<div class="form-card"><img class="crm-logo" src="{% url 'crm:settings_logo' %}" alt="{% translate 'Your logo' %}"></div>{% endif %}
   {% include "crm/_fields.html" %}

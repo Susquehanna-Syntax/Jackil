@@ -12,7 +12,7 @@
     </div>
     <div id="crm-lines">{% for line in lines %}{% include "crm/_line.html" %}{% endfor %}</div>
     <dl class="crm-totals" id="crm-totals" aria-live="polite">
-      {% if not monthly_only %}<dt>{% translate "One-time, with tax" %}</dt><dd data-total="once"></dd>{% endif %}
-      <dt>{% translate "Every month, with tax" %}</dt><dd data-total="monthly"></dd>
+      {% if not monthly_only and not one_sum %}<dt>{% translate "One-time, with tax" %}</dt><dd data-total="once"></dd>{% endif %}
+      <dt>{% if one_sum %}{% translate "Total, with tax" %}{% else %}{% translate "Every month, with tax" %}{% endif %}</dt><dd data-total="monthly"></dd>
     </dl>
   </div>

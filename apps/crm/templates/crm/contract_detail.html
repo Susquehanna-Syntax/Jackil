@@ -48,7 +48,7 @@
     {% include "crm/_pages.html" %}
     {% endif %}
     {% if lines %}<section class="form-card crm-card"><h2 class="form-card-title">{% translate "Services every month" %}</h2>{% include "crm/_lines.html" %}</section>{% endif %}
-    {% if not usage and not lines %}<section class="form-card"><h2 class="form-card-title">{% translate "Fixed fee" %}</h2><p class="form-card-hint">{% translate "Time is not counted against this contract." %}</p></section>{% endif %}
+    {% if not usage and not lines %}<section class="form-card"><h2 class="form-card-title">{% translate "Fixed fee" %}</h2><p class="form-card-hint">{% translate "The fee includes the time on this company's tickets, so it is not billed on its own." %}</p></section>{% endif %}
   </div>
   <aside class="td-col">
     <section class="form-card">

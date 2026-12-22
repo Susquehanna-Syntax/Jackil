@@ -1,0 +1,19 @@
+{% load i18n crm_tags %}
+{% include "crm/public/_head.html" %}
+<h1 class="page-title">{% if invoice.credit_of_id %}{% translate "Credit note" %}{% else %}{% translate "Invoice" %}{% endif %} {{ invoice.name }}</h1>
+<p class="crm-sub">{{ invoice.organization.name }} · {{ invoice.issue_date|date:"j F Y" }}</p>
+{% if invoice.status == "void" %}<div class="message">{% translate "This invoice was cancelled. There is nothing to pay." %}</div>
+{% elif invoice.credit_of_id %}<div class="message">{% blocktranslate with name=invoice.credit_of.name %}This takes off invoice {{ name }}.{% endblocktranslate %}</div>
+{% elif invoice.status == "paid" %}<div class="message message-success">{% translate "Paid. Thank you." %}</div>{% endif %}
+<section class="form-card crm-card">{% include "crm/_lines.html" %}</section>
+<section class="form-card">
+  <dl class="crm-facts">
+    <dt>{% translate "Before tax" %}</dt><dd>{{ invoice.subtotal|money }}</dd>
+    <dt>{% translate "Tax" %}</dt><dd>{{ invoice.tax|money }}</dd>
+    <dt>{% translate "Total" %}</dt><dd><strong>{{ invoice.total|money }}</strong></dd>
+    {% if invoice.status == "sent" %}<dt>{% blocktranslate with day=invoice.due_date|date:"j F Y" %}To pay by {{ day }}{% endblocktranslate %}</dt><dd><strong>{{ invoice.balance|money }}</strong></dd>{% endif %}
+  </dl>
+  <a href="{% url 'quotes:invoice_file' token %}" target="_blank" rel="noopener" class="btn btn-outline">{% translate "Open as PDF" %}</a>
+</section>
+{% if invoice.status == "sent" and own.payment_details %}<section class="form-card"><h2 class="form-card-title">{% translate "How to pay" %}</h2>{{ own.payment_details|linebreaks }}</section>{% endif %}
+{% if invoice.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ invoice.notes|linebreaks }}</section>{% endif %}

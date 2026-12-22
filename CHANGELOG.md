@@ -138,6 +138,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hours, a fixed fee or monthly services. Billable time on the company's tickets counts
   against the hours, and staff are told at 75%, 90% and 100% and before a contract ends
   or renews. The company's primary and billing contacts see the hours used in the portal.
+- **CRM: invoices** (SQSY Business). Contracts draft theirs every month with the fee, services
+  and hours beyond the contract, together with other billable time and the one-time lines of
+  accepted quotes. Nothing is billed twice. Send them as a PDF with a link, record payments,
+  write credit notes, remind clients of late ones and see who owes what.
 - #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
   `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
 - #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a

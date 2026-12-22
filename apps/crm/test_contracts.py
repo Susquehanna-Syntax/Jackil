@@ -102,8 +102,7 @@ class UsageTests(ContractCase):
         self.time(date(2026, 3, 5), 17)
         self.assertEqual(usage(contract).over, 60)
         self.assertEqual(usage(contract, date(2026, 4, 15)).carried, 0)
-        plain = Contract(kind="retainer", start=contract.start, included_hours=10)
-        plain.organization = self.org_b
+        plain = self.contract(active=False)
         self.assertEqual(usage(plain, date(2026, 2, 15)).over, 240)
 
     def test_a_block_counts_from_its_first_day_on(self):

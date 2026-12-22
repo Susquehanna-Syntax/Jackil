@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{{ invoice.name }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ invoice.name }}</div>
+    <div class="crm-sub">{% include "crm/_invoice_status.html" %} {% if invoice.credit_of %}{% translate "Credit note for" %} <a href="{% url 'crm:invoice_detail' invoice.credit_of.pk %}">{{ invoice.credit_of.name }}</a>{% elif invoice.days_late %}{% blocktranslate count days=invoice.days_late %}{{ days }} day late{% plural %}{{ days }} days late{% endblocktranslate %}{% endif %}</div>
+  </div>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:invoice_file' invoice.pk %}" class="btn btn-outline" target="_blank" rel="noopener">{% translate "View PDF" %}</a>
+    {% if invoice.status == "draft" %}
+    <form method="post" action="{% url 'crm:invoice_delete' invoice.pk %}" data-confirm="{% translate 'Delete this draft? Its time and quote lines can be billed another time, but a contract month on it is not billed again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>
+    <a href="{% url 'crm:invoice_edit' invoice.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <form method="post" action="{% url 'crm:invoice_issue' invoice.pk %}" data-confirm="{% translate 'Give it its number without emailing it? It cannot be changed after that.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Mark as sent" %}</button></form>
+    <form method="post" action="{% url 'crm:invoice_send' invoice.pk %}" data-confirm="{% translate 'Email it to the client? It gets its number and cannot be changed after that.' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Send" %}</button></form>
+    {% else %}
+    {% if invoice.status != "void" %}<form method="post" action="{% url 'crm:invoice_send' invoice.pk %}" data-confirm="{% translate 'Email it to the client again?' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Send again" %}</button></form>{% endif %}
+    {% if not invoice.credit_of_id %}<form method="post" action="{% url 'crm:invoice_copy' invoice.pk %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Duplicate" %}</button></form>{% endif %}
+    {% if admin and may_void %}<a href="{% url 'crm:invoice_void' invoice.pk %}" class="btn btn-outline">{% translate "Void" %}</a>{% endif %}
+    {% if admin and may_credit %}<form method="post" action="{% url 'crm:invoice_credit' invoice.pk %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Credit note" %}</button></form>{% endif %}
+    {% if may_pay %}<a href="{% url 'crm:payment_create' invoice.pk %}" class="btn btn-lav">{% if invoice.balance < 0 %}{% translate "Record a refund" %}{% else %}{% translate "Record a payment" %}{% endif %}</a>{% endif %}
+    {% endif %}
+  </div>
+</div>
+{% if invoice.void_reason %}<div class="message">{% translate "Void:" %} {{ invoice.void_reason }}</div>{% endif %}
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    <section class="form-card crm-card"><h2 class="form-card-title">{% translate "Lines" %}</h2>{% include "crm/_lines.html" %}</section>
+    {% if invoice.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ invoice.notes|linebreaks }}</section>{% endif %}
+    {% if payments %}<section class="form-card crm-card">
+      <h2 class="form-card-title">{% translate "Payments" %}</h2>
+      <table class="rt-table crm-table"><tbody>{% for payment in payments %}<tr>
+        <td>{{ payment.date|date:"j M Y" }}</td>
+        <td>{{ payment.get_method_display }}{% if payment.credit %} <a href="{% url 'crm:invoice_detail' payment.credit_id %}">{{ payment.credit.name }}</a>{% endif %}{% if payment.reference %}<div class="crm-sub">{{ payment.reference }}</div>{% endif %}</td>
+        <td class="crm-end">{{ payment.amount|money }}</td>
+        <td class="crm-end">{% if admin and not payment.credit_id and not payment.external_id %}<form method="post" action="{% url 'crm:payment_delete' payment.pk %}" data-confirm="{% translate 'Remove this payment? Do this only if it was written down by mistake.' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% translate "Remove" %}</button></form>{% endif %}</td>
+      </tr>{% endfor %}</tbody></table>
+    </section>{% endif %}
+  </div>
+  <aside class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Total" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Before tax" %}</dt><dd>{{ invoice.subtotal|money }}</dd>
+        <dt>{% translate "Tax" %}</dt><dd>{{ invoice.tax|money }}</dd>
+        <dt>{% translate "Total" %}</dt><dd><strong>{{ invoice.total|money }}</strong></dd>
+        {% if invoice.settled and not invoice.credit_of_id %}<dt>{% if invoice.balance < 0 %}{% translate "To give back" %}{% else %}{% translate "Still open" %}{% endif %}</dt><dd><strong>{% if invoice.balance < 0 %}{{ invoice.refund|money }}{% else %}{{ invoice.balance|money }}{% endif %}</strong></dd>{% endif %}
+      </dl>
+    </section>
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Details" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Goes to" %}</dt><dd>{% if goes_to %}{{ goes_to }}{% else %}{% translate "Nobody yet: add a billing email to the company" %}{% endif %}</dd>
+        {% if invoice.contact %}<dt>{% translate "Contact" %}</dt><dd>{{ invoice.contact.get_full_name|default:invoice.contact.username }}</dd>{% endif %}
+        {% if invoice.issue_date %}<dt>{% translate "Date" %}</dt><dd>{{ invoice.issue_date|date:"j M Y" }}</dd>{% endif %}
+        {% if not invoice.credit_of_id %}{% if invoice.due_date %}<dt>{% translate "Due" %}</dt><dd>{{ invoice.due_date|date:"j M Y" }}</dd>{% else %}<dt>{% translate "To be paid within" %}</dt><dd>{% blocktranslate count days=invoice.terms_days %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</dd>{% endif %}{% endif %}
+        <dt>{% translate "Written by" %}</dt><dd>{% if invoice.created_by %}{{ invoice.created_by.get_full_name|default:invoice.created_by.username }}{% else %}{% translate "Jackil, for the contracts that were due" %}{% endif %}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

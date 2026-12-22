@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.accounts.models import Department
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
-from apps.crm.models import Activity, Contract, Deal, Quote, Stage
+from apps.crm.models import Activity, Contract, Deal, Invoice, Payment, Quote, Stage
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
@@ -63,6 +63,18 @@ ROWS = {
     "crm:deal_edit": lambda t: [t.deal.pk],
     "crm:deal_move": lambda t: [t.deal.pk],
     "crm:deal_delete": lambda t: [t.deal.pk],
+    "crm:invoice_create": lambda t: [t.org_b.slug],
+    "crm:invoice_detail": lambda t: [t.invoice.pk],
+    "crm:invoice_edit": lambda t: [t.invoice.pk],
+    "crm:invoice_file": lambda t: [t.invoice.pk],
+    "crm:invoice_send": lambda t: [t.invoice.pk],
+    "crm:invoice_issue": lambda t: [t.invoice.pk],
+    "crm:invoice_delete": lambda t: [t.invoice.pk],
+    "crm:invoice_void": lambda t: [t.invoice.pk],
+    "crm:invoice_credit": lambda t: [t.invoice.pk],
+    "crm:invoice_copy": lambda t: [t.invoice.pk],
+    "crm:payment_create": lambda t: [t.invoice.pk],
+    "crm:payment_delete": lambda t: [t.payment.pk],
     "crm:contract_create": lambda t: [t.org_b.slug],
     "crm:contract_detail": lambda t: [t.contract.pk],
     "crm:contract_edit": lambda t: [t.contract.pk],
@@ -232,6 +244,9 @@ LISTS = {
     "crm:quote_new": (_none, ""),
     "crm:contract_list": (_none, ""),
     "crm:contract_new": (_none, ""),
+    "crm:invoice_list": (_none, ""),
+    "crm:invoice_new": (_none, ""),
+    "crm:receivables": (_none, ""),
     "crm:forecast": (_none, ""),
     "crm:deal_create": (_none, ""),
     "timetracking:report-csv": (_none, ""),
@@ -285,6 +300,9 @@ SHARED = {
     "quotes:quote",
     "quotes:quote_file",
     "quotes:billing",
+    "quotes:invoice",
+    "quotes:invoice_file",
+    "quotes:my_invoice_file",
     "quotes:my_quote",
     "quotes:my_quote_file",
     # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
@@ -302,6 +320,7 @@ SHARED = {
 #: Lists whose page names no row even to its own organization's admin.
 SILENT = {
     "crm:forecast",  # only sums; apps/crm/test_deals.py
+    "crm:receivables",  # only what was sent; apps/crm/test_invoices.py
     "console:sla_settings",  # only numbers
     "tickets:customer_tickets",  # only what the reader sent in; test_ticket_scoping
     "tickets:dashboard",  # its tiles come from dashboards:widget-data
@@ -351,6 +370,9 @@ class IsolationTests(OneOfEach):
         self.deal = Deal.objects.create(
             organization=org, title="Beta deal", stage=Stage.objects.first()
         )
+        self.invoice = Invoice.objects.create(organization=self.org_b, subtotal=5)
+        paid = Invoice.objects.create(organization=self.org_b, number="INV-1", status="paid")
+        self.payment = Payment.objects.create(invoice=paid, amount=1)
         self.contract = Contract.objects.create(
             organization=self.org_b,
             title="Beta contract",

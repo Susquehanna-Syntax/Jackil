@@ -202,6 +202,7 @@ python manage.py check_sla         # flag SLA breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
 python manage.py send_scheduled_reports  # queue the reports that are due
 python manage.py crm_reminders     # CRM: follow-ups that are due, old quotes, contracts
+python manage.py crm_generate_invoices # CRM: draft invoices that are due, remind of late ones
 python manage.py deliver_webhooks  # POST queued webhooks, off the request
 ```
 

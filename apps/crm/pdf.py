@@ -94,8 +94,9 @@ class Sheet(FPDF):
 
     def lines(self, heading, lines, subtotal, tax):
         self.ln(3)
-        self.write_as(11, bold=True)
-        self.block(heading, 7)
+        if heading:
+            self.write_as(11, bold=True)
+            self.block(heading, 7)
         self.write_as(9)
         self.set_draw_color(*RULE)
         with self.table(
@@ -164,4 +165,30 @@ def quote_pdf(quote, *, plain=False):
             subtotal = getattr(quote, f"subtotal_{when}")
             sheet.lines(heading, chosen, subtotal, getattr(quote, f"tax_{when}"))
     sheet.text_part("Terms", quote.terms)
+    return bytes(sheet.output())
+
+
+def invoice_pdf(invoice, *, plain=False):
+    """The PDF of *invoice* as it is now."""
+    when = invoice.sent_at or invoice.updated_at
+    sheet = Sheet(invoice.name, when, plain=plain)
+    sheet.letterhead()
+    kind = "Credit note" if invoice.credit_of_id else "Invoice"
+    sheet.write_as(20, bold=True)
+    sheet.block(kind, 9)
+    sheet.ln(2)
+    facts = [
+        ("Number", invoice.number or "Draft"),
+        ("Date", date_format(invoice.issue_date or timezone.localdate(when), "j F Y")),
+    ]
+    if invoice.credit_of_id:
+        facts.append(("For invoice", invoice.credit_of.name))
+    elif invoice.due_date:
+        facts.append(("Due", date_format(invoice.due_date, "j F Y")))
+    sheet.facts(facts)
+    sheet.client(invoice.organization, invoice.contact)
+    sheet.lines("", list(invoice.lines.all()), invoice.subtotal, invoice.tax)
+    sheet.text_part("Notes", invoice.notes)
+    if not invoice.credit_of_id:
+        sheet.text_part("How to pay", sheet.us.payment_details)
     return bytes(sheet.output())

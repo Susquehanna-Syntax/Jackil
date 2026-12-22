@@ -12,7 +12,7 @@ from apps.licensing.gates import business_page
 from apps.tenancy.access import STAFF_ROLES
 from apps.tenancy.models import Organization
 
-from .models import Activity, ContactProfile, Contract, Deal, Quote
+from .models import Activity, ContactProfile, Contract, Deal, Invoice, Quote
 
 
 def crm_page(view):
@@ -85,6 +85,23 @@ def contracts_for_client(user):
     if user.role != "customer" or not _signs(user):
         return Contract.objects.none()
     return Contract.objects.for_org(user.organization).filter(status=Contract.ACTIVE)
+
+
+def invoices_for_client(user):
+    """Never a draft. All of the company's, or the ones that name them."""
+    if user.role != "customer":
+        return Invoice.objects.none()
+    rows = Invoice.objects.for_org(user.organization).exclude(status=Invoice.DRAFT)
+    return rows if _signs(user) else rows.filter(contact=user)
+
+
+def invoices(request):
+    return Invoice.objects.filter(organization__in=companies(request))
+
+
+def invoice_or_404(request, pk):
+    rows = invoices(request).select_related("organization", "contact", "created_by", "credit_of")
+    return get_object_or_404(rows, pk=pk)
 
 
 def contracts(request):

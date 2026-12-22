@@ -1,4 +1,4 @@
-/* The lines of a quote or a contract. The sums shown here are a help while typing; the server
+/* The lines of a quote, a contract or an invoice. The sums shown here are a help while typing; the server
    works them out again when it saves. */
 (() => {
   const form = document.getElementById('crm-document');
@@ -9,7 +9,7 @@
   const catalog = JSON.parse(document.getElementById('crm-catalog').textContent);
 
   const field = (line, name) => line.querySelector(`[name$="-${name}"]`);
-  // A contract has only monthly lines, and no box to say so.
+  // Only a quote has both kinds. The others have one sum, in the second place.
   const monthly = (line) => field(line, 'recurring')?.checked ?? true;
 
   /* "12.5" with two places is 1250n: whole numbers, so nothing is ever 0.1 + 0.2. */

@@ -1,0 +1,5 @@
+{% load i18n %}
+<header class="crm-public-head">
+  {% if own.logo %}<img class="crm-logo" src="{% url 'quotes:logo' %}" alt="{{ own.name }}">{% endif %}
+  <div><strong>{{ own.name }}</strong><div class="crm-sub">{{ own.address|linebreaksbr }}</div>{% if own.email %}<div class="crm-sub">{{ own.email }}</div>{% endif %}</div>
+</header>
