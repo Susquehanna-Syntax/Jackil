@@ -1,6 +1,8 @@
 """Pages about more than one ticket: bulk changes, merging, splitting,
 parents, and who else is looking (issue #52). For staff."""
 
+from collections import Counter
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlencode
@@ -61,60 +63,89 @@ def ticket_by_key(organization, text):
     return Ticket.objects.for_org(organization).filter(key__iexact=text).first() if text else None
 
 
-@staff_page
-@require_POST
-def ticket_bulk(request):
-    """Change the checked tickets of the list."""
+@dataclass
+class _BulkChange:
+    """What the list asked for, once every value was checked. Blank is "no change"."""
+
+    ids: list
+    status: str
+    priority: str
+    person: object
+    tags: list
+
+
+def _list_page(request):
+    return f"{reverse('tickets:ticket_list')}?{request.POST.get('query', '')}"
+
+
+def _read_bulk_change(request):
+    """The change, or else what to answer with: ``(change, None)`` or ``(None, answer)``."""
     ids = _ids(request.POST.getlist("ids"))
     if len(ids) > MAX_BULK:
-        return HttpResponseBadRequest(f"At most {MAX_BULK} tickets at once.")
+        return None, HttpResponseBadRequest(f"At most {MAX_BULK} tickets at once.")
     status, priority = request.POST.get("status", ""), request.POST.get("priority", "")
     if status and status not in dict(Ticket.PICKABLE_STATUSES):
-        return HttpResponseBadRequest("Unknown status.")
+        return None, HttpResponseBadRequest("Unknown status.")
     if priority and priority not in dict(Ticket.PRIORITY_CHOICES):
-        return HttpResponseBadRequest("Unknown priority.")
+        return None, HttpResponseBadRequest("Unknown priority.")
     person = None
     if assignee := request.POST.get("assign", ""):
         people = staff_of(request.organization).filter(is_active=True)
         person = people.filter(pk__in=_ids([assignee])).first()
         if person is None:
-            return HttpResponseBadRequest("Unknown assignee.")
+            return None, HttpResponseBadRequest("Unknown assignee.")
     tags = Tag.from_text(request.POST.get("tag", ""))
-
-    back = f"{reverse('tickets:ticket_list')}?{request.POST.get('query', '')}"
     if not ids or not (status or priority or person or tags):
         messages.error(request, "Choose tickets, and what to change.")
-        return redirect(back)
+        return None, redirect(_list_page(request))
+    return _BulkChange(ids, status, priority, person, tags), None
 
-    # Children before their parents: together they can all be closed.
-    tickets = Ticket.objects.for_org(request.organization).filter(pk__in=ids)
+
+def _change_one(ticket, change, actor):
+    """Change one ticket. Returns "changed", or why it was left alone: it was
+    "merged" into another, or is one of the "parents" with open child tickets."""
+    if ticket.merged_into_id:
+        return "merged"
+    finishes = change.status in CLOSED_STATUSES and ticket.status not in CLOSED_STATUSES
+    if finishes and open_children(ticket):
+        return "parents"
+    if change.tags:
+        ticket.tags.add(*change.tags)
+    if change.person and ticket.assigned_to != change.person:
+        assign_to(ticket, change.person, actor, tell=False)
+    change_status_and_priority(ticket, actor, status=change.status, priority=change.priority)
+    if finishes:
+        notify_requester_resolution(ticket, actor)
+    return "changed"
+
+
+@staff_page
+@require_POST
+def ticket_bulk(request):
+    """Change the checked tickets of the list."""
+    change, answer = _read_bulk_change(request)
+    if change is None:
+        return answer
+
+    tickets = Ticket.objects.for_org(request.organization).filter(pk__in=change.ids)
+    # Children before their parents (False sorts before True): together they can all be closed.
     tickets = sorted(tickets, key=lambda ticket: ticket.parent_id is None)
-    changed, merged, parents, given = 0, 0, 0, []
+    outcomes, given = Counter(), []
     with transaction.atomic():
         for ticket in tickets:
-            if ticket.merged_into_id:
-                merged += 1
-                continue
-            finishes = status in CLOSED_STATUSES and ticket.status not in CLOSED_STATUSES
-            if finishes and open_children(ticket):
-                parents += 1
-                continue
-            if tags:
-                ticket.tags.add(*tags)
-            if person and ticket.assigned_to != person:
-                assign_to(ticket, person, request.user, tell=False)
+            is_new_to_them = change.person and ticket.assigned_to != change.person
+            outcome = _change_one(ticket, change, request.user)
+            outcomes[outcome] += 1
+            if outcome == "changed" and is_new_to_them:
                 given.append(ticket)
-            change_status_and_priority(ticket, request.user, status=status, priority=priority)
-            if finishes:
-                notify_requester_resolution(ticket, request.user)
-            changed += 1
-        _tell_assignee(person, given, request)
+        _tell_assignee(change.person, given, request)
+    changed = outcomes["changed"]
     messages.success(request, f"{changed} ticket{'' if changed == 1 else 's'} updated.")
-    if merged:
-        messages.warning(request, f"{merged} skipped: merged into another ticket.")
-    if parents:
-        messages.warning(request, f"{parents} skipped: they have open child tickets.")
-    return redirect(back)
+    if outcomes["merged"]:
+        messages.warning(request, f"{outcomes['merged']} skipped: merged into another ticket.")
+    if outcomes["parents"]:
+        messages.warning(request, f"{outcomes['parents']} skipped: they have open child tickets.")
+    return redirect(_list_page(request))
 
 
 def _tell_assignee(person, tickets, request):

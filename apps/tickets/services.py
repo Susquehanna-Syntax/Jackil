@@ -201,6 +201,77 @@ def record_event(ticket, actor, kind, field, old, new):
     )
 
 
+def _check_status(ticket, status, old_status):
+    """Raise ValueError when the ticket may not get this status."""
+    if not status or status == old_status:
+        return
+    if status not in dict(Ticket.STATUS_CHOICES):
+        raise ValueError(f"Invalid status: {status}")
+    if status == "awaiting_approval" and not ticket.approvals.filter(status="pending").exists():
+        raise ValueError("Nobody was asked to approve this ticket.")
+    if ticket.merged_into_id and status != "closed":
+        raise ValueError("A merged ticket stays closed.")
+
+
+def _check_priority(ticket, priority, old_priority):
+    if priority and priority != old_priority and priority not in dict(Ticket.PRIORITY_CHOICES):
+        raise ValueError(f"Invalid priority: {priority}")
+
+
+def _apply_priority_change(ticket, actor, priority):
+    """Set it and write the history. The caller saves the ticket."""
+    record_system_event(
+        ticket,
+        actor,
+        f"Priority changed from {ticket.get_priority_display()} to "
+        f"{dict(Ticket.PRIORITY_CHOICES)[priority]}.",
+    )
+    ticket.priority = priority
+
+
+def _apply_status_change(ticket, actor, status, old_status):
+    """Set it, with when the ticket closed, and write the history. The caller saves."""
+    record_system_event(
+        ticket,
+        actor,
+        f"Status changed from {ticket.get_status_display()} to "
+        f"{dict(Ticket.STATUS_CHOICES)[status]}.",
+    )
+    was_closed = old_status in CLOSED_STATUSES
+    is_closed = status in CLOSED_STATUSES
+    if is_closed and not was_closed:
+        ticket.closed_at = timezone.now()
+    elif was_closed and not is_closed:
+        ticket.closed_at = None
+    ticket.status = status
+
+
+def _announce_priority(ticket, actor, old_priority, priority, automated):
+    from .events import ticket_priority_changed
+
+    ticket_priority_changed.send(
+        sender=Ticket,
+        ticket=ticket,
+        actor=actor,
+        old_priority=old_priority,
+        new_priority=priority,
+        automated=automated,
+    )
+
+
+def _announce_status(ticket, actor, old_status, status, automated):
+    from .events import ticket_status_changed
+
+    ticket_status_changed.send(
+        sender=Ticket,
+        ticket=ticket,
+        actor=actor,
+        old_status=old_status,
+        new_status=status,
+        automated=automated,
+    )
+
+
 def change_status_and_priority(
     ticket, actor, *, status=None, priority=None, automated=False
 ) -> tuple[bool, bool]:
@@ -221,69 +292,20 @@ def change_status_and_priority(
     """
     old_status = ticket.status
     old_priority = ticket.priority
-
-    if status and status != old_status:
-        if status not in dict(Ticket.STATUS_CHOICES):
-            raise ValueError(f"Invalid status: {status}")
-        if status == "awaiting_approval" and not ticket.approvals.filter(status="pending").exists():
-            raise ValueError("Nobody was asked to approve this ticket.")
-        if ticket.merged_into_id and status != "closed":
-            raise ValueError("A merged ticket stays closed.")
-    if priority and priority != old_priority:
-        if priority not in dict(Ticket.PRIORITY_CHOICES):
-            raise ValueError(f"Invalid priority: {priority}")
+    _check_status(ticket, status, old_status)
+    _check_priority(ticket, priority, old_priority)
 
     status_changed = priority_changed = False
-
     if priority and priority != old_priority:
-        record_system_event(
-            ticket,
-            actor,
-            f"Priority changed from {ticket.get_priority_display()} to "
-            f"{dict(Ticket.PRIORITY_CHOICES)[priority]}.",
-        )
-        ticket.priority = priority
+        _apply_priority_change(ticket, actor, priority)
         priority_changed = True
-
     if status and status != old_status:
-        record_system_event(
-            ticket,
-            actor,
-            f"Status changed from {ticket.get_status_display()} to "
-            f"{dict(Ticket.STATUS_CHOICES)[status]}.",
-        )
-        was_closed = old_status in CLOSED_STATUSES
-        is_closed = status in CLOSED_STATUSES
-        if is_closed and not was_closed:
-            ticket.closed_at = timezone.now()
-        elif was_closed and not is_closed:
-            ticket.closed_at = None
-        ticket.status = status
+        _apply_status_change(ticket, actor, status, old_status)
         status_changed = True
 
     ticket.save()
-
     if priority_changed:
-        from .events import ticket_priority_changed
-
-        ticket_priority_changed.send(
-            sender=Ticket,
-            ticket=ticket,
-            actor=actor,
-            old_priority=old_priority,
-            new_priority=priority,
-            automated=automated,
-        )
+        _announce_priority(ticket, actor, old_priority, priority, automated)
     if status_changed:
-        from .events import ticket_status_changed
-
-        ticket_status_changed.send(
-            sender=Ticket,
-            ticket=ticket,
-            actor=actor,
-            old_status=old_status,
-            new_status=status,
-            automated=automated,
-        )
-
+        _announce_status(ticket, actor, old_status, status, automated)
     return status_changed, priority_changed
