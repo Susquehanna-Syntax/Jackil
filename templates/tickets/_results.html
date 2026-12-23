@@ -17,7 +17,7 @@
       <div class="ticket-list-assignees" style="display: flex; gap: 4px; align-items: center; margin-top: 4px;">
         {% for u in ticket.assigned_users.all %}
         <span class="assignee-chip" title="{{ u.get_full_name|default:u.username }}">
-          {% if u.department %}{{ u.department.name }}{% else %}{% translate "Support" %}{% endif %}
+          {% if u.department %}{{ u.department }}{% else %}{% translate "Support" %}{% endif %}
           &middot; {{ u.get_full_name|default:u.username }}
         </span>
         {% empty %}

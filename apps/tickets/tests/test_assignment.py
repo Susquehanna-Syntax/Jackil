@@ -61,9 +61,11 @@ class AssignViewWritesTheRenderedFieldTests(TestCase):
         self.assertEqual(list(self.ticket.assigned_users.all()), [])
 
     def test_the_new_assignee_appears_in_the_ticket_list_row(self):
+        type(self.agent).objects.filter(pk=self.agent.pk).update(department="Night shift")
         self._assign(self.agent.pk)
         body = self.client.get(reverse("tickets:ticket_list"), {"partial": 1}).content.decode()
         self.assertIn("VPN access", body)
+        self.assertIn("Night shift", body)
         self.assertNotIn("Unassigned", body)
 
     def test_mine_and_unassigned_filters_follow_the_assignment(self):

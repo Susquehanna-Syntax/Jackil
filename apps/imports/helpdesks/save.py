@@ -133,6 +133,8 @@ class Writer:
                 assigned_to=self.staff.get(case.owner.email),
                 department=self.departments.get(case.department.casefold()),
             )
+        if ticket.assigned_to:
+            ticket.assigned_users.add(ticket.assigned_to)  # what the ticket list shows
         if case.tags:
             ticket.tags.set(Tag.from_text(",".join(case.tags)))
         if opening:
