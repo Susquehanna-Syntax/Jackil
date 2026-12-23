@@ -114,8 +114,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Tabs change without loading the page again**, in tickets, projects, reports, clients and
   settings. The sidebar lists the sections of each area under its name.
-- **Our own dialogs, calendar and clock** instead of the browser's. A question says what the
-  button does, and what cannot be undone is red. Dates can still be typed.
+- **Our own dialogs, dropdowns, calendar and clock** instead of the browser's. A question says
+  what the button does, what cannot be undone is red, and long dropdowns have a search.
 - **Forms use the whole width** of the screen, with fields beside each other.
 
 ### Fixed

@@ -55,7 +55,7 @@ holds everywhere.
 * **Sections of an area**, in the sidebar and as tabs: `apps/console/templatetags/sections.py` `_pages()`.
 * **Tabs without a page load:** `static/js/jackil-swap.js`, for any link inside `data-swap`. A script that sets up a page does it again on the `jackil:page` event.
 * **A question first:** put `data-confirm="Delete it? It cannot be undone."` on a form or button, and `data-danger` when it cannot be undone (`static/js/jackil-ui.js`).
-* **Calendar and clock:** `static/js/jackil-dates.js`, for every date and time field by itself.
+* **Calendars and dropdowns:** `static/js/shared/`, for every date field and `<select>` by itself. These files come from the design-language repo; change them there.
 
 ## Who may see and change what
 

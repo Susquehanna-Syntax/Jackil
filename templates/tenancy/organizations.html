@@ -6,18 +6,24 @@
   <div class="hero-title">{% translate "Your" %} <span>{% translate "organizations" %}</span></div>
   <div class="hero-sub">{% translate "You see one organization's tickets at a time. Pick the one to work in." %}</div>
 </div>
-<div class="card org-list fade-in d2">
+<div class="sq-switch fade-in d2">
+  {% if request.organizations|length > 8 %}
+  <div class="sq-switch-tools"><input type="search" class="form-input" data-sq-find="#org-list" autocomplete="off"
+    placeholder="{% translate "Find an organization" %}" aria-label="{% translate "Find an organization" %}"></div>
+  {% endif %}
+  <div class="sq-switch-list" id="org-list">
   {% for org in request.organizations %}
-  <form method="post" action="{% url 'tenancy:switch_org' %}" class="org-row">
+  <form method="post" action="{% url 'tenancy:switch_org' %}" class="sq-switch-row">
     {% csrf_token %}
     <input type="hidden" name="org_id" value="{{ org.pk }}">
-    <span class="org-name">{{ org.name }}</span>
+    <span class="sq-switch-name">{{ org.name }}</span>
     {% if org == request.organization %}
-    <span class="org-current">{% translate "Working here" %}</span>
+    <span class="sq-switch-here">{% translate "Working here" %}</span>
     {% else %}
     <button type="submit" class="btn btn-outline" aria-label="{% blocktranslate with name=org.name %}Switch to {{ name }}{% endblocktranslate %}">{% translate "Switch" %}</button>
     {% endif %}
   </form>
   {% endfor %}
+  </div>
 </div>
 {% endblock %}

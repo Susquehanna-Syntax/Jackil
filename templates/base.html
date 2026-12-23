@@ -33,6 +33,8 @@
   <title>{% block title %}Jackil — IT Ticket Management{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <link rel="stylesheet" href="{% static 'css/shared/sq-fields.css' %}">
+  <link rel="stylesheet" href="{% static 'css/shared/sq-switch.css' %}">
   <link rel="icon" type="image/png" href="{% static 'img/jackil-logo.png' %}">
   <link rel="apple-touch-icon" href="{% static 'img/jackil-logo.png' %}">
   {% block extra_head %}{% endblock %}
@@ -186,7 +188,10 @@
 <script src="{% static 'js/jackil-filter.js' %}" defer></script>
 <script src="{% static 'js/jackil-swap.js' %}" defer></script>
 <script src="{% static 'js/jackil-modal.js' %}" defer></script>
-<script src="{% static 'js/jackil-dates.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-popup.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-select.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-dates.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-find.js' %}" defer></script>
 <script src="{% static 'js/jackil-links.js' %}" defer></script>
 </body>
 </html>
