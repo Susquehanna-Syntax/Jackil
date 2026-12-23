@@ -216,6 +216,7 @@ def _settings_view(request):
             "entity_id": service.sp_entity_id(request),
             "acs_url": service.acs_url(request),
             "metadata_url": service.sp_entity_id(request),
+            "metadata_ready": service.active(),
             "section": "saml",
         },
     )

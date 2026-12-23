@@ -335,11 +335,13 @@ def _read_post(request, page):
 
 
 def _editor_context(request, page, *, errors, submit_label, is_new):
+    # A new page has no space yet when the posted one does not exist.
+    space = page.space if page.space_id else None
     return {
         "page": page,
-        "space": page.space,
+        "space": space,
         "spaces": _spaces(request),
-        "parents": _parents_of(page.space, page),
+        "parents": _parents_of(space, page),
         "people": _people(request),
         "templates": PageTemplate.objects.all(),
         "errors": errors,
@@ -354,6 +356,10 @@ def _editor_context(request, page, *, errors, submit_label, is_new):
 @login_required
 def page_new(request):
     _staff_or_403(request)
+    if not _spaces(request).exists():
+        # A page lives in a space, and a new organization has none.
+        messages.info(request, "Add a space first. Pages live in spaces.")
+        return redirect("wiki:space_create" if _is_admin(request) else "wiki:home")
     if request.method == "POST":
         page = Page(author=request.user)
         errors = _read_post(request, page)
