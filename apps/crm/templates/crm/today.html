@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{% translate "Today" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Today" %}</div>
+    <div class="crm-sub">{% translate "What needs you, across every client" %}</div>
+  </div>
+  <a href="{% url 'crm:follow_up_new' %}" class="btn btn-lav">{% translate "New follow-up" %}</a>
+</div>
+{% include "crm/_tabs.html" %}
+<div class="crm-two fade-in d2">
+  <div class="td-col">
+    <section class="form-card crm-card">
+      <h2 class="form-card-title">{% translate "Your follow-ups" %}</h2>
+      {% if page.object_list %}{% include "crm/_tasks.html" with tasks=page from_list=True %}
+      {% else %}<p class="form-card-hint">{% translate "Nothing to follow up. Add what you said you would do, and you will be reminded when it is due." %}</p>{% endif %}
+    </section>
+    {% include "crm/_pages.html" %}
+  </div>
+  <div class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Owed to you" %}</h2>
+      {% if late %}
+      <div class="crm-big">{% blocktranslate with amount=late_sum|money %}{{ amount }} is late{% endblocktranslate %}</div>
+      <ul class="crm-peek">{% for invoice in late %}<li><span><a href="{% url 'crm:invoice_detail' invoice.pk %}">{{ invoice.name }}</a><span class="crm-sub">{{ invoice.organization.name }}, {% blocktranslate count days=invoice.days_late %}{{ days }} day late{% plural %}{{ days }} days late{% endblocktranslate %}</span></span><span>{{ invoice.balance|money }}</span></li>{% endfor %}</ul>
+      {% if late_more %}<a href="{% url 'crm:invoice_list' %}?status=overdue">{% translate "See all" %}</a>{% endif %}
+      {% else %}<p class="form-card-hint">{% translate "Nothing is late." %}</p>{% endif %}
+      {% if drafts %}<p class="crm-peek-note"><a href="{% url 'crm:invoice_list' %}?status=draft">{% blocktranslate count n=drafts %}{{ n }} draft to check and send{% plural %}{{ n }} drafts to check and send{% endblocktranslate %}</a></p>{% endif %}
+    </section>
+    {% if waiting %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Waiting for an answer" %}</h2>
+      <ul class="crm-peek">{% for quote in waiting %}<li><span><a href="{% url 'crm:quote_detail' quote.pk %}">{{ quote.title }}</a><span class="crm-sub">{{ quote.organization.name }}, {% blocktranslate with day=quote.valid_until|date:"j M" %}valid until {{ day }}{% endblocktranslate %}</span></span><span>{% include "crm/_amounts.html" with one_time=quote.total_one_time monthly=quote.total_monthly %}</span></li>{% endfor %}</ul>
+    </section>{% endif %}
+    {% if renewing %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Contracts ending or renewing" %}</h2>
+      <ul class="crm-peek">{% for contract in renewing %}<li><span><a href="{% url 'crm:contract_detail' contract.pk %}">{{ contract.title }}</a><span class="crm-sub">{{ contract.organization.name }}, {% blocktranslate with day=contract.end|date:"j M Y" %}last day {{ day }}{% endblocktranslate %}</span></span><span>{% include "crm/_contract_status.html" %}</span></li>{% endfor %}</ul>
+    </section>{% endif %}
+  </div>
+</div>
+{% endblock %}

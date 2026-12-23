@@ -5,25 +5,23 @@
 
 {% block content %}
 <div class="page-header fade-in d1">
-  <div class="page-title">{% translate "Invoices" %}</div>
+  <div>
+    <div class="page-title">{% translate "Invoices" %}</div>
+    <div class="crm-sub">{% translate "What they owe you, and what they paid" %}</div>
+  </div>
   <div class="crm-buttons">
     {% if owner %}<a href="{% url 'crm:settings' %}" class="btn btn-outline">{% translate "Settings" %}</a>{% endif %}
-    <a href="{% url 'crm:receivables' %}" class="btn btn-outline">{% translate "Who owes what" %}</a>
     <a href="{% url 'crm:invoice_new' %}" class="btn btn-lav">{% translate "New invoice" %}</a>
   </div>
 </div>
 {% include "crm/_tabs.html" %}
-<form class="filter-bar fade-in d1" method="get">
-  <select name="status" class="form-select" aria-label="{% translate 'Status' %}">
-    <option value="">{% translate "Any status" %}</option>
-    {% for value, label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
-  <button class="btn btn-outline">{% translate "Filter" %}</button>
-</form>
-{% if page.object_list %}
-<div class="form-card crm-card fade-in d2">{% include "crm/_invoices.html" with invoices=page with_company=True %}</div>
-{% include "crm/_pages.html" %}
-{% else %}
-<div class="empty-state fade-in d2"><h3>{% translate "No invoices here" %}</h3><p>{% translate "Contracts draft theirs every month. You can also write one yourself." %}</p></div>
-{% endif %}
+<div class="crm-tools fade-in d1">{% translate "Search invoices or companies" as placeholder %}{% include "crm/_find.html" %}{% include "crm/_invoice_views.html" %}</div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_invoices.html" with invoices=page with_company=True %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}
+  <div class="empty-state"><h3>{% if q or status %}{% translate "Nothing matches" %}{% else %}{% translate "No invoices yet" %}{% endif %}</h3><p>{% if q or status %}{% translate "Try another search or filter." %}{% else %}{% translate "Contracts draft theirs every month. You can also write one yourself." %}{% endif %}</p></div>
+  {% endif %}
+</div>
 {% endblock %}

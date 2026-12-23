@@ -113,11 +113,12 @@ const JackilFilters = {
     });
   },
 
-  init() {
-    document.querySelectorAll('form[data-live-filter]').forEach((form) => {
+  init(root = document) {
+    root.querySelectorAll('form[data-live-filter]').forEach((form) => {
       this.bind(form);
     });
   },
 };
 
 JackilFilters.init();
+document.addEventListener('jackil:page', (event) => JackilFilters.init(event.detail.root));

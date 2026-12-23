@@ -171,6 +171,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its
   tickets, and the list and the API can filter by it.
+- **CRM: one place for each step** (SQSY Business). Today, Companies, Deals, Quotes, Contracts
+  and Invoices are tabs, and each company has the same ones. Today shows your follow-ups, what
+  is owed to you, quotes waiting for an answer and contracts that end soon. A deal, its quote,
+  contract and invoice link to each other. Lists can be searched and sorted, and changing tabs
+  does not load the whole page again.
 - **CRM: companies and contacts** (SQSY Business). Keep each client's status, account
   owner, billing details and contacts, and see their recent tickets in one place. A
   client is an organization, so adding one gives it its own ticket keys. Staff see the
@@ -182,7 +187,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one-time and monthly amounts, and see what the open ones should bring in each of the
   next six months. Winning a deal makes the company a client. `CRM_CURRENCY` sets the
   currency.
-- **CRM: quotes** (SQSY Business). Write a quote from a catalog of your services, with
+- **CRM: quotes** (SQSY Business). Write a quote from a price list of your services, with
   one-time and monthly lines, discounts and tax, and open it as a PDF with your logo.
   Quotes are numbered without gaps, and one that was sent is only replaced by a new
   version. New dependency: `fpdf2`.

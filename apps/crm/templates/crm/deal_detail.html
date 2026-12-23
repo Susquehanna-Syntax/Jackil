@@ -4,7 +4,7 @@
 {% block title %}{{ deal.title }} — Jackil{% endblock %}
 
 {% block content %}
-<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<a class="crm-back" href="{% url 'crm:company_topic' company.slug 'deals' %}">← {{ company.name }}</a>
 <div class="page-header fade-in d1">
   <div>
     <div class="page-title">{{ deal.title }}</div>
@@ -17,6 +17,7 @@
   </div>
 </div>
 
+{% include "crm/_chain.html" %}
 <div class="td-layout crm-layout fade-in d2">
   <div class="td-col">
     <section class="form-card">
@@ -29,7 +30,7 @@
     <section class="form-card">
       <div class="crm-card-head">
         <h2 class="form-card-title">{% translate "Quotes" %}</h2>
-        <a href="{% url 'crm:quote_create' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "New quote" %}</a>
+        <a href="{% url 'crm:quote_create' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "Write a quote" %}</a>
       </div>
       {% if quotes %}{% include "crm/_quotes.html" %}{% else %}<p class="form-card-hint">{% translate "No quotes yet." %}</p>{% endif %}
     </section>

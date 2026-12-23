@@ -1,8 +1,11 @@
-{% load i18n %}
-<table class="rt-table crm-table"><tbody>
-  {% for contract in contracts %}<tr>
-    <td><a href="{% url 'crm:contract_detail' contract.pk %}">{{ contract.title }}</a><div class="crm-sub">{{ contract.number }}{% if with_company %} · {{ contract.organization.name }}{% endif %} · {{ contract.get_kind_display }}</div></td>
+{% load i18n crm_tags %}
+<table class="rt-table crm-table">
+  <thead><tr>{% translate "Contract" as l %}{% sort_by "name" l %}{% if with_company %}{% translate "Company" as l %}{% sort_by "company" l %}{% endif %}{% translate "Status" as l %}{% sort_by "status" l %}{% translate "Last day" as l %}{% sort_by "end" l %}<th>{% translate "Hours" %}</th></tr></thead>
+  <tbody>{% for contract in contracts %}<tr>
+    <td><a href="{% url 'crm:contract_detail' contract.pk %}">{{ contract.title }}</a><div class="crm-sub">{{ contract.number }} · {{ contract.get_kind_display }}</div></td>
+    {% if with_company %}<td><a href="{% url 'crm:company_detail' contract.organization.slug %}">{{ contract.organization.name }}</a></td>{% endif %}
     <td>{% include "crm/_contract_status.html" %}</td>
-    <td class="crm-gauge-cell">{% if contract.usage and contract.status != "draft" %}{% include "crm/_usage.html" with usage=contract.usage %}{% endif %}</td>
-  </tr>{% endfor %}
-</tbody></table>
+    <td>{% if contract.end %}{{ contract.end|date:"j M Y" }}{% else %}{% translate "Until cancelled" %}{% endif %}</td>
+    <td class="crm-gauge-cell">{% if contract.usage and contract.status != "draft" %}{% include "crm/_usage.html" with usage=contract.usage %}{% else %}—{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table>

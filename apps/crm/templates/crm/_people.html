@@ -1,0 +1,16 @@
+{% load i18n %}
+<table class="rt-table crm-table">
+  <thead><tr><th>{% translate "Name" %}</th><th>{% translate "Email" %}</th><th>{% translate "Phone" %}</th></tr></thead>
+  <tbody>
+    {% for person in people %}
+    <tr>
+      <td><a href="{% url 'crm:contact_detail' person.pk %}">{{ person.get_full_name|default:person.username }}</a>
+        {% if person.crm_contact.primary %}<span class="pill tc-lav">{% translate "Primary" %}</span>{% endif %}
+        {% if person.crm_contact.billing_contact %}<span class="pill tc-sky">{% translate "Billing" %}</span>{% endif %}
+        {% if person.crm_contact.job_title %}<div class="crm-sub">{{ person.crm_contact.job_title }}</div>{% endif %}</td>
+      <td><a href="mailto:{{ person.email }}">{{ person.email }}</a></td>
+      <td>{{ person.phone|default:"—" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

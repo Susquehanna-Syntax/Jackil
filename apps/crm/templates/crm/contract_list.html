@@ -5,21 +5,20 @@
 
 {% block content %}
 <div class="page-header fade-in d1">
-  <div class="page-title">{% translate "Contracts" %}</div>
+  <div>
+    <div class="page-title">{% translate "Contracts" %}</div>
+    <div class="crm-sub">{% translate "What you agreed to do every month" %}</div>
+  </div>
   <a href="{% url 'crm:contract_new' %}" class="btn btn-lav">{% translate "New contract" %}</a>
 </div>
 {% include "crm/_tabs.html" %}
-<form class="filter-bar fade-in d1" method="get">
-  <select name="status" class="form-select" aria-label="{% translate 'Status' %}">
-    <option value="">{% translate "Any status" %}</option>
-    {% for value, label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
-  <button class="btn btn-outline">{% translate "Filter" %}</button>
-</form>
-{% if page.object_list %}
-<div class="form-card crm-card fade-in d2">{% include "crm/_contracts.html" with contracts=page with_company=True %}</div>
-{% include "crm/_pages.html" %}
-{% else %}
-<div class="empty-state fade-in d2"><h3>{% translate "No contracts here" %}</h3><p>{% translate "A contract counts the hours you agreed on, and says when it ends." %}</p></div>
-{% endif %}
+<div class="crm-tools fade-in d1">{% translate "Search contracts or companies" as placeholder %}{% include "crm/_find.html" %}</div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_contracts.html" with contracts=page with_company=True %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}
+  <div class="empty-state"><h3>{% if q or status %}{% translate "Nothing matches" %}{% else %}{% translate "No contracts yet" %}{% endif %}</h3><p>{% if q or status %}{% translate "Try another search or filter." %}{% else %}{% translate "A contract counts the hours you agreed on, and says when it ends." %}{% endif %}</p></div>
+  {% endif %}
+</div>
 {% endblock %}

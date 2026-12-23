@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -15,7 +15,6 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.models import User
 from apps.notifications.service import notify
-from apps.tenancy.addresses import path_in
 from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket
 from apps.tickets.services import CLOSED_STATUSES
@@ -33,26 +32,35 @@ from .access import (
     deal_or_404,
     deals,
     status_filter,
-    team_of,
 )
 from .accounting.queue import put_company
-from .contracts import usage
+from .chain import chain
+from .company_page import open_tasks, with_addresses
 from .forms import ActivityForm, CompanyForm, ContactForm, DealForm, MoveForm
-from .models import (
-    Activity,
-    CompanyProfile,
-    ContactProfile,
-    Contract,
-    Deal,
-    Invoice,
-    Pipeline,
-    Quote,
-)
-from .timeline import Timeline
+from .models import Activity, CompanyProfile, ContactProfile, Deal, Invoice, Pipeline, Stage
+from .tables import DEALS, arrange
 
 RECENT = 10
 #: How long the board still shows a deal that was won or lost.
 CLOSED_SHOWN = timedelta(days=30)
+
+
+def _late_money(organizations):
+    """organization id -> what it should have paid by now."""
+    rows = Invoice.objects.filter(
+        organization__in=[org.pk for org in organizations],
+        status=Invoice.SENT,
+        due_date__lt=timezone.localdate(),
+    )
+    sums = rows.order_by().values_list("organization")
+    return dict(sums.annotate(owed=Sum(F("subtotal") + F("tax") - F("settled"))))
+
+
+def _companies_of_people(words):
+    """The companies where somebody has *words* in their name or email address."""
+    named = Q(first_name__icontains=words) | Q(last_name__icontains=words)
+    people = User.objects.filter(named | Q(email__icontains=words), role="customer")
+    return people.values("organization")
 
 
 @crm_page
@@ -65,7 +73,11 @@ def company_list(request):
     if owner.isdecimal():
         rows = rows.filter(crm__account_owner=owner)
     if query:
-        rows = rows.filter(Q(name__icontains=query) | Q(crm__industry__icontains=query))
+        rows = rows.filter(
+            Q(name__icontains=query)
+            | Q(crm__industry__icontains=query)
+            | Q(pk__in=_companies_of_people(query))
+        )
     page = Paginator(rows, 50).get_page(request.GET.get("page"))
     waiting = dict(
         Ticket.objects.filter(organization__in=[org.pk for org in page])
@@ -74,9 +86,17 @@ def company_list(request):
         .values_list("organization")
         .annotate(Count("pk"))
     )
+    late = _late_money(page)
+    primary = {
+        card.user.organization_id: card.user
+        for card in ContactProfile.objects.filter(
+            primary=True, user__is_active=True, user__organization__in=[org.pk for org in page]
+        ).select_related("user")
+    }
     for org in page:
         org.profile = getattr(org, "crm", None) or CompanyProfile(status="client")
         org.open_tickets = waiting.get(org.pk, 0)
+        org.late, org.main_contact = late.get(org.pk), primary.get(org.pk)
     owners = User.objects.filter(crm_companies__organization__in=companies(request))
     return render(
         request,
@@ -127,68 +147,6 @@ def company_edit(request, slug):
     return render(request, "crm/form.html", context)
 
 
-def _with_addresses(request, tickets):
-    """*tickets*, each with its address in its own organization."""
-    for ticket in tickets:
-        ticket.address = path_in(
-            request, ticket.organization, "tickets:ticket_detail", pk=ticket.pk
-        )
-    return tickets
-
-
-def _addressed(request, entries):
-    """Timeline *entries*, where those about a ticket link to it."""
-    _with_addresses(
-        request, [entry["row"] for entry in entries if entry["kind"] in ("opened", "resolved")]
-    )
-    return entries
-
-
-def _open_tasks(rows):
-    tasks = rows.filter(kind=Activity.TASK, done_at=None)
-    return tasks.select_related("contact", "owner", "organization").order_by("due_at", "pk")
-
-
-def _with_usage(contracts):
-    contracts = list(contracts)
-    for contract in contracts:
-        contract.usage = usage(contract)
-    return contracts
-
-
-@crm_page
-def company_detail(request, slug):
-    organization = company_or_404(request, slug)
-    people = contacts(request).filter(organization=organization, is_active=True)
-    people = people.select_related("crm_contact")
-    timeline = Timeline(organization)
-    return render(
-        request,
-        "crm/company_detail.html",
-        {
-            "company": organization,
-            "profile": CompanyProfile.of(organization),
-            "contacts": people.order_by("-crm_contact__primary", "first_name", "username"),
-            "tasks": _open_tasks(Activity.objects.for_org(organization)),
-            "quotes": Quote.objects.for_org(organization).defer("pdf"),
-            "deals": Deal.objects.for_org(organization).select_related("stage", "owner"),
-            "invoices": Invoice.objects.for_org(organization).defer("pdf")[:RECENT],
-            "contracts": _with_usage(Contract.objects.for_org(organization)),
-            "entries": _addressed(request, timeline[:RECENT]),
-            "more": timeline.count() > RECENT,
-            "team": team_of(organization).order_by("username"),
-        },
-    )
-
-
-@crm_page
-def company_timeline(request, slug):
-    organization = company_or_404(request, slug)
-    page = Paginator(Timeline(organization), 50).get_page(request.GET.get("page"))
-    _addressed(request, page.object_list)
-    return render(request, "crm/timeline.html", {"company": organization, "page": page})
-
-
 @crm_page
 def contact_create(request, slug):
     organization = company_or_404(request, slug)
@@ -234,18 +192,11 @@ def contact_detail(request, pk):
             "person": person,
             "company": person.organization,
             "profile": ContactProfile.of(person),
-            "tickets": _with_addresses(request, theirs[:RECENT]),
-            "tasks": _open_tasks(activities),
+            "tickets": with_addresses(request, theirs[:RECENT]),
+            "tasks": open_tasks(activities),
             "activities": done[:RECENT],
         },
     )
-
-
-@crm_page
-def follow_ups(request):
-    mine = Activity.objects.filter(organization__in=companies(request), owner=request.user)
-    page = Paginator(_open_tasks(mine), 50).get_page(request.GET.get("page"))
-    return render(request, "crm/follow_ups.html", {"page": page})
 
 
 def _activity_form(request, activity, title):
@@ -297,6 +248,21 @@ def activity_log(request, slug):
 
 
 @crm_page
+def follow_up_new(request):
+    """Which company it is about. The follow-up itself is written on its page."""
+    slug = request.GET.get("company", "")
+    if slug:
+        return redirect("crm:follow_up_create", company_or_404(request, slug).slug)
+    context = {
+        "companies": companies(request).order_by("name"),
+        "title": "New follow-up",
+        "back": "crm:today",
+        "back_name": "Today",
+    }
+    return render(request, "crm/pick_company.html", context)
+
+
+@crm_page
 def follow_up_create(request, slug):
     task = Activity(
         organization=company_or_404(request, slug), kind=Activity.TASK, owner=request.user
@@ -322,7 +288,7 @@ def follow_up_done(request, pk):
     task.done_at = None if "reopen" in request.POST else timezone.now()
     task.save(update_fields=["done_at", "updated_at"])
     if "list" in request.POST:
-        return redirect("crm:follow_ups")
+        return redirect("crm:today")
     return redirect("crm:company_detail", task.organization.slug)
 
 
@@ -372,6 +338,31 @@ def pipeline(request):
     )
 
 
+#: ?state= of the list of deals -> its name.
+DEAL_STATES = {"": "Open", "won": "Won", "lost": "Lost", "all": "All"}
+
+
+@crm_page
+def deal_list(request):
+    state, owner = request.GET.get("state", ""), request.GET.get("owner", "")
+    state = state if state in DEAL_STATES else ""
+    here = deals(request)
+    rows = here if state == "all" else here.filter(stage__kind=state or Stage.OPEN)
+    if owner.isdecimal():
+        rows = rows.filter(owner=owner)
+    rows, context = arrange(request, rows, DEALS)
+    rows = rows.select_related("organization", "stage", "owner")
+    owners = User.objects.filter(crm_owned_deals__in=here).distinct().order_by("username")
+    context |= {
+        "page": Paginator(rows, 50).get_page(request.GET.get("page")),
+        "states": DEAL_STATES.items(),
+        "state": state,
+        "owners": owners,
+        "owner": owner,
+    }
+    return render(request, "crm/deal_list.html", context)
+
+
 @crm_page
 def forecast(request):
     rows, total = sales.forecast(deals(request), timezone.localdate())
@@ -418,9 +409,10 @@ def deal_detail(request, pk):
         {
             "deal": deal,
             "company": deal.organization,
+            "chain": chain(deal),
             "quotes": deal.quotes.filter(organization=deal.organization).defer("pdf"),
             "events": deal.events.select_related("actor"),
-            "tasks": _open_tasks(activities),
+            "tasks": open_tasks(activities),
             "activities": done,
             "can_delete": can_delete(request.user, deal),
         },

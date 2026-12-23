@@ -219,7 +219,7 @@ class PageTests(QuoteCase):
         self.assertEqual(self.get("quote_new", company="gamma").status_code, 404)
         self.quote(title="Shown")
         self.quote(title="Hidden", organization=self.gamma)
-        for page in (self.get("quote_list"), self.get("company_detail", "beta")):
+        for page in (self.get("quote_list"), self.get("company_topic", "beta", "quotes")):
             self.assertContains(page, "Shown")
             self.assertNotContains(page, "Hidden")
         self.assertNotContains(self.get("quote_list", status="sent"), "Shown")

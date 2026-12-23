@@ -41,6 +41,9 @@ holds everywhere.
 ## Clients, quotes, contracts and invoices
 
 * `apps/crm/quotes.py`, `apps/crm/contracts.py` and `apps/crm/invoices.py` hold the rules, one file each.
+* The way from a deal to its invoice, shown on each of them, is `apps/crm/chain.py` `chain()`.
+* A company's tabs are `apps/crm/company_page.py`, the Today page is `apps/crm/today.py`, and what each list searches and sorts by is `apps/crm/tables.py`.
+* Tabs change without a page load through `static/js/jackil-swap.js`: any link inside `data-swap`.
 * An invoice for a contract is drafted by `apps/crm/drafts.py`.
 * `apps/crm/stripe.py` takes card payments. `apps/crm/accounting/sync.py` `run()` sends invoices to QuickBooks or Xero.
 

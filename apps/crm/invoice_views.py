@@ -20,11 +20,13 @@ from .access import (
     invoices,
 )
 from .accounting_views import in_books
+from .chain import chain
 from .drafts import draft_for
 from .forms import InvoiceForm, InvoiceLineForm, InvoiceLines, PaymentForm, VoidForm
 from .models import Invoice, Payment
 from .pdf import invoice_pdf
 from .quote_views import line_editor
+from .tables import INVOICES, arrange
 
 OPEN, OVERDUE = "open", "overdue"
 FILTERS = [
@@ -54,7 +56,8 @@ def invoice_list(request):
     rows = rows.select_related("organization").defer("pdf")
     # Drafts first: they wait for somebody. Then by number.
     rows = rows.order_by(F("sent_at").desc(nulls_first=True), "-pk")
-    context = {
+    rows, context = arrange(request, rows, INVOICES)
+    context |= {
         "page": Paginator(rows, 50).get_page(request.GET.get("page")),
         "statuses": FILTERS,
         "status": status,
@@ -129,6 +132,7 @@ def invoice_detail(request, pk):
     context = {
         "invoice": invoice,
         "company": invoice.organization,
+        "chain": chain(invoice),
         "lines": invoice.lines.all(),
         "payments": payments,
         "goes_to": billing.address(invoice),

@@ -1,0 +1,4 @@
+{# The sections of the page you are on, under its name in the sidebar: *sections*, as for tab_bar.html. #}
+<div class="sb-subs" data-swap>
+  {% for t in sections %}<a class="sb-sub" href="{{ t.url }}"{% if t.active %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+</div>

@@ -12,6 +12,7 @@ from apps.tenancy.tests.test_config_scoping import TwoOrganizations
 from apps.tenancy.tests.test_ticket_scoping import make_org
 
 from .access import team_of
+from .company_page import TOPICS
 from .forms import ticket_prefix
 from .models import Activity, CompanyProfile, ContactProfile, Deal, Invoice, Quote, Stage
 
@@ -51,9 +52,11 @@ class DoorTests(CrmCase):
         yield from (reverse("crm:company_list"), reverse("crm:company_create"))
         for name in ("company_detail", "company_edit", "contact_create"):
             yield reverse(f"crm:{name}", args=["beta"])
-        for name in ("company_timeline", "activity_log", "follow_up_create"):
+        for name in ("activity_log", "follow_up_create"):
             yield reverse(f"crm:{name}", args=["beta"])
-        for name in ("follow_ups", "pipeline", "forecast", "deal_create"):
+        for topic in TOPICS:
+            yield reverse("crm:company_topic", args=["beta", topic])
+        for name in ("today", "deal_list", "follow_up_new", "pipeline", "forecast", "deal_create"):
             yield reverse(f"crm:{name}")
         yield reverse("crm:company_deal_create", args=["beta"])
         deal = Deal.objects.create(organization=self.org_b, title="x", stage=Stage.objects.first())
@@ -107,13 +110,13 @@ class DoorTests(CrmCase):
     def test_without_business_every_page_says_so_and_nothing_links_there(self):
         urls = list(self.urls())
         page = reverse("tickets:ticket_list")
-        self.assertContains(self.client.get(page), reverse("crm:company_list"))
+        self.assertContains(self.client.get(page), reverse("crm:today"))
         with patch("apps.licensing.service.has_feature", return_value=False):
             for url in urls:
                 with self.subTest(url=url):
                     self.assertEqual(self.client.get(url).status_code, 402)
                     self.assertEqual(self.client.post(url).status_code, 402)
-            self.assertNotContains(self.client.get(page), reverse("crm:company_list"))
+            self.assertNotContains(self.client.get(page), reverse("crm:today"))
 
     def test_customers_are_kept_out(self):
         urls = list(self.urls())
@@ -188,8 +191,8 @@ class CompanyTests(CrmCase):
 
     def test_its_page_has_its_own_tickets_at_its_own_address(self):
         ours, theirs = self.ticket(self.org_a), self.ticket(self.org_b)
-        page = self.get("company_detail", "beta")
-        self.assertEqual([entry["row"] for entry in page.context["entries"]], [theirs])
+        page = self.get("company_topic", "beta", "history")
+        self.assertEqual([entry["row"] for entry in page.context["page"]], [theirs])
         self.assertContains(page, f"/o/beta/tickets/{theirs.pk}/")
         self.assertEqual(self.client.get(f"/o/beta/tickets/{theirs.pk}/").status_code, 200)
         self.assertNotContains(page, f"tickets/{ours.pk}/")

@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static crm_tags %}<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -96,9 +96,10 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>
         </a>
     {% if has_crm %}
-      <a href="{% url 'crm:company_list' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Companies">
+      <a href="{% url 'crm:today' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Clients">
           <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16"/><path d="M14 9h4a1 1 0 011 1v11"/><path d="M8 8h3M8 12h3M8 16h3"/></svg>
         </a>
+      {% if request.resolver_match.namespace == 'crm' %}{% crm_tabs as sections %}{% include "partials/sidebar_subs.html" %}{% endif %}
     {% endif %}
       <a href="{% url 'items:item_list' %}" class="sidebar-icon{% if '/items/' in request.path %} active{% endif %}" data-tip="Dynamic Items">
           <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
@@ -166,6 +167,7 @@
 {% endif %}
 <script src="{% static 'js/jackil-ui.js' %}" defer></script>
 <script src="{% static 'js/jackil-filter.js' %}" defer></script>
+<script src="{% static 'js/jackil-swap.js' %}" defer></script>
 <script src="{% static 'js/jackil-modal.js' %}" defer></script>
 <script src="{% static 'js/jackil-links.js' %}" defer></script>
 </body>

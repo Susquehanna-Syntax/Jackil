@@ -242,6 +242,7 @@
     <a href="#links-items" class="nav-link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1"/><path d="M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"/></svg>Links &amp; Dynamic Items</a>
     <a href="#dashboards" class="nav-link"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg>Dashboards &amp; Reports</a>
     <a href="#portals" class="nav-link"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>Help Center &amp; Portals</a>
+    <a href="#clients" class="nav-link"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16M14 9h4a1 1 0 011 1v11"/></svg>Clients &amp; invoices</a>
 
     <div class="nav-section-label">Advanced</div>
     <a href="#sla" class="nav-link"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>SLA &amp; Escalation</a>
@@ -733,6 +734,39 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-desc">Keep participants in the loop and measure how you did.</div>
       <div class="prose">
         <p>In-app <strong>notifications</strong> alert agents and customers to new replies on tickets they participate in, with an unread badge in the sidebar. When a ticket is resolved, the customer can leave a <strong>CSAT rating</strong> (1–5 stars) — surfaced in reporting so you can track satisfaction over time.</p>
+      </div>
+    </div>
+
+    <div class="section" id="clients">
+      <div class="section-label">Clients</div>
+      <div class="section-title">Clients &amp; <span style="color:var(--mint)">Invoices</span></div>
+      <div class="section-desc">From the first call to the paid invoice. Part of SQSY Business.</div>
+      <div class="prose">
+        <p>Open <strong>Clients</strong> in the sidebar. Only your own staff can, and each person sees the companies whose team they are on. The tabs follow the work:</p>
+        <table>
+          <thead><tr><th>Tab</th><th>What it is for</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Today</strong></td><td>What needs you: your follow-ups, late invoices, quotes waiting for an answer, and contracts that end or renew soon.</td></tr>
+            <tr><td><strong>Companies</strong></td><td>Everyone you work with, or would like to. Search by the company or by a person who works there.</td></tr>
+            <tr><td><strong>Deals</strong></td><td>Work you hope to win. <em>List</em> shows them all, <em>Board</em> lets you drag one to its next stage, and <em>Forecast</em> adds up what the open ones should bring in.</td></tr>
+            <tr><td><strong>Quotes</strong></td><td>What you offered, and what they said. Admins also find the <em>Price list</em> here: the services you quote often.</td></tr>
+            <tr><td><strong>Contracts</strong></td><td>What you agreed to do every month, and how many of the hours are used.</td></tr>
+            <tr><td><strong>Invoices</strong></td><td>What they owe you. <em>Who owes what</em> sorts the open amounts by how late they are.</td></tr>
+          </tbody>
+        </table>
+        <p>Select a heading of a list to sort by it, and again to turn the order around.</p>
+        <h3>A company</h3>
+        <p>A company's page has the same tabs, with only its own deals, quotes, contracts and invoices, and also its people, its tickets and its history. <strong>Overview</strong> sums it up: what is next, what is open and what is not paid.</p>
+        <h3>From a deal to its invoice</h3>
+        <ol>
+          <li>Add a <strong>deal</strong> when a company asks for something.</li>
+          <li>Choose <strong>Write a quote</strong> on the deal, and send it. The client answers by a private link, without signing in. An accepted quote wins its deal.</li>
+          <li>For work that comes back every month, make a <strong>contract</strong> from the accepted quote. Billable time on the company's tickets counts against its hours.</li>
+          <li>The contract drafts an <strong>invoice</strong> every month. Check it and send it. One-time work is billed from the quote itself.</li>
+        </ol>
+        <p>Every one of them shows the whole way at the top, <em>Deal → Quote → Contract → Invoice</em>, so you can go from an invoice back to the deal it came from.</p>
+        <h3>Payments and accounting</h3>
+        <p>Record a payment on its invoice, or connect Stripe under <strong>Settings</strong> on the Invoices tab so clients can pay by card. QuickBooks Online and Xero are connected there too, and get your invoices and payments by themselves.</p>
       </div>
     </div>
 

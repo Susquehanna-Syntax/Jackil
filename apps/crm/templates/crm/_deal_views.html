@@ -1,0 +1,5 @@
+{% load i18n %}<nav class="crm-views" aria-label="{% translate 'View' %}" data-swap>
+  <a href="{% url 'crm:deal_list' %}"{% if request.resolver_match.url_name == "deal_list" %} aria-current="page"{% endif %}>{% translate "List" %}</a>
+  <a href="{% url 'crm:pipeline' %}"{% if request.resolver_match.url_name == "pipeline" %} aria-current="page"{% endif %}>{% translate "Board" %}</a>
+  <a href="{% url 'crm:forecast' %}"{% if request.resolver_match.url_name == "forecast" %} aria-current="page"{% endif %}>{% translate "Forecast" %}</a>
+</nav>

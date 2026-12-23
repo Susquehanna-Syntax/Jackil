@@ -1,21 +1,21 @@
 /* The sales board. The server draws it; a dropped card is posted and the board is
    drawn again, so the sums in the headings are always the server's. */
 (() => {
-  const board = document.getElementById('crm-board');
-  if (!board) return;
+  // The board comes and goes with its tab, so this listens on the document.
+  const board = () => document.getElementById('crm-board');
   let dragging = null;
 
-  const listAt = (event) => event.target.closest('.bd-list');
+  const listAt = (event) => event.target.closest?.('#crm-board .bd-list');
 
   function clearOver() {
-    board.querySelectorAll('.bd-over').forEach((list) => list.classList.remove('bd-over'));
+    board()?.querySelectorAll('.bd-over').forEach((list) => list.classList.remove('bd-over'));
   }
 
   async function redraw() {
     const page = await fetch(window.location.href, { credentials: 'same-origin' });
     if (!page.ok) throw new Error('The board could not be loaded again.');
     const fresh = new DOMParser().parseFromString(await page.text(), 'text/html');
-    board.replaceChildren(...fresh.getElementById('crm-board').children);
+    board()?.replaceChildren(...fresh.getElementById('crm-board').children);
   }
 
   async function drop(card, list) {
@@ -34,22 +34,24 @@
     }
   }
 
-  board.addEventListener('dragstart', (event) => {
-    dragging = event.target.closest('.bd-card');
+  document.addEventListener('dragstart', (event) => {
+    dragging = event.target.closest?.('#crm-board .bd-card');
     if (dragging) event.dataTransfer.setData('text/plain', dragging.dataset.moveUrl);
   });
-  board.addEventListener('dragend', () => {
+  document.addEventListener('dragend', () => {
+    if (!dragging) return;
     dragging = null;
     clearOver();
   });
-  board.addEventListener('dragover', (event) => {
+  document.addEventListener('dragover', (event) => {
     const list = listAt(event);
+    if (!dragging) return;
     clearOver();
-    if (!list || !dragging) return;
+    if (!list) return;
     event.preventDefault();
     list.classList.add('bd-over');
   });
-  board.addEventListener('drop', (event) => {
+  document.addEventListener('drop', (event) => {
     const list = listAt(event);
     if (!list || !dragging) return;
     event.preventDefault();

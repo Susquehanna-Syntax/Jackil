@@ -259,3 +259,5 @@ document.addEventListener('submit', (ev) => {
   const form = ev.target.closest && ev.target.closest('[data-confirm]');
   if (form && !window.confirm(form.dataset.confirm)) ev.preventDefault();
 });
+
+document.addEventListener('jackil:page', (ev) => localTimes(ev.detail.root));

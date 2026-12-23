@@ -1,30 +1,30 @@
 {% extends "base.html" %}
 {% load static i18n %}
 
-{% block title %}{% translate "Pipeline" %} — Jackil{% endblock %}
+{% block title %}{% translate "Deals" %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="page-header fade-in d1">
   <div>
-    <div class="page-title">{% translate "Pipeline" %}</div>
+    <div class="page-title">{% translate "Deals" %}</div>
     <div class="crm-sub">{% translate "Drag a deal to its next stage" %}</div>
   </div>
   <a href="{% url 'crm:deal_create' %}" class="btn btn-lav">{% translate "New deal" %}</a>
 </div>
 {% include "crm/_tabs.html" %}
-<form class="filter-bar fade-in d1" method="get">
+<div class="crm-tools fade-in d1"><form class="filter-bar" method="get" data-live-filter>
   {% if pipelines|length > 1 %}
   <select name="pipeline" class="form-select" aria-label="{% translate 'Pipeline' %}">
     {% for one in pipelines %}<option value="{{ one.pk }}"{% if one == shown %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
   </select>
   {% endif %}
   <select name="owner" class="form-select" aria-label="{% translate 'Owner' %}">
-    <option value="">{% translate "Any owner" %}</option>
+    <option value="">{% translate "Anybody's" %}</option>
     {% for person in owners %}<option value="{{ person.pk }}"{% if person.pk|stringformat:"d" == owner %} selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}
   </select>
-  <button class="btn btn-outline">{% translate "Filter" %}</button>
-</form>
-<div id="crm-board" class="bd-columns fade-in d2">
+  <noscript><button class="btn btn-outline">{% translate "Filter" %}</button></noscript>
+</form>{% include "crm/_deal_views.html" %}</div>
+<div id="crm-board" class="bd-columns fade-in d2" data-live-results>
   {% for stage in stages %}
   <section class="bd-col crm-col">
     <div class="bd-col-head"><h2 class="bd-col-name">{{ stage.name }}</h2><span class="pill">{{ stage.cards|length }}</span></div>

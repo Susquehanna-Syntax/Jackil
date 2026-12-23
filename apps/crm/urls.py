@@ -1,10 +1,19 @@
-from django.urls import path
+from django.urls import path, re_path
 
-from . import accounting_views, contract_views, invoice_views, quote_views, views
+from . import (
+    accounting_views,
+    company_page,
+    contract_views,
+    invoice_views,
+    quote_views,
+    today,
+    views,
+)
 
 app_name = "crm"
 
 urlpatterns = [
+    path("", today.today, name="today"),
     path("settings/accounting/", accounting_views.accounting, name="accounting"),
     path("settings/accounting/connect/", accounting_views.connect, name="accounting_connect"),
     # Registered with Intuit and Xero: accounting.client.redirect_uri has it as well.
@@ -16,15 +25,20 @@ urlpatterns = [
     path("settings/stripe/", quote_views.stripe_settings, name="stripe"),
     path("companies/", views.company_list, name="company_list"),
     path("companies/new/", views.company_create, name="company_create"),
-    path("company/<slug:slug>/", views.company_detail, name="company_detail"),
+    path("company/<slug:slug>/", company_page.company_detail, name="company_detail"),
     path("company/<slug:slug>/edit/", views.company_edit, name="company_edit"),
     path("company/<slug:slug>/contacts/new/", views.contact_create, name="contact_create"),
-    path("company/<slug:slug>/timeline/", views.company_timeline, name="company_timeline"),
+    re_path(
+        rf"^company/(?P<slug>[-\w]+)/(?P<topic>{'|'.join(company_page.TOPICS)})/$",
+        company_page.company_detail,
+        name="company_topic",
+    ),
     path("company/<slug:slug>/log/", views.activity_log, name="activity_log"),
     path("company/<slug:slug>/follow-up/", views.follow_up_create, name="follow_up_create"),
     path("company/<slug:slug>/deals/new/", views.deal_create, name="company_deal_create"),
     path("pipeline/", views.pipeline, name="pipeline"),
     path("forecast/", views.forecast, name="forecast"),
+    path("deals/", views.deal_list, name="deal_list"),
     path("deals/new/", views.deal_create, name="deal_create"),
     path("deals/<int:pk>/", views.deal_detail, name="deal_detail"),
     path("deals/<int:pk>/edit/", views.deal_edit, name="deal_edit"),
@@ -72,7 +86,7 @@ urlpatterns = [
     path("catalog/", quote_views.catalog, name="catalog"),
     path("catalog/new/", quote_views.catalog_edit, name="catalog_create"),
     path("catalog/<int:pk>/", quote_views.catalog_edit, name="catalog_edit"),
-    path("follow-ups/", views.follow_ups, name="follow_ups"),
+    path("follow-ups/new/", views.follow_up_new, name="follow_up_new"),
     path("follow-ups/<int:pk>/done/", views.follow_up_done, name="follow_up_done"),
     path("activity/<int:pk>/", views.activity_edit, name="activity_edit"),
     path("activity/<int:pk>/delete/", views.activity_delete, name="activity_delete"),
