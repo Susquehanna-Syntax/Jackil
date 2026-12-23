@@ -11,6 +11,7 @@ from apps.accounts.models import User
 from apps.api.models import ApiKey
 from apps.automation.engine import rule_matches
 from apps.automation.models import AutomationRule
+from apps.tenancy.models import Organization
 from apps.tickets.filters import filter_tickets
 from apps.tickets.models import Tag, Ticket, tag_names
 
@@ -18,6 +19,10 @@ from apps.tickets.models import Tag, Ticket, tag_names
 class TagUpgradeTests(TransactionTestCase):
     BEFORE = [("tickets", "0019_ticket_status_changed_at")]
     FILLED = [("tickets", "0021_backfill_tags")]
+
+    def setUp(self):
+        # TransactionTestCase flushes seeded rows between tests.
+        Organization.default()
 
     def migrate(self, targets=None):
         executor = MigrationExecutor(connection)
