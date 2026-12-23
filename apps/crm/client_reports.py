@@ -16,6 +16,7 @@ from django.db.models.functions import Lower
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.text import Truncator
 
 from apps.accounts.models import User
 from apps.inbox.email_service import is_own_inbox
@@ -308,10 +309,13 @@ def render(report, month, data, made_at, request=None):
 
 def of_other_clients(addresses, organization):
     """Which of *addresses* are of people at another client. They must not get this one.
-    Somebody of this client keeps getting it, whoever else gives the same address."""
+    Somebody with a working account at this client keeps getting it, whoever else gives
+    the same address."""
     people = User.objects.filter(role="customer").annotate(address=Lower("email"))
     people = people.filter(address__in=[address.lower() for address in addresses])
-    ours = people.filter(organization=organization).values_list("address", flat=True)
+    ours = people.filter(organization=organization, is_active=True).values_list(
+        "address", flat=True
+    )
     others = people.exclude(organization=organization).values_list("address", flat=True)
     return sorted(set(others) - set(ours))
 
@@ -355,11 +359,13 @@ def send(report, month):
         )
         issue.sent_at = timezone.now()
         issue.save(update_fields=["sent_at"])
-        _problem(report, left_out)
+    _problem(report, left_out)
     return ""
 
 
 def _problem(report, words):
+    """Keep *words* for the report's page, as much of them as fits."""
+    words = Truncator(words).chars(ClientReport._meta.get_field("problem").max_length)
     ClientReport.objects.filter(pk=report.pk).exclude(problem=words).update(problem=words)
     return words
 

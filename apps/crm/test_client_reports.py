@@ -182,6 +182,29 @@ class SendingTests(ReportCase):
         self.assertEqual(monthly.send(report, MARCH), "")
         self.assertEqual(OutboundEmail.objects.count(), 2)
 
+    def test_an_account_that_was_turned_off_here_does_not_count(self):
+        report = self.report()
+        for name, org in (("bo", self.org_b), ("gus", self.gamma)):
+            User.objects.create_user(name, f"{name}@x.example", "pw", organization=org)
+        User.objects.filter(username__in=("bo", "gus")).update(
+            email="bo@beta.example", role="customer"
+        )
+        User.objects.filter(username="bo").update(is_active=False)
+        self.assertEqual(monthly.send(report, MARCH), "")
+        self.assertEqual(OutboundEmail.objects.get().to_addr, "bea@beta.example")
+
+    def test_many_long_addresses_left_out_do_not_stop_the_rest(self):
+        away = [f"{'p' * 60}{n}@{'d' * 60}.example" for n in range(19)]
+        for n, address in enumerate(away):
+            User.objects.create_user(
+                f"away{n}", address, "pw", role="customer", organization=self.gamma
+            )
+        report = self.report(recipients=[*away, "bea@beta.example"])
+        self.assertEqual(monthly.send(report, MARCH), "")
+        self.assertEqual(OutboundEmail.objects.get().to_addr, "bea@beta.example")
+        report.refresh_from_db()
+        self.assertTrue(report.problem.startswith("Left out"))
+
     def test_one_that_fails_does_not_hold_up_the_rest(self):
         self.report(name="A")
         self.report(name="B")
