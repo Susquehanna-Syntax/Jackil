@@ -158,11 +158,12 @@ def quote_file(request, pk):
     return answer
 
 
-def _act(request, pk, act, done):
-    """Do one thing to a quote, and show the quote it left."""
+def _act(request, pk, done, act, *args, **kwargs):
+    """Call ``act(quote, ...)`` and return the quote it left. *done* is the message
+    when it went through, with {} for the quote's name."""
     quote = quote_or_404(request, pk)
     try:
-        quote = act(quote)
+        quote = act(quote, *args, **kwargs)
     except ValidationError as refused:
         messages.error(request, " ".join(refused.messages))
     else:
@@ -173,14 +174,14 @@ def _act(request, pk, act, done):
 @crm_page
 @require_POST
 def quote_sent(request, pk):
-    _act(request, pk, writing.mark_sent, "{} is marked as sent.")
+    _act(request, pk, "{} is marked as sent.", writing.mark_sent)
     return redirect("crm:quote_detail", pk)
 
 
 @crm_page
 @require_POST
 def quote_send(request, pk):
-    _act(request, pk, answers.send, "{} is on its way.")
+    _act(request, pk, "{} is on its way.", answers.send)
     return redirect("crm:quote_detail", pk)
 
 
@@ -198,7 +199,7 @@ def quote_answer(request, pk):
             "user": request.user,
             "by_staff": True,
         }
-        _act(request, pk, lambda quote: answers.answer(quote, **decided), "Answer to {} saved.")
+        _act(request, pk, "Answer to {} saved.", answers.answer, **decided)
         return redirect("crm:quote_detail", pk)
     context = {"form": form, "title": f"The answer to {quote.name}", "company": quote.organization}
     return render(request, "crm/form.html", context)
@@ -207,14 +208,14 @@ def quote_answer(request, pk):
 @crm_page
 @require_POST
 def quote_revise(request, pk):
-    quote = _act(request, pk, lambda quote: writing.revise(quote, request.user), "{} is a draft.")
+    quote = _act(request, pk, "{} is a draft.", writing.revise, request.user)
     return redirect("crm:quote_edit", quote.pk)
 
 
 @crm_page
 @require_POST
 def quote_duplicate(request, pk):
-    quote = _act(request, pk, lambda quote: writing.duplicate(quote, request.user), "{} is a copy.")
+    quote = _act(request, pk, "{} is a copy.", writing.duplicate, request.user)
     return redirect("crm:quote_edit", quote.pk)
 
 

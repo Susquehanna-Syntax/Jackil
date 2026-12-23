@@ -152,10 +152,11 @@ def invoice_file(request, pk):
     return answer
 
 
-def _act(request, act, done):
-    """Whether it was done. Either way the person is told."""
+def _act(request, done, act, *args):
+    """Call ``act(*args)``. True, and the message *done*, when it went through;
+    False, and the reason, when it was refused."""
     try:
-        act()
+        act(*args)
     except ValidationError as refused:
         messages.error(request, " ".join(refused.messages))
         return False
@@ -167,7 +168,7 @@ def _act(request, act, done):
 @require_POST
 def invoice_send(request, pk):
     invoice = invoice_or_404(request, pk)
-    _act(request, lambda: billing.send(invoice, request.user), "It is on its way.")
+    _act(request, "It is on its way.", billing.send, invoice, request.user)
     return redirect("crm:invoice_detail", pk)
 
 
@@ -175,7 +176,7 @@ def invoice_send(request, pk):
 @require_POST
 def invoice_issue(request, pk):
     invoice = invoice_or_404(request, pk)
-    _act(request, lambda: billing.issue(invoice, request.user), "It has its number now.")
+    _act(request, "It has its number now.", billing.issue, invoice, request.user)
     return redirect("crm:invoice_detail", pk)
 
 
@@ -183,7 +184,7 @@ def invoice_issue(request, pk):
 @require_POST
 def invoice_delete(request, pk):
     invoice = invoice_or_404(request, pk)
-    if _act(request, lambda: billing.delete(invoice), "Draft deleted."):
+    if _act(request, "Draft deleted.", billing.delete, invoice):
         return redirect("crm:company_detail", invoice.organization.slug)
     return redirect("crm:invoice_detail", pk)
 
@@ -194,7 +195,7 @@ def invoice_void(request, pk):
     invoice, form = invoice_or_404(request, pk), VoidForm(request.POST or None)
     if form.is_valid():
         reason = form.cleaned_data["reason"]
-        _act(request, lambda: billing.void(invoice, reason), f"{invoice.name} is void.")
+        _act(request, f"{invoice.name} is void.", billing.void, invoice, reason)
         return redirect("crm:invoice_detail", pk)
     context = {"form": form, "title": f"Void {invoice.name}", "company": invoice.organization}
     return render(request, "crm/form.html", context)
@@ -248,5 +249,5 @@ def payment_delete(request, pk):
     _admin(request)
     rows = Payment.objects.filter(invoice__in=invoices(request)).select_related("invoice")
     payment = get_object_or_404(rows, pk=pk)
-    _act(request, lambda: billing.unpay(payment), "Payment removed.")
+    _act(request, "Payment removed.", billing.unpay, payment)
     return redirect("crm:invoice_detail", payment.invoice_id)

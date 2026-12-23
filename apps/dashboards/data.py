@@ -265,6 +265,7 @@ def agent_load(settings, user, organization):
         name = agent.get_full_name() or agent.username
         assigned = _open_tickets(organization).filter(assigned_to=agent)
         rows.append([name, assigned.count(), assigned.filter(priority="critical").count()])
+    # The most open tickets first, then by name.
     rows.sort(key=lambda row: (-row[1], row[0]))
     return {"columns": ["Agent", "Open", "Critical"], "rows": rows}
 

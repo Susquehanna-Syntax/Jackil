@@ -19,34 +19,49 @@ def _of(person, field):
     return person.get_full_name() if field == "full_name" else getattr(person, field)
 
 
-def _requester_email(ticket, actor):
-    return ticket.requester_email or _of(ticket.created_by, "email")
+def _placeholders(ticket, actor):
+    """What each placeholder stands for, by its name. "" when the ticket has no
+    such person or department."""
+    requester = ticket.created_by
+    return {
+        "ticket.key": ticket.display_key,
+        "ticket.id": str(ticket.pk),
+        "ticket.title": ticket.title,
+        "requester.first_name": _of(requester, "first_name"),
+        "requester.last_name": _of(requester, "last_name"),
+        "requester.full_name": _of(requester, "full_name"),
+        "requester.email": ticket.requester_email or _of(requester, "email"),
+        "agent.first_name": _of(actor, "first_name"),
+        "agent.full_name": _of(actor, "full_name"),
+        "department.name": ticket.department.name if ticket.department else "",
+    }
 
 
-#: name -> (ticket, actor) -> text; "" when the ticket has no such person.
-PLACEHOLDERS = {
-    "ticket.key": lambda ticket, actor: ticket.display_key,
-    "ticket.id": lambda ticket, actor: str(ticket.pk),
-    "ticket.title": lambda ticket, actor: ticket.title,
-    "requester.first_name": lambda ticket, actor: _of(ticket.created_by, "first_name"),
-    "requester.last_name": lambda ticket, actor: _of(ticket.created_by, "last_name"),
-    "requester.full_name": lambda ticket, actor: _of(ticket.created_by, "full_name"),
-    "requester.email": _requester_email,
-    "agent.first_name": lambda ticket, actor: _of(actor, "first_name"),
-    "agent.full_name": lambda ticket, actor: _of(actor, "full_name"),
-    "department.name": lambda ticket, actor: ticket.department.name if ticket.department else "",
-}
+#: The names alone, for the macro form.
+PLACEHOLDERS = (
+    "ticket.key",
+    "ticket.id",
+    "ticket.title",
+    "requester.first_name",
+    "requester.last_name",
+    "requester.full_name",
+    "requester.email",
+    "agent.first_name",
+    "agent.full_name",
+    "department.name",
+)
 
 
 def render_macro(text, ticket, actor):
     """Fill in *text* for a ticket. Returns it and the names nobody knows,
     which stay in the text as they were."""
+    values = _placeholders(ticket, actor)
     unknown = []
 
     def fill(match):
         name = match[1]
-        if name in PLACEHOLDERS:
-            return PLACEHOLDERS[name](ticket, actor) or ""
+        if name in values:
+            return values[name] or ""
         if name not in unknown:
             unknown.append(name)
         return match[0]

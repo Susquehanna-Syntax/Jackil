@@ -245,10 +245,11 @@ def _word_matches(ticket) -> list[Page]:
 
     # Best score first; a tie goes to the page edited most recently, then pk so
     # that two pages saved in the same second cannot reorder between requests.
-    ranked = sorted(
-        scored, key=lambda pair: (-pair[0], -pair[1].updated_at.timestamp(), pair[1].pk)
-    )
-    return [page for _, page in ranked]
+    def rank(scored_page):
+        score, page = scored_page
+        return (-score, -page.updated_at.timestamp(), page.pk)
+
+    return [page for _, page in sorted(scored, key=rank)]
 
 
 def _title_words(title: str) -> list[str]:

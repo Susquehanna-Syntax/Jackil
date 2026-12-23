@@ -112,7 +112,8 @@ def _cards(post):
         order = _int_or_none(post.get(f"card-{i}-order"))
         cards.append((row, i if order is None else order))
 
-    # Timsort is stable, so tied orders keep the position they were posted in.
+    # Sorted by the order field (the pair's second part). Python's sort leaves ties
+    # as they were, so equal orders keep the position they were posted in.
     return [row for row, _ in sorted(cards, key=lambda pair: pair[1])]
 
 

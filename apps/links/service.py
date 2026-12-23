@@ -62,9 +62,10 @@ def links_for(type: str, id: str, user) -> list[LinkView]:
     ]
     order = list(RELATIONS)
     views.sort(
-        key=lambda v: (
-            order.index(v.relation) if v.relation in order else len(order),
-            v.other.label,
+        # In the order RELATIONS lists them, unknown ones last, then by name.
+        key=lambda view: (
+            order.index(view.relation) if view.relation in order else len(order),
+            view.other.label,
         )
     )
     return views

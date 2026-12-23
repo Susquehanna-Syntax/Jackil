@@ -134,7 +134,9 @@ def contract_detail(request, pk):
     return render(request, "crm/contract_detail.html", context)
 
 
-def _act(request, pk, act, done):
+def _act(request, pk, done, act):
+    """Call ``act(contract)`` and go back to it. *done* is the message when it went
+    through, with {} for the contract's number."""
     contract = contract_or_404(request, pk)
     try:
         act(contract)
@@ -148,10 +150,10 @@ def _act(request, pk, act, done):
 @crm_page
 @require_POST
 def contract_activate(request, pk):
-    return _act(request, pk, running.activate, "{} is active.")
+    return _act(request, pk, "{} is active.", running.activate)
 
 
 @crm_page
 @require_POST
 def contract_cancel(request, pk):
-    return _act(request, pk, running.cancel, "{} is cancelled.")
+    return _act(request, pk, "{} is cancelled.", running.cancel)

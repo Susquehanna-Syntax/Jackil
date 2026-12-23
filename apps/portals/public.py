@@ -95,6 +95,7 @@ def _ordered_spaces(portal, organization):
     spaces = list(portal.spaces.for_org(organization)) if portal is not None else []
     if spaces:
         rank = {pk: i for i, pk in enumerate(portal.space_order or [])}
+        # The portal's own order first; a space it does not list goes after those.
         return sorted(spaces, key=lambda sp: (rank.get(sp.pk, len(rank)), sp.order, sp.name))
     return list(
         Space.objects.for_org(organization)

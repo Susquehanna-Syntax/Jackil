@@ -59,6 +59,7 @@ def enqueue_webhooks(event, ticket, **details):
     """
     if ticket.pk is None:
         return
+    # Wait for the commit: before it, another process cannot see the ticket yet.
     transaction.on_commit(lambda: _queue(event, ticket, details))
 
 

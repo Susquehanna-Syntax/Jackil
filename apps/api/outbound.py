@@ -42,11 +42,12 @@ def _held(connection_class, allow_private):
     """*connection_class*, made to open its socket with _dial. TLS is still
     checked against the name in the URL."""
 
+    def dial(address, timeout, source_address=None):  # as http.client calls it
+        return _dial(address, timeout, allow_private)
+
     def connect(host, **kwargs):
         connection = connection_class(host, **kwargs)
-        connection._create_connection = lambda address, timeout, source_address=None: _dial(
-            address, timeout, allow_private
-        )
+        connection._create_connection = dial
         return connection
 
     return connect

@@ -141,7 +141,8 @@ def _pick_member(group, candidates, ticket):
             .values_list("assigned_to")
             .annotate(n=Count("id"))
         )
-        # Ties go to the lowest pk so the pick is deterministic.
+        # Whoever has the fewest open tickets; ties go to the lowest pk, so that the
+        # pick is always the same.
         return min(candidates, key=lambda user: (loads.get(user.pk, 0), user.pk))
     index = group.last_index % len(candidates)
     group.last_index = (index + 1) % len(candidates)

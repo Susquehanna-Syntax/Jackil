@@ -291,6 +291,7 @@ def _people(project, sprint):
 
     return sorted(
         (dict(entry, committed=committed[entry["id"]]) for entry in people.values()),
+        # The most committed first, then by name.
         key=lambda row: (-row["committed"], row["name"], row["id"]),
     )
 

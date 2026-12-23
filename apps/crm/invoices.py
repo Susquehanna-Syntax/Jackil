@@ -318,6 +318,7 @@ def _remind(pk, steps):
 def aging(invoices):
     """What companies owe by how late it is: ``(columns, rows, totals)``."""
     names = [name for _, name in BUCKETS] + [OLDEST]
+    # company -> what it owes in each of the columns
     owed = defaultdict(lambda: [Decimal(0)] * len(names))
     for invoice in invoices.filter(status=Invoice.SENT).select_related("organization").defer("pdf"):
         late = [index for index, (days, _) in enumerate(BUCKETS) if invoice.days_late <= days]

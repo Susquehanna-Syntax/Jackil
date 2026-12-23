@@ -6,7 +6,8 @@ from django.db.models import Q
 
 from .models import TimeEntry
 
-# group_by -> how an entry's group is labelled
+#: What time can be grouped by -> the function that names an entry's group.
+#: "department" gives None for a ticket without one.
 GROUPINGS = {
     "agent": lambda entry: entry.user.username,
     "department": lambda entry: entry.ticket.department and entry.ticket.department.name,
@@ -41,9 +42,10 @@ def totals(start, end, group_by, organizations):
         row = groups.setdefault(label(entry), {"minutes": 0, "amount": Decimal("0.00")})
         row["minutes"] += entry.minutes
         row["amount"] += entry.amount
-    return [
-        {"group": group, **groups[group]}
-        for group in sorted(
-            groups, key=lambda group: (group is None, "" if group is None else group)
-        )
-    ]
+    return [{"group": group, **groups[group]} for group in sorted(groups, key=_none_last)]
+
+
+def _none_last(group):
+    """A sort key. False sorts before True, so None comes last; and None itself
+    cannot be compared with a name, so "" stands in for it."""
+    return (group is None, "" if group is None else group)
