@@ -24,7 +24,7 @@
           <td><a class="text-link" href="{% url 'client_reports:detail' report.pk %}">{{ report.name }}</a></td>
           <td><a class="text-link" href="{% url 'crm:company_detail' report.organization.slug %}">{{ report.organization.name }}</a></td>
           <td>{% blocktranslate count n=report.recipients|length %}{{ n }} person{% plural %}{{ n }} people{% endblocktranslate %}</td>
-          <td>{% if report.next %}{{ report.next|date:"j M Y" }}{% else %}<span class="pill off">{% translate "Turned off" %}</span>{% endif %}{% if report.problem %} <span class="pill tc-rose">{% translate "Not sent" %}</span>{% endif %}</td>
+          <td>{% if report.next %}{{ report.next|date:"j M Y" }}{% else %}<span class="pill off">{% translate "Turned off" %}</span>{% endif %}{% if report.problem %} <span class="pill tc-rose">{% translate "Needs a look" %}</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

@@ -16,7 +16,7 @@
     <a href="{% url 'client_reports:page' report.pk last_month.year last_month.month %}" class="btn btn-lav" target="_blank" rel="noopener">{% blocktranslate with month=last_month|date:"F" %}See {{ month }}{% endblocktranslate %}</a>
   </div>
 </div>
-{% if report.problem %}<div class="message message-error">{% translate "The last one was not sent." %} {{ report.problem }}</div>{% endif %}
+{% if report.problem %}<div class="message message-error">{{ report.problem }}</div>{% endif %}
 <div class="td-layout crm-layout fade-in d2">
   <div class="td-col">
     <section class="form-card crm-card">

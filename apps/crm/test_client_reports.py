@@ -163,13 +163,24 @@ class SendingTests(ReportCase):
         person = User.objects.create_user(
             "bo", "Bo@beta.example", "pw", role="customer", organization=self.org_b
         )
-        self.assertEqual(monthly.send(report, MARCH), "")
         User.objects.filter(pk=person.pk).update(organization=self.gamma)
-        OutboundEmail.objects.all().delete()
-        self.assertIn("bo@beta.example", monthly.send(report, MARCH))
-        self.assertFalse(OutboundEmail.objects.exists())
+        self.assertEqual(monthly.send(report, MARCH), "")
+        self.assertEqual(OutboundEmail.objects.get().to_addr, "bea@beta.example")
         report.refresh_from_db()
-        self.assertIn("another client", report.problem)
+        self.assertIn("Left out, as they are at another client now: bo@", report.problem)
+        report.recipients = ["bo@beta.example"]
+        self.assertIn("Not sent", monthly.send(report, MARCH))
+        self.assertEqual(OutboundEmail.objects.count(), 1)
+
+    def test_claiming_the_address_of_a_contact_changes_nothing(self):
+        report = self.report()
+        for name, org in (("bo", self.org_b), ("gus", self.gamma)):
+            User.objects.create_user(
+                name, f"{name}@x.example", "pw", role="customer", organization=org
+            )
+        User.objects.filter(username__in=("bo", "gus")).update(email="bo@beta.example")
+        self.assertEqual(monthly.send(report, MARCH), "")
+        self.assertEqual(OutboundEmail.objects.count(), 2)
 
     def test_one_that_fails_does_not_hold_up_the_rest(self):
         self.report(name="A")

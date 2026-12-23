@@ -307,11 +307,13 @@ def render(report, month, data, made_at, request=None):
 
 
 def of_other_clients(addresses, organization):
-    """Which of *addresses* are of people at another client. They must not get this one."""
-    people = User.objects.filter(role="customer").exclude(organization=organization)
-    people = people.annotate(address=Lower("email"))
-    wanted = [address.lower() for address in addresses]
-    return sorted(set(people.filter(address__in=wanted).values_list("address", flat=True)))
+    """Which of *addresses* are of people at another client. They must not get this one.
+    Somebody of this client keeps getting it, whoever else gives the same address."""
+    people = User.objects.filter(role="customer").annotate(address=Lower("email"))
+    people = people.filter(address__in=[address.lower() for address in addresses])
+    ours = people.filter(organization=organization).values_list("address", flat=True)
+    others = people.exclude(organization=organization).values_list("address", flat=True)
+    return sorted(set(others) - set(ours))
 
 
 def send(report, month):
@@ -319,15 +321,19 @@ def send(report, month):
     Returns what went wrong, or "". What was stored is sent again as it was."""
     inbox = Inbox.get_default(Organization.default())
     if inbox is None:
-        return _problem(report, "There is no active inbox to send it from.")
+        return _problem(report, "Not sent: there is no active inbox to send it from.")
     people = [address for address in report.recipients if not is_own_inbox(address)]
     if not people:
-        return _problem(report, "It has nobody to go to.")
-    # They may have moved to another client since the addresses were written down.
+        return _problem(report, "Not sent: it has nobody to go to.")
+    # They may have moved to another client since the addresses were written down. The
+    # rest still get theirs: anybody can claim an address, and must not stop a report.
     others = of_other_clients(people, report.organization)
-    if others:
-        words = f"These belong to another client now: {', '.join(others)}. Take them off the list."
-        return _problem(report, words)
+    people = [address for address in people if address.lower() not in others]
+    left_out = (
+        f"Left out, as they are at another client now: {', '.join(others)}." if others else ""
+    )
+    if not people:
+        return _problem(report, f"Not sent. {left_out}")
     with transaction.atomic():
         # Two at once would both send it.
         ClientReport.objects.select_for_update().get(pk=report.pk)
@@ -349,7 +355,7 @@ def send(report, month):
         )
         issue.sent_at = timezone.now()
         issue.save(update_fields=["sent_at"])
-        _problem(report, "")
+        _problem(report, left_out)
     return ""
 
 
