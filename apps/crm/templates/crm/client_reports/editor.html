@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static i18n crm_tags %}
+
+{% block title %}{% if is_new %}{% translate "New client report" %}{% else %}{{ report.name }}{% endif %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% if is_new %}{% url 'client_reports:list' %}{% else %}{% url 'client_reports:detail' report.pk %}{% endif %}">← {% if is_new %}{% translate "Client reports" %}{% else %}{{ report.name }}{% endif %}</a>
+<div class="page-title">{% if is_new %}{% translate "New client report" %}{% else %}{% translate "Change this report" %}{% endif %}</div>
+<form method="post" class="steps-form" data-steps="{% if is_new and not form.errors %}new{% else %}edit{% endif %}" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="message message-error">{{ form.non_field_errors }}</div>{% endif %}
+
+  <section class="form-card" data-step="{% translate 'Client' %}" data-step-note="{% translate 'Who is it for?' %}">
+    {% include "console/_field.html" with field=form.organization %}
+    {% include "console/_field.html" with field=form.name %}
+    {% include "console/_field.html" with field=form.intro %}
+  </section>
+
+  <section class="form-card" data-step="{% translate 'Contents' %}" data-step-note="{% translate 'Parts and charts' %}">
+    <fieldset class="choice-group">
+      <legend class="form-label">{% translate "What do they get to see?" %}</legend>
+      <div class="choice-tiles">
+        {% for box in form.parts %}<label class="choice-tile">{{ box.tag }}<b>{{ box.choice_label }}</b></label>{% endfor %}
+      </div>
+      {% if form.parts.errors %}<div class="field-error">{{ form.parts.errors|striptags }}</div>{% endif %}
+    </fieldset>
+    <fieldset class="choice-group">
+      <legend class="form-label">{% translate "Which charts?" %}</legend>
+      <div class="field-help">{% translate "None is fine. Each is about this client's tickets, over the month." %}</div>
+      <div class="choice-tiles">
+        {% for box in form.charts %}<label class="choice-tile">{{ box.tag }}<b>{{ box.choice_label }}</b><span>{{ chart_words|at:box.data.value }}</span></label>{% endfor %}
+      </div>
+      {% if form.charts.errors %}<div class="field-error">{{ form.charts.errors|striptags }}</div>{% endif %}
+    </fieldset>
+  </section>
+
+  <section class="form-card" data-step="{% translate 'Sending' %}" data-step-note="{% translate 'Who gets it, and when' %}">
+    {% include "console/_field.html" with field=form.recipients %}
+    <button type="button" class="btn btn-outline" data-cr-people="{% url 'client_reports:people' %}">{% translate "Add their contacts" %}…</button>
+    <div class="form-grid-2 steps-gap">{% include "console/_field.html" with field=form.day_of_month %}</div>
+    <label class="check-field">{{ form.enabled }} {{ form.enabled.label }}</label>
+  </section>
+
+  <div class="steps-nav" data-step-nav>
+    <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/jackil-steps.js' %}" defer></script><script src="{% static 'js/crm-client-report.js' %}" defer></script>{% endblock %}

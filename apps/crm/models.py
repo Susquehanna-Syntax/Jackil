@@ -1073,3 +1073,83 @@ class SyncedRow(models.Model):
 
     def __str__(self):
         return self.name
+
+
+def every_part():
+    return list(ClientReport.PARTS)
+
+
+class ClientReport(models.Model):
+    """A report about a client's tickets, emailed to the client every month."""
+
+    #: What it can have in it, in the order it is shown.
+    PARTS = {
+        "tickets": "Tickets opened and solved",
+        "speed": "How fast we answered",
+        "hours": "Hours worked",
+        "ratings": "How satisfied they were",
+        "solved": "List of solved tickets",
+        "open": "List of tickets still open",
+    }
+    #: The hour it goes out on its day.
+    SEND_HOUR = 7
+    MAX_RECIPIENTS = 20
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.CASCADE, related_name="client_reports"
+    )
+    name = models.CharField(max_length=120)
+    recipients = models.JSONField(default=list)
+    #: Which of ``PARTS``.
+    parts = models.JSONField(default=every_part)
+    #: Which of ``client_reports.CHARTS``, in this order.
+    charts = models.JSONField(default=list, blank=True)
+    intro = models.TextField("a few words at the top", blank=True, default="", max_length=2000)
+    #: Not after the 28th: every month has one.
+    day_of_month = models.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1), MaxValueValidator(28)]
+    )
+    enabled = models.BooleanField(default=True)
+    #: When it was made or last turned on. A day before this is not caught up on.
+    active_since = models.DateTimeField(default=timezone.now, editable=False)
+    #: Why the last one could not go out.
+    problem = models.CharField(max_length=200, blank=True, default="", editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="+",
+        editable=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        ordering = ["name", "created_at"]
+
+    def __str__(self):
+        return self.name
+
+
+class ClientReportIssue(models.Model):
+    """One month of a client report as it was sent, whatever has changed since."""
+
+    report = models.ForeignKey(ClientReport, on_delete=models.CASCADE, related_name="issues")
+    #: The first day of the month it is about.
+    month = models.DateField()
+    data = models.JSONField()
+    made_at = models.DateTimeField(default=timezone.now)
+    sent_at = models.DateTimeField(null=True)
+    emails = models.ManyToManyField("inbox.OutboundEmail", related_name="+")
+
+    class Meta:
+        ordering = ["-month"]
+        constraints = [
+            models.UniqueConstraint(fields=["report", "month"], name="one_client_report_a_month")
+        ]
+
+    def __str__(self):
+        return f"{self.report}: {self.month:%Y-%m}"

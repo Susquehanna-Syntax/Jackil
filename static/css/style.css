@@ -2244,21 +2244,19 @@ button.modal-user-item:focus-visible { outline: 2px solid var(--lavender-ink); o
 .rv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rv-card .form-card-title { margin-bottom: 0; }
 .rl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
-.rl-card { display: block; text-decoration: none; }
-.rl-card:hover { border-color: var(--s4); transform: translateY(-2px); }
+.rl-card { margin: 0; }
 .rl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .rl-meta { font-size: 12px; color: var(--text-3); margin-top: auto; }
 @media (max-width: 900px) { .rv-grid { grid-template-columns: 1fr; } .rv-card { grid-column: 1 / -1 !important; } }
 
 /* ── Report builder (M5b p02b) ─────────────────────────────────────────── */
-.rb-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
-.rb-layout .form-card { margin-bottom: 0; }
-.rb-side { display: flex; flex-direction: column; gap: 18px; }
-.rb-card { display: grid; grid-template-columns: 56px minmax(140px, 1.4fr) minmax(100px, 1fr) minmax(120px, 1.2fr) 72px 72px auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--s2); }
-.rb-card:first-of-type { border-top: 0; }
-.rb-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-column: 2 / -1; }
-.rb-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 18px; }
-@media (max-width: 1000px) { .rb-layout { grid-template-columns: 1fr; } .rb-card { grid-template-columns: 1fr 1fr; } .rb-labels { grid-column: 1 / -1; } }
+.rb-cards { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
+.rb-card { padding: 14px 18px 16px; border-radius: var(--r-md); background: var(--s2); touch-action: pan-y; }
+.rb-head { display: flex; align-items: center; gap: 8px; cursor: grab; }
+.rb-head b { flex: 1; min-width: 0; }
+.rb-grip { color: var(--text-3); }
+.rb-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 12px; }
+.rb-more summary { margin-top: 12px; font-size: 13px; color: var(--text-2); cursor: pointer; }
 
 /* ── Vigil settings (M6 p01) ─────────────────────────────────────────────── */
 .vg-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 18px; align-items: start; }
@@ -2426,12 +2424,8 @@ a.issue-key:hover { color: var(--text-1); text-decoration: underline; }
 .bd-card-foot { justify-content: flex-start; gap: 12px; }
 .bd-card-foot > :last-child { margin-left: auto; }
 /* Report builder (M8b): every card-row input says what it is. */
-.rb-card { align-items: end; }
 .rb-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rb-f > span { font-size: 11px; color: var(--text-3); }
-.rb-remove { font-size: 12px; color: var(--text-2); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; padding-bottom: 12px; }
-.rb-side .form-group { margin-bottom: 16px; }
-.rb-side .form-group:last-child { margin-bottom: 0; }
 
 /* ── M10: coloured tabs, live filters, links ── */
 a.tab { text-decoration: none; }
@@ -2893,6 +2887,33 @@ a { text-decoration: none; }
 /* The words are the link, instead of an Open button. */
 .text-link { color: var(--lavender-ink); text-decoration: none; }
 .text-link:hover { text-decoration: underline; }
+/* A long form as a few short steps (jackil-steps.js). */
+.steps-form { margin-top: 24px; max-width: 980px; }
+.steps-path { list-style: none; display: flex; gap: 6px; margin: 0 0 18px; padding: 0; overflow-x: auto; }
+.steps-path li { flex: 1 0 130px; min-width: 0; }
+.steps-path button { width: 100%; height: 100%; text-align: left; padding: 10px 14px; border: 0; cursor: pointer; border-radius: var(--r-md);
+                     background: var(--s2); color: var(--text-1); font: inherit; font-size: 14px; font-weight: 600; }
+.steps-path button span { display: block; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.steps-path button:disabled { cursor: default; color: var(--text-3); }
+.steps-path button[aria-current] { background: var(--grp); color: var(--on-accent); }
+.steps-path button[aria-current] span { color: var(--on-accent); }
+.steps-form > .form-card { max-width: none; margin-bottom: 0; }
+.steps-gap { margin-top: 22px; }
+.steps-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.steps-nav > .btn-ghost:first-child { margin-right: auto; }
+.choice-group { border: 0; margin: 0 0 26px; padding: 0; min-width: 0; }
+.choice-group .field-help { margin-bottom: 10px; }
+.choice-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-top: 10px; }
+.choice-tile { display: block; position: relative; padding: 14px 16px; cursor: pointer; min-width: 0; border: 2px solid transparent; border-radius: var(--r-md); background: var(--s2); }
+.choice-tile input { position: absolute; opacity: 0; }
+.choice-tile b { display: block; font-size: 14px; font-weight: 600; }
+.choice-tile span { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.choice-tile:hover { background: var(--s3); }
+.choice-tile:has(:checked) { border-color: var(--grp); }
+.choice-tile:has(:focus-visible) { outline: 2px solid var(--grp-ink); outline-offset: 2px; }
+.cr-facts { list-style: none; margin: 0 0 10px; padding: 0; font-size: 14px; }
+.cr-facts li { padding: 7px 0; border-bottom: 1px solid var(--s3); overflow-wrap: anywhere; }
+.cr-facts li:last-child { border-bottom: 0; }
 .note-list { display: flex; flex-direction: column; gap: 8px; }
 .note-day { font-size: 12px; font-weight: 600; color: var(--text-3); margin: 18px 0 2px; }
 .note-day:first-child { margin-top: 0; }

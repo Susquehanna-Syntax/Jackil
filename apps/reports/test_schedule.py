@@ -227,7 +227,7 @@ class ScheduleFormTests(TestCase):
     def _post(self, url=None, **overrides):
         data = {
             "recipients": "boss@x.com",
-            "cadence": "daily",
+            "when": "daily",
             "hour": "7",
             **overrides,
         }
@@ -250,12 +250,13 @@ class ScheduleFormTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(ReportSchedule.objects.count(), before, "invalid recipient is refused")
 
-    def test_weekly_requires_a_weekday(self):
-        before = ReportSchedule.objects.count()
-
-        self._post(cadence="weekly", weekday="")
-
-        self.assertEqual(ReportSchedule.objects.count(), before, "weekly needs a weekday")
+    def test_when_is_every_day_or_a_weekday(self):
+        for wrong in ("", "7", "-1", "monthly"):
+            self._post(when=wrong)
+        self.assertFalse(ReportSchedule.objects.exists())
+        self._post(when="2")
+        schedule = ReportSchedule.objects.get()
+        self.assertEqual((schedule.cadence, schedule.weekday), ("weekly", 2))
 
     def test_schedule_list_shows_weekly_day_and_hour(self):
         make_schedule(

@@ -179,7 +179,7 @@ class PagesOfAnotherOrganizationTests(OneOfEach):
             reverse("projects:project_create"), {"key": "NEW", "name": "New", "method": "scrum"}
         )
         self.assertEqual(self.org_b.pk, type(self.project).objects.get(key="NEW").organization_id)
-        self.client.post(reverse("reports:report_create"))
+        self.client.post(reverse("reports:report_create"), {"name": "Ours", "range_days": "30"})
         self.assertEqual(Report.objects.latest("created_at").organization, self.org_b)
         self.client.post(reverse("items:item_create"), {"name": "Lamp", "kind": self.kind.pk})
         self.assertEqual(Item.objects.get(name="Lamp").organization, self.org_b)

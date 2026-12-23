@@ -1,0 +1,102 @@
+{% load i18n static crm_tags %}{# A client's month, as a page and as an email. #}
+{# Email programs know no flexbox, no CSS variables and no scripts: tables and plain colours only. #}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ report.name }}: {{ month }}</title>
+<style{% if csp_nonce %} nonce="{{ csp_nonce }}"{% endif %}>
+  body { margin: 0; padding: 32px 16px; font: 15px/1.55 "Segoe UI", Helvetica, Arial, sans-serif; color: #1d1b22; background: #ffffff; }
+  .page { max-width: 760px; margin: 0 auto; }
+  .head { padding-bottom: 16px; border-bottom: 3px solid #baa8e8; }
+  .head img { max-height: 44px; max-width: 200px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 24px; }
+  h2 { margin: 32px 0 6px; font-size: 17px; }
+  p { margin: 0 0 10px; }
+  .muted { color: #6e6b76; font-size: 13px; }
+  .list + .muted { margin-top: 8px; }
+  .intro { margin-top: 18px; white-space: pre-line; }
+  table { width: 100%; border-collapse: collapse; }
+  .facts { margin-top: 20px; }
+  .facts td { padding: 14px; border: 1px solid #dcd9e0; vertical-align: top; font-size: 13px; }
+  .facts b { display: block; font-size: 24px; }
+  .list { font-size: 14px; }
+  .list th, .list td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #dcd9e0; vertical-align: top; }
+  .list .end { text-align: right; white-space: nowrap; }
+  .line td { padding: 8px 0 2px; font-size: 13px; }
+  .columns { table-layout: fixed; border-bottom: 1px solid #dcd9e0; }
+  .columns td, .list .bar td { padding: 0; border: 0; font-size: 0; line-height: 0; }
+  .columns, .bar { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .foot { margin-top: 36px; padding-top: 12px; border-top: 1px solid #dcd9e0; }
+  .print { float: right; padding: 8px 14px; font: inherit; }
+  @media print { body { padding: 0; } .print { display: none; } tr { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="head">
+    {% if on_screen %}<button class="print" id="print" type="button">{% translate "Print or save as PDF" %}</button>{% endif %}
+    {% if sender.logo %}<div><img src="{{ logo }}" alt="{{ sender.name }}"></div>{% endif %}
+    <h1>{{ report.name }}</h1>
+    <div class="muted">{{ month }} · {{ report.organization.name }}</div>
+  </div>
+
+  {% if report.intro %}<p class="intro">{{ report.intro }}</p>{% endif %}
+
+  {% if data.tickets or data.speed or data.ratings.count %}
+  <table class="facts" role="presentation"><tr>
+    {% if data.tickets %}<td><b>{{ data.tickets.opened }}</b>{% translate "tickets opened" %}</td><td><b>{{ data.tickets.solved }}</b>{% translate "tickets solved" %}</td><td><b>{{ data.tickets.open }}</b>{% translate "still open at the end" %}</td>{% endif %}
+    {% if data.speed.first_answer %}<td><b>{{ data.speed.first_answer }}</b>{% translate "until our first answer" %}</td>{% endif %}
+    {% if data.speed.on_time is not None and data.speed %}<td><b>{{ data.speed.on_time }}%</b>{% translate "solved on time" %}</td>{% endif %}
+    {% if data.ratings.count %}<td><b>{{ data.ratings.average }} / 5</b>{% blocktranslate count n=data.ratings.count %}from {{ n }} rating{% plural %}from {{ n }} ratings{% endblocktranslate %}</td>{% endif %}
+  </tr></table>
+  {% if data.speed.first_answer %}<p class="muted">{% translate "Half of the first answers came within that time." %}</p>{% endif %}
+  {% endif %}
+
+  {% if data.hours %}
+  <h2>{% translate "Hours worked" %}</h2>
+  {% if data.hours.contract %}<p>{% blocktranslate with title=data.hours.contract.title used=data.hours.contract.used|hours total=data.hours.contract.total|hours %}{{ title }}: {{ used }} of {{ total }} hours used{% endblocktranslate %}{% if data.hours.contract.block %} {% translate "so far" %}{% else %} {% translate "this month" %}{% endif %}.</p>{% endif %}
+  {% if data.hours.rows %}
+  <table class="list">
+    <tr><th>{% translate "Ticket" %}</th><th class="end">{% translate "Hours" %}</th></tr>
+    {% for row in data.hours.rows %}<tr><td>{{ row.key }} {{ row.title }}</td><td class="end">{{ row.minutes|hours }}</td></tr>{% endfor %}
+    <tr><td><b>{% translate "Total" %}</b></td><td class="end"><b>{{ data.hours.minutes|hours }}</b></td></tr>
+  </table>
+  {% if data.hours.more %}<p class="muted">{% blocktranslate count n=data.hours.more %}{{ n }} more ticket is in the total.{% plural %}{{ n }} more tickets are in the total.{% endblocktranslate %}</p>{% endif %}
+  {% else %}<p class="muted">{% translate "No time was written down this month." %}</p>{% endif %}
+  {% endif %}
+
+  {# Drawn with table cells: an email shows neither our drawings nor scripts. #}
+  {% for chart in charts %}
+  <h2>{{ chart.title }}</h2>
+  {% if chart.lines %}
+  {% for line in chart.lines %}
+  <table class="line" role="presentation"><tr><td>{{ line.name }}</td><td align="right"><b>{{ line.says }}</b></td></tr></table>
+  <table class="columns" role="presentation" cellspacing="1" cellpadding="0"><tr valign="bottom">
+    {% for height in line.heights %}<td><table role="presentation" cellspacing="0" cellpadding="0"><tr><td height="{{ height }}"{% if height %} bgcolor="#baa8e8"{% endif %}></td></tr></table></td>{% endfor %}
+  </tr></table>
+  {% endfor %}
+  <p class="muted">{% blocktranslate with from=first|date:"j M" to=last|date:"j M" %}One column for each day, from {{ from }} to {{ to }}.{% endblocktranslate %}</p>
+  {% elif chart.bars %}
+  <table class="list">
+    {% for bar in chart.bars %}<tr><td width="45%">{{ bar.label }}</td><td><table class="bar" role="presentation" cellspacing="0" cellpadding="0"><tr><td width="{{ bar.width }}%" height="12" bgcolor="#baa8e8"></td><td></td></tr></table></td><td width="12%" class="end">{{ bar.number }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted">{% blocktranslate with at=made_at|date:"j F" %}As it was on {{ at }}.{% endblocktranslate %}{% if chart.more %} {% blocktranslate count n=chart.more %}{{ n }} more is not shown.{% plural %}{{ n }} more are not shown.{% endblocktranslate %}{% endif %}</p>
+  {% else %}<p class="muted">{% translate "Nothing to show this month." %}</p>{% endif %}
+  {% endfor %}
+
+  {% if data.solved %}
+  <h2>{% translate "Solved" %}</h2>
+  {% include "crm/client_reports/_tickets.html" with list=data.solved day=_("Solved on") %}
+  {% endif %}
+  {% if data.open %}
+  <h2>{% translate "Still open" %}</h2>
+  {% include "crm/client_reports/_tickets.html" with list=data.open day=_("Opened on") %}
+  {% endif %}
+
+  <div class="foot muted">{{ sender.name }}{% if sender.email %} · {{ sender.email }}{% endif %}{% if sender.phone %} · {{ sender.phone }}{% endif %}</div>
+</div>
+{% if on_screen %}<script src="{% static 'js/print-page.js' %}" defer></script>{% endif %}
+</body>
+</html>

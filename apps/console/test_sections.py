@@ -23,7 +23,9 @@ class SectionTests(TwoOrganizations):
 
     def test_an_area_lists_its_pages_and_opens_where_you_are(self):
         page = self.client.get(reverse("reports:reports_home"))
-        self.assertEqual(self.listed(page, "reports"), (["Saved reports", "Time report"], True))
+        self.assertEqual(
+            self.listed(page, "reports"), (["Saved reports", "Client reports", "Time report"], True)
+        )
         self.assertEqual(self.listed(page, "wiki"), (["Home", "All pages", "Templates"], False))
         # The same ones are tabs on the page, with this one marked in both places.
         self.assertContains(page, 'aria-current="page">Saved reports', count=2)

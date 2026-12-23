@@ -6,7 +6,7 @@ app_name = "reports"
 
 urlpatterns = [
     path("", views.reports_home, name="reports_home"),
-    path("new/", views.report_create, name="report_create"),
+    path("new/", builder.report_create, name="report_create"),
     # API before <uuid:report_id>/ so "api" is never read as an id.
     path("api/", api.report_index, name="api_index"),
     path("api/widgets/", api.widget_catalog, name="api_widgets"),

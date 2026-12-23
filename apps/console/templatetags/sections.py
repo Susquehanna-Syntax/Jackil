@@ -22,7 +22,7 @@ AREAS = {
     "projects": ("projects",),
     "clients": ("crm",),
     "items": ("items",),
-    "reports": ("reports", "timetracking"),
+    "reports": ("reports", "timetracking", "client_reports"),
     "help": ("help", "portals", "console:portal"),
 }
 
@@ -60,6 +60,8 @@ def _pages(context, area):
         yield "console:portal_list", _("All help centers")
     elif area == "reports":
         yield "reports:reports_home", _("Saved reports")
+        if context["has_crm"]():
+            yield "client_reports:list", _("Client reports")
         if "timetracking" in context.get("enabled_features", ()):
             yield "timetracking:report", _("Time report")
 

@@ -73,3 +73,9 @@ def sort_by(context, key, label, css=""):
         query.urlencode(),
         label,
     )
+
+
+@register.filter
+def at(words, key):
+    """What *words* has under *key*, which a template cannot look up by itself."""
+    return words.get(key, "")

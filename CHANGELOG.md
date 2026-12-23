@@ -139,6 +139,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from your profile.
 - **One window for picking people and things**, with a search: approvers, assignees,
   requesters, macros, forms, help sections and what a report covers.
+- **Client reports** (SQSY Business), as in Vigil. Under **Reports → Client reports**, choose
+  a client, what they get to see, which charts, and who gets it. Every month each person
+  gets their own email about the month before: tickets, how fast you answered, hours used
+  of their contract, ratings. Look at a month first, print it, or send it at once. A cron
+  setup needs `python manage.py crm_client_reports` every hour.
+- **Building a report takes three steps**: what it covers, its charts, and who sees it. Add
+  several charts at once and drag them into order. A new report is kept only when you
+  save it, and the list of reports has a search.
 - **Drag cards on project boards, backlogs and the deals board** also by touch, with a
   gap where the card will land.
 

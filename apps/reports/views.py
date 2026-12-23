@@ -1,17 +1,20 @@
 """The two reports pages: the list of reports you can see, and one report."""
 
+import calendar
+
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.reports.api import DEFAULT_CARDS
 from apps.reports.compute import visible_reports
-from apps.reports.models import Report, ReportSchedule
+from apps.reports.models import ReportSchedule
 from apps.reports.schedule import (
     MAX_RECIPIENTS,
     next_run,
@@ -19,6 +22,7 @@ from apps.reports.schedule import (
     split_recipients,
 )
 from apps.reports.widgets import REPORT_WIDGETS
+from apps.ui.live import render_live
 
 STAFF_ROLES = ("agent", "admin")
 
@@ -28,22 +32,12 @@ def reports_home(request):
     """The Reports page: every report the caller owns or that is shared."""
     if request.user.role not in STAFF_ROLES:
         return redirect("tickets:dashboard")
-    ctx = {"reports": list(visible_reports(request.user, request.organization))}
-    return render(request, "reports/list.html", ctx)
-
-
-@login_required
-def report_create(request):
-    """The New report button: a default card set, straight to its page."""
-    if request.user.role not in STAFF_ROLES:
-        return redirect("tickets:dashboard")
-    report = Report.objects.create(
-        name="Untitled report",
-        owner=request.user,
-        organization=request.organization,
-        widgets=DEFAULT_CARDS,
-    )
-    return redirect("reports:report_page", report_id=report.pk)
+    search = request.GET.get("search", "").strip()
+    reports = visible_reports(request.user, request.organization).select_related("owner")
+    if search:
+        reports = reports.filter(Q(name__icontains=search) | Q(description__icontains=search))
+    ctx = {"reports": list(reports), "search": search}
+    return render_live(request, "reports/list.html", "reports/_results.html", ctx)
 
 
 @login_required
@@ -60,7 +54,14 @@ def report_page(request, report_id):
     return render(
         request,
         "reports/report.html",
-        {"report": report, "cards": cards, "schedules": schedules},
+        {
+            "report": report,
+            "cards": cards,
+            "schedules": schedules,
+            "weekdays": list(calendar.day_name),
+            "hours": range(24),
+            "time_zone": settings.TIME_ZONE,
+        },
     )
 
 
@@ -96,10 +97,12 @@ def report_schedule(request, report_id):
     post = request.POST
     recipients = split_recipients(post.get("recipients", ""))
     bad = refused_recipients(post.get("recipients", ""))
-    cadence = (post.get("cadence") or "").strip()
     hour = _int_or_none(post.get("hour"))
-    weekday = _int_or_none(post.get("weekday"))
-    weekly = cadence == ReportSchedule.Cadence.WEEKLY
+    # "daily", or the number of a weekday.
+    when = post.get("when", "")
+    weekday = _int_or_none(when)
+    weekly = when != ReportSchedule.Cadence.DAILY
+    cadence = ReportSchedule.Cadence.WEEKLY if weekly else ReportSchedule.Cadence.DAILY
 
     errors = []
     if not recipients:
@@ -108,12 +111,10 @@ def report_schedule(request, report_id):
         errors.append(f"Not an email address, or a customer's: {', '.join(bad)}.")
     if len(recipients) > MAX_RECIPIENTS:
         errors.append(f"A report goes to at most {MAX_RECIPIENTS} addresses.")
-    if cadence not in ReportSchedule.Cadence.values:
-        errors.append("Pick a cadence of daily or weekly.")
     if hour is None or not 0 <= hour <= 23:
         errors.append("The hour must be between 0 and 23.")
     if weekly and (weekday is None or not 0 <= weekday <= 6):
-        errors.append("A weekly report needs a weekday from 0 (Monday) to 6 (Sunday).")
+        errors.append("Choose every day, or a day of the week.")
 
     if errors:
         for error in errors:

@@ -228,13 +228,11 @@ class PagesTests(ReportTestCase):
         self.assertEqual(body.count('class="rv-body"'), 2)
         self.assertIn('data-report="' + str(report.id) + '"', body)
 
-    def test_new_report_button_creates_and_redirects(self):
-        resp = self.client.post("/reports/new/")
-        self.assertEqual(resp.status_code, 302)
-        created = Report.objects.filter(owner=self.agent, name="Untitled report")
-        self.assertEqual(created.count(), 1)
-        self.assertEqual(created.first().widgets, DEFAULT_CARDS)
-        self.assertEqual(resp["Location"], f"/reports/{created.first().id}/")
+    def test_a_new_report_begins_with_a_few_charts(self):
+        page = self.client.get("/reports/new/").context
+        self.assertEqual(
+            [card["kind"] for card in page["cards"]], [card["kind"] for card in DEFAULT_CARDS]
+        )
 
 
 class EmptyListTests(TestCase):
@@ -245,4 +243,4 @@ class EmptyListTests(TestCase):
     def test_list_page_offers_to_make_the_first_report(self):
         Report.objects.all().delete()
         body = self.client.get("/reports/").content.decode()
-        self.assertIn("No reports yet. Make one to start.", body)
+        self.assertIn("No reports yet", body)

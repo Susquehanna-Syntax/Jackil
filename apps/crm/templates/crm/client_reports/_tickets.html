@@ -1,0 +1,6 @@
+{% load i18n %}{% if list.rows %}<table class="list">
+    <tr><th>{% translate "Ticket" %}</th><th class="end">{{ day }}</th></tr>
+    {% for row in list.rows %}<tr><td>{{ row.key }} {{ row.title }}</td><td class="end">{{ row.day|date:"j M" }}</td></tr>{% endfor %}
+  </table>
+  {% if list.more %}<p class="muted">{% blocktranslate count n=list.more %}And {{ n }} more.{% plural %}And {{ n }} more.{% endblocktranslate %}</p>{% endif %}
+  {% else %}<p class="muted">{% translate "None." %}</p>{% endif %}

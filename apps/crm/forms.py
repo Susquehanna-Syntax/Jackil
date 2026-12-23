@@ -4,12 +4,15 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models.functions import Lower
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
 from apps.accounts.models import User
 from apps.inbox.ingest import get_or_create_requester
+from apps.reports.schedule import is_email, split_recipients
 from apps.sla.models import SLAPolicy
 from apps.tenancy.models import Organization, OrganizationMembership
 from apps.tenancy.slugs import free_slug
@@ -20,6 +23,7 @@ from .accounting.client import percent_key
 from .models import (
     Activity,
     CatalogItem,
+    ClientReport,
     CompanyProfile,
     ContactProfile,
     Contract,
@@ -44,7 +48,7 @@ def _style(fields):
     for field in fields.values():
         if isinstance(field, forms.ModelChoiceField) and field.queryset.model is User:
             field.label_from_instance = _full_name
-        if isinstance(field.widget, forms.CheckboxInput):
+        if isinstance(field.widget, forms.CheckboxInput | forms.CheckboxSelectMultiple):
             continue
         select = isinstance(field.widget, forms.Select)
         field.widget.attrs["class"] = "form-select" if select else "form-input"
@@ -793,3 +797,76 @@ class AnswerForm(forms.Form):
         if data.get("decision") == "accept" and not self.by_staff and not data.get("agree"):
             self.add_error("agree", "Tick this to accept the quote.")
         return data
+
+
+class ClientReportForm(forms.ModelForm):
+    parts = forms.MultipleChoiceField(
+        choices=list(ClientReport.PARTS.items()), widget=forms.CheckboxSelectMultiple
+    )
+    charts = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
+    recipients = forms.CharField(
+        label="Email addresses",
+        widget=forms.Textarea(attrs={"rows": 4}),
+        help_text="One on each line. Each person gets their own email.",
+    )
+
+    class Meta:
+        model = ClientReport
+        fields = [
+            "organization",
+            "name",
+            "intro",
+            "parts",
+            "charts",
+            "recipients",
+            "day_of_month",
+            "enabled",
+        ]
+        widgets = {"intro": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, companies, charts, **kwargs):
+        super().__init__(*args, **kwargs)
+        company = self.fields["organization"]
+        company.queryset, company.label = companies.order_by("name"), "Which client?"
+        company.empty_label = "Choose a client"
+        company.widget.attrs["data-pick"] = ""
+        self.fields["name"].label = "What is it called?"
+        self.fields["name"].help_text = "They see this at the top and in the subject."
+        self.fields["day_of_month"].label = "Which day of the month?"
+        self.fields["day_of_month"].help_text = "At 7 in the morning, about the month before."
+        self.fields["enabled"].label = "Send it every month"
+        self.fields["charts"].choices = [(kind, entry["title"]) for kind, entry in charts.items()]
+        if self.instance.pk:
+            self.initial["recipients"] = "\n".join(self.instance.recipients)
+        _style(self.fields)
+
+    def clean_recipients(self):
+        text = self.cleaned_data["recipients"]
+        found = split_recipients(text)
+        wrong = [address for address in found if not is_email(address)]
+        if wrong:
+            raise ValidationError(f"Not an email address: {', '.join(wrong)}.")
+        if len(found) > ClientReport.MAX_RECIPIENTS:
+            raise ValidationError(f"At most {ClientReport.MAX_RECIPIENTS} addresses.")
+        return found
+
+    def clean(self):
+        data = super().clean()
+        company, people = data.get("organization"), data.get("recipients")
+        if company and people:
+            # A slip here would tell one client about another.
+            others = (
+                User.objects.filter(role="customer")
+                .annotate(address=Lower("email"))
+                .filter(address__in=[address.lower() for address in people])
+                .exclude(organization=company)
+            )
+            wrong = sorted({person.email for person in others})
+            if wrong:
+                self.add_error("recipients", f"They belong to another client: {', '.join(wrong)}.")
+        return data
+
+    def save(self, commit=True):
+        if "enabled" in self.changed_data and self.instance.enabled:
+            self.instance.active_since = timezone.now()
+        return super().save(commit)
