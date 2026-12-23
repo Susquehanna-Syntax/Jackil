@@ -15,7 +15,7 @@
   {% if not portal.is_published %}<div class="pt-draft">{% translate "Draft — only staff can see this" %}</div>{% endif %}
 
   {% if portal.show_search %}
-  <form method="get" action="{% url 'portals:portal_search' slug=portal.slug %}" class="kb-search">
+  <form method="get" action="{{ search_url }}" class="kb-search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     <input type="text" name="q" value="{{ query }}" placeholder="{% blocktranslate trimmed with name=portal.name %}Search {{ name }}…{% endblocktranslate %}"{% if search_page %} autofocus{% endif %}>
     <button type="submit" class="btn btn-lav">{% translate "Search" %}</button>

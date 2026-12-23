@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load i18n %}
+{# A help center on its own link: no sidebar, whether or not the reader is signed in. #}
+{% block auth_content %}
+<main class="main pt-visitor">
+  <div class="pt-visitor-bar">
+    <a href="{% url 'portals:portal' portal.slug %}">{{ portal.name }}</a>
+    {% if not user.is_authenticated %}<a class="btn btn-outline btn-sm" href="{% url 'tickets:customer_tickets' %}">{% translate "Sign in" %}</a>
+    {% elif user.role == "customer" %}<a class="btn btn-outline btn-sm" href="{% url 'tickets:customer_tickets' %}">{% translate "My tickets" %}</a>
+    {% else %}<a class="btn btn-outline btn-sm" href="{% url 'tickets:dashboard' %}">{% translate "Open Jackil" %}</a>{% endif %}
+  </div>
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}

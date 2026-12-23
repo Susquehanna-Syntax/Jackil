@@ -2189,7 +2189,7 @@ a.dash-card { text-decoration: none; }
 /* Dragging (jackil-drag.js): the copy that follows the pointer, the place it left and
    the gap where it would land. */
 [data-drag-item] { cursor: grab; touch-action: manipulation; -webkit-touch-callout: none; }
-.drag-ghost { position: fixed; top: 0; left: 0; z-index: 9999; margin: 0; pointer-events: none; list-style: none; box-shadow: 0 14px 34px rgba(0, 0, 0, .35); cursor: grabbing; }
+.drag-ghost { position: fixed !important; top: 0; left: 0; z-index: 9999; margin: 0; pointer-events: none; list-style: none; box-shadow: 0 14px 34px rgba(0, 0, 0, .35); cursor: grabbing; }
 .drag-from { opacity: .35; }
 .drag-gap { list-style: none; border: 2px dashed var(--lavender-ink); border-radius: var(--r-sm); background: rgba(var(--rgb-lavender), var(--tint-a)); }
 .drag-over { outline: 2px solid rgba(var(--rgb-lavender), var(--tint-a-line)); outline-offset: -2px; }
@@ -2693,6 +2693,7 @@ a { text-decoration: none; }
 .hc-arranging .hc-unpin { display: grid; place-items: center; }
 .hc-arranging [data-pin] { cursor: grab; outline: 1px dashed var(--s4); outline-offset: 4px; }
 .hc-arranging [data-pin]:hover { transform: none; }
+.hc-arranging [data-hc-arrange] { background: transparent; color: var(--text-1); border: 1px solid var(--border-strong, var(--border)); }
 .hc-dragging { opacity: 0.45; }
 .hc-forms-modal { width: min(560px, 94vw); }
 .hc-forms-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 24px 22px; overflow-y: auto; }

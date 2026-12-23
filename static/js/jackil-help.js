@@ -87,13 +87,17 @@ const JackilHelp = {
     const setMode = (on) => {
       root.classList.toggle('hc-arranging', on);
       toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
-      toggle.textContent = on ? 'Done arranging' : 'Arrange';
+      if (on) toggle.textContent = toggle.dataset.hcCancel;
       // Only while arranging are the cards something to drag (jackil-drag.js).
       root.toggleAttribute('data-drag-area', on);
       if (on) root.dataset.dragArea = 'own';
       root.querySelectorAll('[data-pin]').forEach((card) => card.toggleAttribute('data-drag-item', on));
     };
-    toggle.addEventListener('click', () => setMode(!root.classList.contains('hc-arranging')));
+    toggle.addEventListener('click', () => {
+      // Cancel: as it was, without what was moved, added or taken away.
+      if (root.classList.contains('hc-arranging')) window.location.reload();
+      else setMode(true);
+    });
 
     root.addEventListener('click', (e) => {
       if (!root.classList.contains('hc-arranging')) return;

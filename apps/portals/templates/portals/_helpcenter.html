@@ -9,8 +9,8 @@
     {% else %}<p class="hc-sub">{% translate "Search our guides, or ask us directly." %}</p>{% endif %}
     {% if not portal or portal.show_search %}
     <form class="hc-search" method="get" role="search"
-          action="{% if portal %}{% url 'portals:portal_search' portal.slug %}{% else %}{% url 'help:home' %}{% endif %}"
-          data-hc-search data-suggest="{% if portal %}{% url 'portals:portal_suggest' portal.slug %}{% else %}{% url 'help:suggest' %}{% endif %}"
+          action="{{ search_url }}"
+          data-hc-search data-suggest="{{ suggest_url }}"
           data-ticket="{% url 'tickets:ticket_create' %}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       <input type="search" name="q" value="{{ query }}" autocomplete="off" aria-label="{% translate 'Search for help' %}"
@@ -27,7 +27,7 @@
   {% if can_arrange %}
   <div class="hc-adminbar fade-in d2">
     <b>{% translate "Its link" %}</b>
-    <a class="ps-link hc-adminbar-note" href="{{ public_url }}">{{ public_url }}</a>
+    <a class="ps-link hc-adminbar-note" href="{{ public_url }}" target="_blank" rel="noopener">{{ public_url }}</a>
     <span class="pill {% if portal.is_public %}tc-mint{% else %}off{% endif %}">{% if portal.is_public %}{% translate "Anyone with the link" %}{% else %}{% translate "People who sign in" %}{% endif %}</span>
     <button type="button" class="btn btn-outline btn-sm" data-copy="{{ public_url }}">{% translate "Copy" %}</button>
     <a class="btn btn-outline btn-sm" href="{% url 'console:portal_edit' portal.pk %}">{% translate "Edit" %}</a>
@@ -35,7 +35,7 @@
   <div class="hc-adminbar fade-in d2">
     <b>{% translate "Arrange this page" %}</b>
     <span class="hc-adminbar-note">{% translate "Pin the forms and help sections customers see before they search, and drag them into order." %}</span>
-    <button type="button" class="btn btn-outline btn-sm" data-hc-arrange aria-pressed="false">{% translate "Arrange" %}</button>
+    <button type="button" class="btn btn-lav btn-sm" data-hc-arrange data-hc-cancel="{% translate 'Cancel' %}">{% translate "Arrange" %}</button>
     <span class="hc-arrange-only">
       <select multiple data-pick data-hc-add="forms" data-none="{% translate 'Pin a form' %}" aria-label="{% translate 'Pin a form' %}">{% for slug, name in unpinned_forms %}<option value="{{ slug }}">{{ name }}</option>{% endfor %}</select>
       <select multiple data-pick data-hc-add="spaces" data-none="{% translate 'Pin a help section' %}" aria-label="{% translate 'Pin a help section' %}">{% for space in unpinned_spaces %}<option value="{{ space.pk }}">{{ space.name }}</option>{% endfor %}</select>
@@ -68,7 +68,7 @@
         <div class="hc-topic-head"><i aria-hidden="true"></i><h3>{{ entry.space.name }}</h3></div>
         {% for guide in entry.guides %}<a class="hc-guide" href="{{ guide.href }}">{{ guide.title }}</a>
         {% empty %}<p class="muted-note">{% translate "No guides published here yet." %}</p>{% endfor %}
-        {% if entry.count > entry.guides|length %}{% if portal %}<a class="hc-all" href="{% url 'portals:portal_search' portal.slug %}?space={{ entry.space.pk }}">{% else %}<span class="hc-all">{% endif %}{% blocktranslate trimmed count n=entry.count %}All {{ n }} guide{% plural %}All {{ n }} guides{% endblocktranslate %}{% if portal %}</a>{% else %}</span>{% endif %}{% endif %}
+        {% if entry.count > entry.guides|length %}{% if portal %}<a class="hc-all" href="{{ search_url }}?space={{ entry.space.pk }}">{% else %}<span class="hc-all">{% endif %}{% blocktranslate trimmed count n=entry.count %}All {{ n }} guide{% plural %}All {{ n }} guides{% endblocktranslate %}{% if portal %}</a>{% else %}</span>{% endif %}{% endif %}
         {% if can_arrange %}<button type="button" class="hc-unpin" aria-label="{% blocktranslate trimmed with space_name=entry.space.name %}Unpin {{ space_name }}{% endblocktranslate %}">&times;</button>{% endif %}
       </div>
       {% empty %}

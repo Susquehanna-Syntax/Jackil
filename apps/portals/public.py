@@ -4,6 +4,10 @@ A customer signs in to read one, unless the portal is public: then anyone with
 its address can, as a *visitor*. A visitor gets the published guides of the
 sections it shows and the names of its forms, and nothing about anybody.
 
+The link of a help center opens a page of its own, without Jackil's sidebar, also
+for somebody signed in. Inside Jackil, ``/help/`` shows the default one beside the
+sidebar, and there (and from the list of help centers) an admin arranges it.
+
 A portal home has the help center's shape — spaces of published wiki pages plus
 a search — narrowed to what one portal offers: its spaces, its request forms,
 the customer's own open tickets. Articles stay at ``/help/a/<slug>/``.
@@ -121,19 +125,10 @@ def _with_addresses(portal, pages):
     return pages
 
 
-def default_portal_redirect(request):
-    """The redirect to the default published portal, or ``None`` when there is
-    none — what makes ``/help/`` its own page again."""
-    own = Portal.objects.for_org(request.organization)
-    portal = own.filter(is_default=True, is_published=True).first()
-    if portal is None:
-        return None
-    target = redirect("portals:portal", slug=portal.slug)
-    query = request.GET.get("q", "").strip()
-    if query:
-        # The portal home carries the query into its own search box.
-        target["Location"] += "?" + urlencode({"q": query})
-    return target
+def published_default(organization):
+    """The help center ``/help/`` shows, or None."""
+    own = Portal.objects.for_org(organization)
+    return own.filter(is_default=True, is_published=True).first()
 
 
 def _space_ids(portal):
@@ -184,7 +179,7 @@ def _ordered_spaces(portal, organization):
     )
 
 
-def help_sections(portal, organization):
+def help_sections(portal, organization, *, in_app=False):
     """Per pinned space: its most-read published guides and how many it has."""
     sections = []
     for space in _ordered_spaces(portal, organization):
@@ -194,7 +189,8 @@ def help_sections(portal, organization):
                 "space": space,
                 "tint": "lav" if space.icon_color in ("", "lavender") else space.icon_color,
                 "guides": _with_addresses(
-                    portal, guides.order_by("-views", "order", "title")[:SECTION_GUIDES]
+                    None if in_app else portal,
+                    guides.order_by("-views", "order", "title")[:SECTION_GUIDES],
                 ),
                 "count": guides.count(),
             }
@@ -212,23 +208,37 @@ def pinned_forms(portal, organization):
     return [(slug, names[slug]) for slug in portal.request_forms if slug in names]
 
 
-def _shell(request):
-    """The page around it: with the sidebar, or a visitor's plain one."""
-    return "base.html" if request.user.is_authenticated else "portals/visitor.html"
+def _frame(portal, in_app):
+    """The page around it, and where its links lead: they stay inside Jackil, or on
+    the help center's own page."""
+    inside = in_app or portal is None
+    slug = None if inside else [portal.slug]
+    return {
+        "shell": "base.html" if inside else "portals/standalone.html",
+        # base.html draws no sidebar around a page of its own.
+        "standalone": not inside,
+        "home_url": reverse("help:home") if inside else reverse("portals:portal", args=slug),
+        "search_url": reverse("help:home")
+        if inside
+        else reverse("portals:portal_search", args=slug),
+        "suggest_url": reverse("help:suggest")
+        if inside
+        else reverse("portals:portal_suggest", args=slug),
+    }
 
 
-def _context(request, portal, query=""):
-    staff = getattr(request.user, "role", None) == "admin"
+def _context(request, portal, query="", *, in_app=False):
+    staff = in_app and getattr(request.user, "role", None) == "admin"
     organization = portal.organization if portal else request.organization
     forms = pinned_forms(portal, organization)
     pinned_slugs = {slug for slug, _ in forms}
-    sections = help_sections(portal, organization)
+    sections = help_sections(portal, organization, in_app=in_app)
     pinned_spaces = {entry["space"].pk for entry in sections}
     other_spaces = Space.objects.for_org(organization).exclude(pk__in=pinned_spaces)
     other_forms = [form for form in form_choices(organization) if form[0] not in pinned_slugs]
     return {
         "portal": portal,
-        "shell": _shell(request),
+        **_frame(portal, in_app),
         "public_url": customer_url(request, "portals:portal", slug=portal.slug)
         if staff and portal
         else "",
@@ -255,7 +265,22 @@ def _context(request, portal, query=""):
 def help_center_context(request):
     """The ``/help/`` page for a site with no published portal: the same
     Help center, offering every active form and every space with guides."""
-    return _context(request, None)
+    return _context(request, None, in_app=True)
+
+
+def in_app_page(request, portal):
+    """*portal* beside the sidebar: its home, or what a search or a section finds."""
+    if request.GET.get("q", "").strip() or request.GET.get("space"):
+        return _search_page(request, portal, in_app=True)
+    return render(request, "portals/home.html", _context(request, portal, in_app=True))
+
+
+def arrange_page(request, portal):
+    """*portal* beside the sidebar, for an admin to arrange. Its search is its own."""
+    ctx = _context(request, portal, in_app=True)
+    urls = _frame(portal, False)
+    ctx |= {key: urls[key] for key in ("home_url", "search_url", "suggest_url")}
+    return render(request, "portals/home.html", ctx)
 
 
 @help_center_page
@@ -266,11 +291,15 @@ def portal_home(request, portal):
 
 @help_center_page
 def portal_search(request, portal):
+    return _search_page(request, portal)
+
+
+def _search_page(request, portal, *, in_app=False):
     """What matches, or with ?space= every guide of one help section."""
     pages = _pages(portal, internal=_is_staff(request.user))
     query = request.GET.get("q", "").strip()
     space_id = request.GET.get("space", "")
-    ctx = _context(request, portal, query)
+    ctx = _context(request, portal, query, in_app=in_app)
     if space_id.isdecimal() and len(space_id) < 19:
         space = get_object_or_404(Space, pk=space_id, pk__in=_space_ids(portal))
         pages = pages.filter(space=space, is_published_to_help_center=True)
@@ -281,7 +310,7 @@ def portal_search(request, portal):
         pages = pages.filter(
             Q(title__icontains=query) | Q(summary__icontains=query) | Q(body__icontains=query)
         )
-    ctx["results"] = _with_addresses(portal, pages.select_related("space")[:50])
+    ctx["results"] = _with_addresses(None if in_app else portal, pages.select_related("space")[:50])
     ctx["total"] = len(ctx["results"])
     ctx["search_page"] = True
     return render(request, "portals/search.html", ctx)
@@ -299,7 +328,7 @@ def portal_article(request, portal, article):
     context = {
         "page": page,
         "portal": portal,
-        "shell": _shell(request),
+        **_frame(portal, False),
         "styling": _styling(portal),
         "ancestors": _with_addresses(portal, shown),
         "children": _with_addresses(portal, children),
@@ -310,13 +339,13 @@ def portal_article(request, portal, article):
 
 @login_required
 def default_portal(request):
-    target = default_portal_redirect(request)
-    if target is None:
+    portal = published_default(request.organization)
+    if portal is None:
         raise Http404("No published default portal.")
-    return target
+    return redirect("portals:portal", slug=portal.slug)
 
 
-def suggestions(request, portal=None):
+def suggestions(request, portal=None, *, in_app=False):
     """What the hero search finds as you type: guides first, then forms.
     Customers only ever get published guides."""
     query = request.GET.get("q", "").strip()[:100]
@@ -354,7 +383,7 @@ def suggestions(request, portal=None):
             "guides": [
                 {"title": page.title, "space": page.space.name, "url": page.href}
                 for page in _with_addresses(
-                    portal,
+                    None if in_app else portal,
                     guides.select_related("space").order_by("-views", "title")[:SUGGEST_LIMIT],
                 )
             ],

@@ -129,6 +129,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A help center's link opens it on its own**, without Jackil's menu, also for people who
+  are signed in. **Help Center** in the menu still shows it inside Jackil, where admins arrange it.
 - **Help centers can be public.** Tick "Anyone with the link can read it" and people
   read its published guides without an account, as with Vigil's status pages. Opening a
   ticket still asks them to sign in, and internal pages never show. It is off until you
@@ -147,6 +149,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Building a report takes three steps**: what it covers, its charts, and who sees it. Add
   several charts at once and drag them into order. A new report is kept only when you
   save it, and the list of reports has a search.
+- **A Scrum board shows every issue when no sprint is running**, and an issue dragged from
+  the backlog to the board joins the running sprint.
 - **Drag cards on project boards, backlogs and the deals board** also by touch, with a
   gap where the card will land.
 

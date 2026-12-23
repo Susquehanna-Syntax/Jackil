@@ -21,6 +21,7 @@ urlpatterns = [
     path("portals/", portal_views.portal_list, name="portal_list"),
     path("portals/new/", portal_views.portal_create, name="portal_create"),
     path("portals/<int:pk>/", portal_views.portal_edit, name="portal_edit"),
+    path("portals/<int:pk>/arrange/", portal_views.portal_arrange, name="portal_arrange"),
     path("portals/<int:pk>/delete/", portal_views.portal_delete, name="portal_delete"),
     path("portals/<int:pk>/publish/", portal_views.portal_publish, name="portal_publish"),
     path("portals/<int:pk>/default/", portal_views.portal_make_default, name="portal_make_default"),

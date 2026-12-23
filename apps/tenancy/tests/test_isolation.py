@@ -55,6 +55,7 @@ ROWS = {
     "inbox:oauth_connect": lambda t: [t.inbox_b.pk],
     "inbox:oauth_disconnect": lambda t: [t.inbox_b.pk],
     "console:portal_edit": lambda t: [t.portal.pk],
+    "console:portal_arrange": lambda t: [t.portal.pk],
     "console:portal_delete": lambda t: [t.portal.pk],
     "console:portal_publish": lambda t: [t.portal.pk],
     "console:portal_make_default": lambda t: [t.portal.pk],

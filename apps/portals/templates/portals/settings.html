@@ -50,6 +50,7 @@
   </ul>
   <div class="ps-actions">
     <a href="{% url 'console:portal_edit' pk=portal.pk %}" class="btn btn-outline btn-sm">{% translate "Edit" %}</a>
+    <a href="{% url 'console:portal_arrange' pk=portal.pk %}" class="btn btn-outline btn-sm">{% translate "Arrange" %}</a>
     <a href="{{ portal.public_url }}" class="btn btn-outline btn-sm" target="_blank" rel="noopener">{% if portal.is_published %}{% translate "Open" %}{% else %}{% translate "Preview" %}{% endif %}</a>
     {% if portal.is_published %}
       {% if not portal.is_default %}

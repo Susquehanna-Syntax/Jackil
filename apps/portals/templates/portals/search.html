@@ -2,7 +2,7 @@
 {% load i18n %}
 
 {% block portal_body %}
-<a href="{% url 'portals:portal' portal.slug %}" class="btn btn-ghost btn-sm">&larr; {{ portal.name }}</a>
+<a href="{{ home_url }}" class="btn btn-ghost btn-sm">&larr; {{ portal.name }}</a>
 <div class="section-heading pt-results">{% if section %}{{ section.name }}{% else %}{% blocktranslate trimmed with query=query count counter=total %}{{ counter }} result for “{{ query }}”{% plural %}{{ counter }} results for “{{ query }}”{% endblocktranslate %}{% endif %}</div>
 <div class="kb-article-list">
   {% for page in results %}

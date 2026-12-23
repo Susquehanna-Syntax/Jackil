@@ -40,7 +40,7 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not standalone %}
 <div class="layout">
   <nav class="sidebar">
     {% comment %}Groups: Dashboard, Search and Notifications on their own, then

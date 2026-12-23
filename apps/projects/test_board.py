@@ -109,16 +109,32 @@ class BoardDataTests(BoardTest):
         )
         self.assertIsNone(columns["To do"]["issues"][0]["assignee"])
 
-    def test_board_data_without_an_active_sprint_is_empty_with_sprint_null(self):
-        self.sprint("Planned sprint")
-        self.issue(title="Sitting in the backlog")
+    def test_without_an_active_sprint_the_board_shows_every_issue(self):
+        shipped = self.sprint("Shipped sprint", state="closed")
+        waiting = self.issue(title="Sitting in the backlog")
+        self.issue(title="Delivered last month", sprint=shipped)
 
         self.login(self.agent)
         body = self.board_data()
         self.assertIsNone(body["sprint"])
-        for column in body["columns"]:
-            self.assertEqual(column["issues"], [])
-            self.assertEqual(column["count"], 0)
+        self.assertEqual(self.keys(self.columns_by_name(body)["To do"]), [waiting.key])
+        self.assertEqual(self.move("NET", waiting, self.doing).status_code, 200)
+        self.assertEqual(
+            self.keys(self.columns_by_name(self.board_data())["In progress"]), [waiting.key]
+        )
+
+    def test_a_backlog_issue_dropped_on_the_board_joins_the_sprint(self):
+        active = self.sprint("NET Sprint 1", state="active")
+        issue = self.issue(title="From the backlog")
+        self.login(self.agent)
+        self.assertEqual(self.move("NET", issue, self.doing).status_code, 200)
+        issue.refresh_from_db()
+        self.assertEqual((issue.sprint, issue.column), (active, self.doing))
+
+    def test_moving_a_card_above_itself_changes_nothing(self):
+        issue = self.issue(title="Already on top")
+        self.login(self.agent)
+        self.assertEqual(self.move("NET", issue, issue.column, before=issue).status_code, 200)
 
     def test_board_data_kanban_excludes_closed_sprints(self):
         boards = self.kanban()

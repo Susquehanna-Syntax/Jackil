@@ -7,6 +7,7 @@
  *
  * data-drag-area="own"          a card stays in its own list; only the order changes
  * data-drag-area="unsorted"     only the list counts, not the place in it
+ * data-drag-strip               a row of lists that scrolls sideways, when it is not the area itself
  *
  * This only shows where the card would land. Letting go sends "jackil:drop" from the
  * list, with the card and the one it goes above (or null): {item, before}. The page does
@@ -56,7 +57,9 @@
   function cardBelow(list) {
     const cards = [...list.querySelectorAll('[data-drag-item]')].filter((card) => card !== drag.item);
     const boxes = cards.map((card) => card.getBoundingClientRect());
-    const sideBySide = boxes.some((box, i) => i && Math.abs(box.top - boxes[i - 1].top) < 4);
+    // With two cards only one is left to compare, so the dragged one counts too.
+    const tops = [...list.querySelectorAll('[data-drag-item]')].map((card) => card.getBoundingClientRect().top);
+    const sideBySide = tops.some((top, i) => i && Math.abs(top - tops[i - 1]) < 4);
     return cards.find((_card, i) => {
       const box = boxes[i];
       if (!sideBySide) return drag.y < box.top + box.height / 2;
@@ -98,11 +101,12 @@
     if (!drag || !drag.on) return;
     const step = (at, from, to) => (at < from + EDGE ? -12 : at > to - EDGE ? 12 : 0);
     const page = document.querySelector('main.main') || document.scrollingElement;
-    const box = drag.area.getBoundingClientRect();
+    const strip = (drag.list && drag.list.closest('[data-drag-strip]')) || drag.area;
+    const box = strip.getBoundingClientRect();
     const down = step(drag.y, 0, window.innerHeight);
     const across = step(drag.x, Math.max(0, box.left), Math.min(window.innerWidth, box.right));
     if (down) { page.scrollBy(0, down); window.scrollBy(0, down); }
-    if (across) drag.area.scrollBy(across, 0);
+    if (across) strip.scrollBy(across, 0);
     if (down || across) follow();
     requestAnimationFrame(scroll);
   }

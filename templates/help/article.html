@@ -10,8 +10,6 @@
 
 {% block content %}
 <div class="fade-in d1 kb-article-page">
-  {% url 'help:home' as home_url %}
-  {% if portal %}{% url 'portals:portal' portal.slug as home_url %}{% endif %}
   <a href="{{ home_url }}" class="btn btn-ghost" style="margin-bottom: 20px;">&larr; {% firstof portal.name "Help Center" %}</a>
 
   <div class="wiki-breadcrumbs">

@@ -8,7 +8,7 @@ from django.views.decorators.http import require_POST
 from apps.console.decorators import admin_required
 from apps.tenancy.addresses import customer_url
 
-from . import service
+from . import public, service
 from .forms import PortalForm
 from .models import Portal
 
@@ -122,6 +122,13 @@ def portal_edit(request, pk):
             "section": "portals",
         },
     )
+
+
+@admin_required
+def portal_arrange(request, pk):
+    """Which forms and help sections it shows, and in what order, on the page itself."""
+    portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
+    return public.arrange_page(request, portal)
 
 
 @admin_required

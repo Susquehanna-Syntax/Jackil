@@ -77,6 +77,7 @@ async function bdPost(issueId, columnId, before, force) {
       }),
     });
     await bdLoad();
+    document.dispatchEvent(new CustomEvent('jackil:issue-moved', { detail: 'board' }));
     return { ok: true, body };
   } catch (err) {
     return { ok: false, body: err };
@@ -157,7 +158,7 @@ function bdSprintLine(data) {
   }
   line.innerHTML = data.sprint
     ? `&middot; ${escHtml(data.sprint.name)} &middot; ends ${escHtml(data.sprint.end_date)}`
-    : 'No active sprint. Start one from the backlog.';
+    : 'No sprint is running, so every issue is shown.';
 }
 
 function bdRender(data) {
@@ -201,7 +202,7 @@ function bdOpenMove(issueId) {
 async function bdMoveOk() {
   const column = document.getElementById('bd-move-column').value;
   const list = BD.root.querySelector(`.bd-list[data-column="${CSS.escape(column)}"]`);
-  const first = list ? list.querySelector('.bd-card') : null;
+  const first = list ? list.querySelector(`.bd-card:not([data-issue-id="${CSS.escape(BD.moving)}"])`) : null;
   const before =
     document.getElementById('bd-move-pos').value === 'top' && first
       ? first.getAttribute('data-issue-id')
@@ -247,5 +248,9 @@ function bdPage() {
   bdLoad();
 }
 
+// The backlog under the board shows the same issues.
+document.addEventListener('jackil:issue-moved', (e) => {
+  if (e.detail !== 'board' && BD.root && BD.root.isConnected) bdLoad();
+});
 document.addEventListener('DOMContentLoaded', bdPage);
 document.addEventListener('jackil:page', bdPage);
