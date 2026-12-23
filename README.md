@@ -346,8 +346,8 @@ apps/
 └── console/        Admin settings console + branding
 ```
 
-Engineering docs live under `docs/` — `architecture.md`, the milestone/phase
-history in `dev/`, and the single-page user guide `wiki.html`.
+Under `docs/`: `code-map.md` says where to start reading the code,
+`architecture.md` how it fits together, and `wiki.html` is the user guide.
 
 ## Two-factor code from Civil
 

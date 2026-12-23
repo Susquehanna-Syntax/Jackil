@@ -1,8 +1,10 @@
 # Jackil — Architecture
 
-Jackil is a self-hosted **service desk and work tracker** for a **single
-organization** divided into departments: tickets, projects, a wiki and items,
-joined by Dynamic Links. It is not multi-tenant: one install serves one org.
+[code-map.md](code-map.md) says where to start reading for a given change.
+
+Jackil is a self-hosted **service desk and work tracker**: tickets, projects, a
+wiki and items, joined by Dynamic Links. One install serves one organization, or
+a consultancy and its clients, each an organization of its own.
 Monitored machines belong to the sibling product, Vigil; Jackil reads them
 through the Vigil integration and never runs anything there.
 
@@ -13,8 +15,8 @@ through the Vigil integration and never runs anything there.
 - **whitenoise** for static serving.
 - Server-rendered templates (Django templates) with progressive-enhancement
   JavaScript. No SPA framework. Design system in `static/css/style.css`.
-- Background/periodic work runs as **management commands** invoked by cron
-  (email polling, SLA escalation checks) — no Celery/Redis dependency.
+- Background/periodic work runs as **management commands** that
+  `manage.py run_scheduler` starts (email polling, SLA checks). No Celery or Redis.
 
 ## Layers
 
@@ -35,14 +37,14 @@ through the Vigil integration and never runs anything there.
 `accounts.User.role` ∈ {`customer`, `agent`, `admin`}.
 
 - **customer** — end user; sees only their own tickets, can create tickets and
-  post public replies, cannot see internal notes or management controls.
+  post public replies, cannot see internal notes or management controls. An admin
+  can make one an approver, who also sees the tickets they are asked to approve.
 - **agent** — support staff; sees all tickets, assigns, changes status/priority,
   posts internal notes, uses macros.
 - **admin** — everything agents can do, plus configuration (SLA policies,
   automation rules, custom fields, request forms, inboxes, API keys, users).
 
-Permission helpers live in `apps/tickets/permissions.py` (extracted from the
-`_can_*` functions currently inline in `views.py`).
+Permission helpers live in `apps/tickets/permissions.py`.
 
 ## Core data model
 
@@ -71,7 +73,7 @@ Permission helpers live in `apps/tickets/permissions.py` (extracted from the
   over IMAP, parses new messages, threads them onto the matching ticket (by
   plus-addressed token or subject `[#id]`), creating a new ticket when none
   matches. Stored as `incoming_email` messages with attachments.
-- **SLA** — on ticket create/update, `apps/tickets/sla.py` computes response and
+- **SLA** — on ticket create/update, `apps/sla/service.py` computes response and
   resolution due times from the applicable SLA policy and business hours.
   `manage.py check_sla` runs periodically to flag breaches and fire escalations.
 - **Automation** — on ticket events, `apps/automation` evaluates rules
@@ -131,24 +133,4 @@ Permission helpers live in `apps/tickets/permissions.py` (extracted from the
 
 - Monitoring, agents or remote actions on machines (owned by Vigil).
 - Real-time chat / websockets (email + threaded comments cover messaging).
-- Billing / payments.
-
-## Milestone roadmap
-
-- **M1 — Conversations & Email.** Unified `TicketMessage` thread, attachments,
-  per-inbox SMTP/IMAP configuration, inbound email→ticket threading, outbound
-  replies, internal notes, system/audit events. Front-loaded priority #1.
-- **M2 — SLA, Due Dates & Escalation.** SLA policies, business hours, response &
-  resolution timers, due dates, breach detection, escalation, dashboard SLA
-  widgets. Front-loaded priority #2.
-- **M3 — Automation, Knowledge Base, Reporting & API.** Automation rules &
-  macros, knowledge base + public help center, analytics/reporting dashboards,
-  REST API with API keys and webhooks. Front-loaded priority #3.
-- **M4 — Custom Fields & Request Forms.** Admin-defined custom fields, per-
-  category request forms, dynamic customer intake.
-- **M5 — Search, History, Notifications & Dashboard Customization.** Global
-  search, activity/audit history, saved views, notifications, dashboard
-  customization, profile/settings, polish.
-- **2026.3** — the SQSY design language and shell, dashboards, Dynamic Links
-  and Items, the wiki, projects, saved reports, the Vigil integration,
-  customer portals, the SQSY Business edition with SAML, and a UX pass.
+- Bookkeeping: invoices and payments can go on to QuickBooks or Xero.
