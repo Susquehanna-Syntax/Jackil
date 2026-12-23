@@ -12,10 +12,12 @@ from statistics import mean, median
 
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.db.models.functions import Lower
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.formats import date_format
 
+from apps.accounts.models import User
 from apps.inbox.email_service import is_own_inbox
 from apps.inbox.models import Inbox
 from apps.licensing import service as licensing
@@ -304,6 +306,14 @@ def render(report, month, data, made_at, request=None):
 # -- sending -----------------------------------------------------------------
 
 
+def of_other_clients(addresses, organization):
+    """Which of *addresses* are of people at another client. They must not get this one."""
+    people = User.objects.filter(role="customer").exclude(organization=organization)
+    people = people.annotate(address=Lower("email"))
+    wanted = [address.lower() for address in addresses]
+    return sorted(set(people.filter(address__in=wanted).values_list("address", flat=True)))
+
+
 def send(report, month):
     """Email *month* of the report to each of its people, from the consultancy's inbox.
     Returns what went wrong, or "". What was stored is sent again as it was."""
@@ -313,6 +323,11 @@ def send(report, month):
     people = [address for address in report.recipients if not is_own_inbox(address)]
     if not people:
         return _problem(report, "It has nobody to go to.")
+    # They may have moved to another client since the addresses were written down.
+    others = of_other_clients(people, report.organization)
+    if others:
+        words = f"These belong to another client now: {', '.join(others)}. Take them off the list."
+        return _problem(report, words)
     with transaction.atomic():
         # Two at once would both send it.
         ClientReport.objects.select_for_update().get(pk=report.pk)

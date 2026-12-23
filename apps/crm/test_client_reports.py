@@ -158,6 +158,19 @@ class SendingTests(ReportCase):
         report.refresh_from_db()
         self.assertEqual(report.problem, "")
 
+    def test_nobody_who_moved_to_another_client_gets_it(self):
+        report = self.report()
+        person = User.objects.create_user(
+            "bo", "Bo@beta.example", "pw", role="customer", organization=self.org_b
+        )
+        self.assertEqual(monthly.send(report, MARCH), "")
+        User.objects.filter(pk=person.pk).update(organization=self.gamma)
+        OutboundEmail.objects.all().delete()
+        self.assertIn("bo@beta.example", monthly.send(report, MARCH))
+        self.assertFalse(OutboundEmail.objects.exists())
+        report.refresh_from_db()
+        self.assertIn("another client", report.problem)
+
     def test_one_that_fails_does_not_hold_up_the_rest(self):
         self.report(name="A")
         self.report(name="B")
@@ -228,6 +241,21 @@ class PagesTests(ReportCase):
             page = self.client.post(reverse("client_reports:create"), self.form(recipients=wrong))
             self.assertContains(page, words)
         self.assertFalse(ClientReport.objects.exists())
+
+    def test_a_report_never_changes_to_another_client(self):
+        report = self.report()
+        self.made("Beta only", at(3, 1), at(3, 2))
+        monthly.send(report, MARCH)
+        gamma = self.person("gil", "agent", self.org_a)
+        for org in (self.org_b, self.gamma):
+            gamma.memberships.create(organization=org)
+        self.client.force_login(gamma)
+        self.client.post(
+            reverse("client_reports:edit", args=[report.pk]),
+            self.form(organization=self.gamma.pk, name="Changed"),
+        )
+        report.refresh_from_db()
+        self.assertEqual((report.name, report.organization), ("Changed", self.org_b))
 
     def test_turning_it_on_again_does_not_send_the_day_that_was(self):
         report = self.report(enabled=False)

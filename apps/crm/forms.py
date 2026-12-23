@@ -6,7 +6,6 @@ from decimal import Decimal
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models.functions import Lower
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
@@ -20,6 +19,7 @@ from apps.tenancy.slugs import free_slug
 from . import deals, stripe
 from .access import team_of
 from .accounting.client import percent_key
+from .client_reports import of_other_clients
 from .models import (
     Activity,
     CatalogItem,
@@ -829,7 +829,12 @@ class ClientReportForm(forms.ModelForm):
         company = self.fields["organization"]
         company.queryset, company.label = companies.order_by("name"), "Which client?"
         company.empty_label = "Choose a client"
-        company.widget.attrs["data-pick"] = ""
+        if self.instance._state.adding:
+            company.widget.attrs["data-pick"] = ""
+        else:
+            # What was sent stays with the report, so another client needs a new one.
+            company.disabled = True
+            company.help_text = "This cannot change. Make a new report for another client."
         self.fields["name"].label = "What is it called?"
         self.fields["name"].help_text = "They see this at the top and in the subject."
         self.fields["day_of_month"].label = "Which day of the month?"
@@ -855,13 +860,7 @@ class ClientReportForm(forms.ModelForm):
         company, people = data.get("organization"), data.get("recipients")
         if company and people:
             # A slip here would tell one client about another.
-            others = (
-                User.objects.filter(role="customer")
-                .annotate(address=Lower("email"))
-                .filter(address__in=[address.lower() for address in people])
-                .exclude(organization=company)
-            )
-            wrong = sorted({person.email for person in others})
+            wrong = of_other_clients(people, company)
             if wrong:
                 self.add_error("recipients", f"They belong to another client: {', '.join(wrong)}.")
         return data
