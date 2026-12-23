@@ -249,9 +249,9 @@
                 input.value = input.value ? input.value + '\n\n' + data.body : data.body;
                 input.focus();
                 if (data.does) willDo(item.dataset.macroId, data.does);
-                if (data.unknown.length) alert('Not filled in, please check: ' + data.unknown.join(', '));
+                if (data.unknown.length) showToast('Not filled in, please check: ' + data.unknown.join(', '), 'error');
               })
-              .catch(() => alert('The macro could not be loaded. Try again.'));
+              .catch(() => showToast('The macro could not be loaded. Try again.', 'error'));
           }
         });
         // What the macro will do to the ticket, with its id for the form. Taking

@@ -11,7 +11,7 @@
   </form>
   {% endif %}
   {% if can_delete %}
-  <form method="post" action="{% url 'crm:activity_delete' activity.pk %}" data-confirm="{% translate 'Delete this? It cannot be undone.' %}">{% csrf_token %}
+  <form method="post" action="{% url 'crm:activity_delete' activity.pk %}" data-danger data-confirm="{% translate 'Delete this? It cannot be undone.' %}">{% csrf_token %}
     <button class="btn btn-outline">{% translate "Delete" %}</button>
   </form>
   {% endif %}

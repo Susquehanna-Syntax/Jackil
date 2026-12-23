@@ -9,6 +9,7 @@
   </div>
   <a href="?{{ csv_query }}" class="btn btn-outline">{% translate "Export CSV" %}</a>
 </div>
+{% include "partials/section_tabs.html" with area="tickets" %}
 
 <form method="get" class="filter-bar fade-in d2">
   <label for="audit_from">{% translate "From" %}</label>

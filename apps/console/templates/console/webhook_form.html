@@ -38,7 +38,7 @@
 {% if webhook %}
 {% comment %}Outside the form above: HTML has no nested forms, and a browser would end
    it early, leaving Save outside any form.{% endcomment %}
-<form method="post" id="delete-form" action="{% url 'console:webhook_delete' webhook.pk %}" data-confirm="Delete this webhook?">{% csrf_token %}</form>
-<form method="post" id="rotate-form" action="{% url 'console:webhook_rotate_secret' webhook.pk %}" data-confirm="Replace the signing secret? Deliveries are signed with the new one at once, so update the receiver.">{% csrf_token %}</form>
+<form method="post" id="delete-form" action="{% url 'console:webhook_delete' webhook.pk %}" data-danger data-confirm="Delete this webhook?">{% csrf_token %}</form>
+<form method="post" id="rotate-form" action="{% url 'console:webhook_rotate_secret' webhook.pk %}" data-danger data-confirm="Replace the signing secret? Deliveries are signed with the new one at once, so update the receiver.">{% csrf_token %}</form>
 {% endif %}
 {% endblock %}

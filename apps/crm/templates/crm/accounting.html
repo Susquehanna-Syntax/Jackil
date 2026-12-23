@@ -11,7 +11,7 @@
     <div class="crm-sub">{{ books.name }} · {{ books.get_provider_display }}</div>
   </div>
   <div class="crm-buttons">
-    <form method="post" action="{% url 'crm:accounting_off' %}" data-confirm="{% translate 'Disconnect it? Nothing is sent from then on. What is there stays.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Disconnect" %}</button></form>
+    <form method="post" action="{% url 'crm:accounting_off' %}" data-danger data-confirm="{% translate 'Disconnect it? Nothing is sent from then on. What is there stays.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Disconnect" %}</button></form>
     <a href="{% url 'crm:accounting_log' %}" class="btn btn-outline">{% translate "What was sent" %}</a>
   </div>
 </div>

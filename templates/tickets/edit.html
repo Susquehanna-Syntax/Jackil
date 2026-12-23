@@ -14,9 +14,11 @@
     {% if user.role == "customer" %}{% translate "Update the description below." %}{% else %}{% translate "Update the ticket details below." %}{% endif %}
   </div>
 
-  <form method="post" style="max-width: 640px;">
+  <form method="post" class="form-wide">
     {% csrf_token %}
 
+    <div class="form-side">
+    <div class="form-card">
     <div class="form-group">
       <label class="form-label" for="id_title">{% translate "Title" %}</label>
       <input type="text" name="title" id="id_title" class="form-input" value="{{ ticket.title }}" required>
@@ -27,8 +29,9 @@
       <textarea name="description" id="id_description" class="form-textarea" required>{{ ticket.description }}</textarea>
     </div>
 
-    {% if user.role == "customer" %}
-    {% else %}
+    </div>
+    {% if user.role != "customer" %}
+    <div class="form-card">
     {% translate "Keep the current requester" as nobody %}
     {% include "tickets/_requester.html" with person=ticket.created_by %}
 
@@ -78,7 +81,9 @@
       <label class="form-label" for="id_tags">{% translate "Tags" %} <span style="color: var(--text-3); font-weight: 400;">{% translate "(comma-separated)" %}</span></label>
       <input type="text" name="tags" id="id_tags" class="form-input" value="{{ ticket.tag_text }}">
     </div>
+    </div>
     {% endif %}
+    </div>
 
     <button type="submit" class="btn btn-mint">
       {% translate "Save Changes" %}

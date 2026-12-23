@@ -13,12 +13,10 @@
     </div>
     <form method="post" action="{% url 'reports:report_create' %}">
       {% csrf_token %}
-      {% if 'timetracking' in enabled_features %}
-      <a class="btn btn-outline" href="{% url 'timetracking:report' %}">Time report</a>
-      {% endif %}
       <button type="submit" class="btn btn-lav">New report</button>
     </form>
   </div>
+  {% include "partials/section_tabs.html" with area="reports" %}
 
   {% if reports %}
   <div class="rl-grid fade-in d2">

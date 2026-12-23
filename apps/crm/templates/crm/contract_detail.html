@@ -12,7 +12,7 @@
   </div>
   <div class="crm-buttons">
     {% if contract.status == "draft" or contract.status == "active" %}
-    <form method="post" action="{% url 'crm:contract_cancel' contract.pk %}" data-confirm="{% translate 'Cancel this contract? Today is its last day then, and it cannot be started again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Cancel contract" %}</button></form>
+    <form method="post" action="{% url 'crm:contract_cancel' contract.pk %}" data-danger data-confirm="{% translate 'Cancel this contract? Today is its last day then, and it cannot be started again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Cancel contract" %}</button></form>
     <a href="{% url 'crm:contract_edit' contract.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
     {% endif %}
     {% if contract.status == "draft" %}<form method="post" action="{% url 'crm:contract_activate' contract.pk %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Activate" %}</button></form>{% endif %}

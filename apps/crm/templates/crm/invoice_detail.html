@@ -13,7 +13,7 @@
   <div class="crm-buttons">
     <a href="{% url 'crm:invoice_file' invoice.pk %}" class="btn btn-outline" target="_blank" rel="noopener">{% translate "View PDF" %}</a>
     {% if invoice.status == "draft" %}
-    <form method="post" action="{% url 'crm:invoice_delete' invoice.pk %}" data-confirm="{% translate 'Delete this draft? Its time and quote lines can be billed another time, but a contract month on it is not billed again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>
+    <form method="post" action="{% url 'crm:invoice_delete' invoice.pk %}" data-danger data-confirm="{% translate 'Delete this draft? Its time and quote lines can be billed another time, but a contract month on it is not billed again.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>
     <a href="{% url 'crm:invoice_edit' invoice.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
     <form method="post" action="{% url 'crm:invoice_issue' invoice.pk %}" data-confirm="{% translate 'Give it its number without emailing it? It cannot be changed after that.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Mark as sent" %}</button></form>
     <form method="post" action="{% url 'crm:invoice_send' invoice.pk %}" data-confirm="{% translate 'Email it to the client? It gets its number and cannot be changed after that.' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Send" %}</button></form>
@@ -38,7 +38,7 @@
         <td>{{ payment.date|date:"j M Y" }}</td>
         <td>{{ payment.get_method_display }}{% if payment.credit %} <a href="{% url 'crm:invoice_detail' payment.credit_id %}">{{ payment.credit.name }}</a>{% endif %}{% if payment.reference %}<div class="crm-sub">{{ payment.reference }}</div>{% endif %}</td>
         <td class="crm-end">{{ payment.amount|money }}</td>
-        <td class="crm-end">{% if admin and not payment.credit_id and not payment.external_id %}<form method="post" action="{% url 'crm:payment_delete' payment.pk %}" data-confirm="{% translate 'Remove this payment? Do this only if it was written down by mistake.' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% translate "Remove" %}</button></form>{% endif %}</td>
+        <td class="crm-end">{% if admin and not payment.credit_id and not payment.external_id %}<form method="post" action="{% url 'crm:payment_delete' payment.pk %}" data-danger data-confirm="{% translate 'Remove this payment? Do this only if it was written down by mistake.' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% translate "Remove" %}</button></form>{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
     </section>{% endif %}
   </div>

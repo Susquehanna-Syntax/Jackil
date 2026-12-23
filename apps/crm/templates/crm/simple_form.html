@@ -10,6 +10,6 @@
   <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
 </form>
 {% if deletes %}
-<div class="crm-actions"><form method="post" data-confirm="{% translate 'Delete this tax rate? Quotes keep the percentage they have.' %}">{% csrf_token %}<input type="hidden" name="delete" value="1"><button class="btn btn-outline">{% translate "Delete" %}</button></form></div>
+<div class="crm-actions"><form method="post" data-danger data-confirm="{% translate 'Delete this tax rate? Quotes keep the percentage they have.' %}">{% csrf_token %}<input type="hidden" name="delete" value="1"><button class="btn btn-outline">{% translate "Delete" %}</button></form></div>
 {% endif %}
 {% endblock %}

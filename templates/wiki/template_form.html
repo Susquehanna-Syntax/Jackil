@@ -3,7 +3,7 @@
 {% block title %}{% if editing.pk %}Edit {{ editing.name }}{% else %}New Template{% endif %} — Wiki — Jackil{% endblock %}
 
 {% block content %}
-<div class="fade-in d1" style="max-width: 780px;">
+<div class="fade-in d1">
   <div class="wiki-breadcrumbs">
     <a href="{% url 'wiki:home' %}">Wiki</a> &rsaquo;
     <a href="{% url 'wiki:template_list' %}">Templates</a>

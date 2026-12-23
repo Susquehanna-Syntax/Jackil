@@ -1,6 +1,7 @@
 /* Automation rule form (moved out of console/rule_form.html): the condition
    and action rows are cloned from the <template> blocks in the page. */
-document.addEventListener('DOMContentLoaded', function () {
+function ruleFormPage() {
+  if (!document.getElementById('rule_form')) return;
   // An action row holds the inputs of every type; only its own are shown.
   function showInputs(row) {
     const type = row.querySelector('[name="act_type"]').value;
@@ -25,4 +26,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // start with one empty row each if none exist
   if (!document.querySelector('#cond_rows .rule-row')) add('cond_tpl', 'cond_rows');
   if (!document.querySelector('#act_rows .rule-row')) add('act_tpl', 'act_rows');
-});
+}
+
+document.addEventListener('DOMContentLoaded', ruleFormPage);
+document.addEventListener('jackil:page', ruleFormPage);

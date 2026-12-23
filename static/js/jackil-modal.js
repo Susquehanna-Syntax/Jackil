@@ -207,10 +207,10 @@ const JackilModal = {
       `<div class="modal-header"><div class="modal-title"></div></div>
        <div class="modal-body"><p class="dialog-text" data-dialog-text></p></div>
        <div class="modal-footer">
-         <button type="button" class="btn btn-outline" data-dialog="cancel">Cancel</button>
+         <button type="button" class="btn btn-outline" data-dialog="cancel">Go back</button>
          <button type="button" class="btn btn-mint" data-dialog="ok"></button>
        </div>`,
-      { title: text, confirmText: o.confirmText || 'OK', danger: !!o.danger },
+      { title: text, body: o.body || '', confirmText: o.confirmText || 'OK', danger: !!o.danger },
       (btn) => Boolean(btn) && btn.dataset.dialog === 'ok',
     );
   },

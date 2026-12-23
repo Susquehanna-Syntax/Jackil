@@ -243,21 +243,71 @@ document.addEventListener('click', (ev) => {
 });
 
 
-/* ── Confirm guards (2027.1, issue #28) ───────────────────────────────────
-   [data-confirm] asks before the element acts: a form on submit, a button
-   or link on click. The inline onsubmit/onclick handlers moved here, so a
-   CSP without 'unsafe-inline' (28.2) does not have to make an exception. */
-document.addEventListener('click', (ev) => {
-  const el = ev.target.closest && ev.target.closest('[data-confirm]');
-  // Forms are covered by the submit event; prompting on their button's click
-  // too would ask twice.
-  if (!el || el.tagName === 'FORM') return;
-  if (!window.confirm(el.dataset.confirm)) ev.preventDefault();
+/* The sections under an area's name. The area you are in shows its own; another's
+   stay open when you opened them yourself. */
+const SB_OPEN_KEY = 'jackil-sb-open';
+
+function _sbOpen() {
+  try { return new Set(JSON.parse(localStorage.getItem(SB_OPEN_KEY) || '[]')); } catch (e) { return new Set(); }
+}
+
+function _sbShowSections(toggle, open) {
+  toggle.setAttribute('aria-expanded', String(open));
+  document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const open = _sbOpen();
+  document.querySelectorAll('[data-sb-sub-toggle]').forEach((toggle) => {
+    if (open.has(toggle.dataset.sbSubToggle)) _sbShowSections(toggle, true);
+  });
 });
 
-document.addEventListener('submit', (ev) => {
-  const form = ev.target.closest && ev.target.closest('[data-confirm]');
-  if (form && !window.confirm(form.dataset.confirm)) ev.preventDefault();
+document.addEventListener('click', (ev) => {
+  const toggle = ev.target.closest && ev.target.closest('[data-sb-sub-toggle]');
+  if (!toggle) return;
+  const open = toggle.getAttribute('aria-expanded') !== 'true';
+  _sbShowSections(toggle, open);
+  const set = _sbOpen();
+  if (open) set.add(toggle.dataset.sbSubToggle); else set.delete(toggle.dataset.sbSubToggle);
+  try { localStorage.setItem(SB_OPEN_KEY, JSON.stringify([...set])); } catch (e) {}
 });
+
+
+/* ── Confirm guards (2027.1, issue #28) ───────────────────────────────────
+   [data-confirm] asks before the element acts: a form when it is sent, a
+   button or link on its click. "Delete it? It cannot be undone." has its
+   question as the title and the rest below. The answer button says what the
+   pressed one said; data-danger makes it the colour of what cannot be undone. */
+const _confirmed = new WeakSet();
+
+function _askFirst(ev, el, pressed, act) {
+  // The same click or send again, after the yes.
+  if (_confirmed.delete(el)) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  const [, question, rest] = el.dataset.confirm.match(/^([^?]*\??)\s*(.*)$/s);
+  JackilModal.confirm(question, {
+    body: rest,
+    confirmText: (pressed && pressed.textContent.trim()) || 'OK',
+    danger: 'danger' in el.dataset,
+  }).then((yes) => {
+    if (!yes) return;
+    _confirmed.add(el);
+    act();
+    _confirmed.delete(el);
+  });
+}
+
+// Capturing, so nothing else acts on the click or the form before the answer.
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest && ev.target.closest('[data-confirm]');
+  if (el && el.tagName !== 'FORM') _askFirst(ev, el, el, () => el.click());
+}, true);
+
+document.addEventListener('submit', (ev) => {
+  const form = ev.target;
+  if (form.dataset.confirm) _askFirst(ev, form, ev.submitter, () => form.requestSubmit(ev.submitter));
+}, true);
 
 document.addEventListener('jackil:page', (ev) => localTimes(ev.detail.root));

@@ -309,7 +309,7 @@
         {% if entry.is_running %}running{% else %}{{ entry.minutes }} min{% endif %}{% if not entry.billable %}, not billable{% endif %}
         {% if entry.note %}&middot; {{ entry.note }}{% endif %}
         {% if entry.can_delete %}
-        <form method="post" action="{% url 'timetracking:ticket-time-delete' entry.pk %}" style="display:inline;" data-confirm="Delete this time entry?">
+        <form method="post" action="{% url 'timetracking:ticket-time-delete' entry.pk %}" style="display:inline;" data-danger data-confirm="Delete this time entry?">
           {% csrf_token %}
           <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
         </form>

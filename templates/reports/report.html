@@ -55,7 +55,7 @@
         at {{ schedule.hour|stringformat:"02d" }}:00 UTC
         &middot; to {{ schedule.recipients }}
         {% if not schedule.active %}<span class="pill off upper">Paused</span>{% endif %}
-        <form method="post" action="{% url 'reports:report_schedule_delete' report.id schedule.id %}" style="display:inline;" data-confirm="Stop sending this report?">
+        <form method="post" action="{% url 'reports:report_schedule_delete' report.id schedule.id %}" style="display:inline;" data-danger data-confirm="Stop sending this report?">
           {% csrf_token %}
           <button type="submit" class="btn btn-ghost btn-sm">Remove</button>
         </form>

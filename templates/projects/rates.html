@@ -5,13 +5,13 @@
 {% block content %}
 <div class="page-header fade-in d1">
   <div>
-    <a href="{% url 'projects:project_list' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Projects</a>
     <div class="page-title">Rates</div>
     <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;">
       What an hour costs, for every agent and admin. Only admins see this page.
     </div>
   </div>
 </div>
+{% include "partials/section_tabs.html" with area="projects" %}
 
 <div class="rt-layout fade-in d2">
   <div class="form-card">

@@ -8,7 +8,7 @@
   <div class="hero-sub">Configure how Jackil works for your team.</div>
 
   <div class="settings-layout">
-    <nav class="settings-nav">
+    <nav class="settings-nav" data-swap>
       <a href="{% url 'console:settings_home' %}" class="settings-nav-item tc-lav{% if section == 'home' %} active{% endif %}">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         Overview
@@ -23,7 +23,7 @@
         SLA Policies
       </a>
       {% endif %}
-      <a href="{% url 'wiki:home' %}" class="settings-nav-item tc-mint">
+      <a href="{% url 'wiki:home' %}" class="settings-nav-item tc-mint" data-no-swap>
         <svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
         Wiki
       </a>

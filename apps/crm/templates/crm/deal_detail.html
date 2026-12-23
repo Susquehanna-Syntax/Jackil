@@ -56,7 +56,7 @@
         {% if deal.contact %}<dt>{% translate "Contact" %}</dt><dd>{{ deal.contact.get_full_name|default:deal.contact.username }}</dd>{% endif %}
         <dt>{% translate "Source" %}</dt><dd>{{ deal.get_source_display }}</dd>
       </dl>
-      {% if can_delete %}<form method="post" action="{% url 'crm:deal_delete' deal.pk %}" data-confirm="{% translate 'Delete this deal and its history? It cannot be undone.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>{% endif %}
+      {% if can_delete %}<form method="post" action="{% url 'crm:deal_delete' deal.pk %}" data-danger data-confirm="{% translate 'Delete this deal and its history? It cannot be undone.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>{% endif %}
     </section>
     {% if deal.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ deal.notes|linebreaks }}</section>{% endif %}
   </aside>

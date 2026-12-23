@@ -1449,7 +1449,7 @@ button.composer-attach { background: none; border: none; font-family: inherit; }
 .sla-compact { padding: 3px 8px; font-size: 10.5px; }
 
 /* ── Knowledge Base / Help Center (M3 p02) ── */
-.kb-search { display: flex; align-items: center; gap: 10px; background: var(--s1); border: 1.5px solid var(--border); border-radius: var(--r-lg); padding: 8px 8px 8px 18px; max-width: 640px; }
+.kb-search { display: flex; align-items: center; gap: 10px; background: var(--s1); border: 1.5px solid var(--border); border-radius: var(--r-lg); padding: 8px 8px 8px 18px; }
 .kb-search svg { width: 18px; height: 18px; stroke: var(--text-3); fill: none; stroke-width: 2; flex-shrink: 0; }
 .kb-search input { flex: 1; background: none; border: none; outline: none; color: var(--text-1); font-family: inherit; font-size: 14px; }
 .kb-search input::placeholder { color: var(--text-3); }
@@ -2788,7 +2788,7 @@ a { text-decoration: none; }
 .crm-sub { margin-top: 6px; font-size: 13px; color: var(--text-3); }
 .crm-back { display: inline-block; margin-bottom: 14px; font-size: 13px; color: var(--text-2); }
 .crm-card, .crm-form { max-width: none; }
-.crm-form { max-width: 760px; margin-top: 24px; }
+.crm-form { margin-top: 24px; }
 .crm-table { font-size: 14px; }
 .crm-table td { padding: 16px 10px; }
 .crm-layout { grid-template-areas: none; grid-template-rows: none; }
@@ -2801,10 +2801,10 @@ a { text-decoration: none; }
 @media (max-width: 900px) { .crm-layout { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .crm-card { overflow-x: auto; } }
 .crm-layout .form-card-title { margin-bottom: 12px; }
 .crm-form .form-grid-2 { margin-bottom: 20px; }
+.crm-public .crm-form { max-width: 760px; }
 .crm-buttons, .crm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .crm-actions { margin-top: 18px; }
 .crm-end { text-align: right; }
-.crm-wide { max-width: 1240px; }
 .crm-timeline { list-style: none; margin: 0; padding: 0; font-size: 14px; overflow-wrap: anywhere; }
 .crm-timeline li { padding: 18px 0; border-top: 1px solid var(--border); }
 .crm-timeline li:first-child { border-top: 0; padding-top: 4px; }
@@ -2947,17 +2947,24 @@ a { text-decoration: none; }
   [data-band] .modal-title { font-size: 24px; }
 }
 
-/* The sections of a page, under its name in the open sidebar. */
-.sb-subs { display: none; }
+/* The sections of an area, under its name in the open sidebar. */
+.sb-item { position: relative; }
+.sb-sub-toggle, .sb-subs { display: none; }
 @media (min-width: 721px) {
-  :root[data-sidebar="expanded"] .sb-subs { display: flex; flex-direction: column; gap: 1px; padding: 1px 0 4px 34px; }
+  :root[data-sidebar="expanded"] .sb-item .sidebar-icon { padding-right: 34px; }
+  :root[data-sidebar="expanded"] .sb-sub-toggle { display: grid; place-items: center; position: absolute; top: 3px; right: 4px;
+    width: 28px; height: 28px; border: 0; border-radius: var(--r-sm); background: none; color: var(--grp-ink); cursor: pointer; }
+  :root[data-sidebar="expanded"] .sb-sub-toggle:hover { background: rgba(var(--rgb-grp), 0.22); }
+  :root[data-sidebar="expanded"] .sb-sub-toggle[aria-expanded="true"] .sb-chev { transform: rotate(90deg); }
+  :root[data-sidebar="expanded"] .sb-item:has(> .sidebar-icon.active) > .sb-sub-toggle { color: var(--on-accent); }
+  :root[data-sidebar="expanded"] .sb-subs:not([hidden]) { display: flex; flex-direction: column; gap: 1px; padding: 3px 0 5px 34px; }
 }
 .sb-sub { padding: 4px 10px; font-size: 12.5px; color: var(--text-2); border-radius: var(--r-sm); }
 .sb-sub:hover { color: var(--text-1); background: rgba(var(--rgb-grp), 0.14); }
 .sb-sub[aria-current] { color: var(--text-1); background: rgba(var(--rgb-grp), 0.3); font-weight: 600; }
 
 /* A tab that was swapped in is there at once; only a page load fades in. */
-.is-swapped .fade-in { animation: none; opacity: 1; transform: none; }
+.is-swapped .fade-in, .is-swapped .settings-content > * { animation: none; opacity: 1; transform: none; }
 .main[aria-busy="true"] { cursor: progress; }
 
 /* CRM: lists, a company's page and the way from deal to invoice. */
@@ -2997,3 +3004,40 @@ a.crm-step:hover { background: var(--s2); }
 @media (max-width: 960px) { .crm-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .crm-arrow { display: none; } .crm-step { flex: 1 1 40%; } }
 .crm-views + .form-card, .crm-views + .message { margin-top: 20px; }
+
+/* Forms use the width there is: as many fields beside each other as fit. */
+.form-wide .form-grid-2, .crm-form .form-grid-2 { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.form-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; align-items: start; }
+.form-fields > .form-group { margin: 0; }
+.form-fields > .form-group:has(> textarea), .form-fields > .is-wide { grid-column: 1 / -1; }
+.form-side { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.form-side > .form-card { margin: 0; display: grid; gap: 18px; }
+.form-side .form-textarea { min-height: 260px; }
+.form-side + .btn, .form-wide > .btn { margin-top: 18px; }
+@media (max-width: 960px) { .form-side { grid-template-columns: minmax(0, 1fr); } .form-side .form-textarea { min-height: 160px; } }
+
+/* The calendar and clock of date and time fields: jackil-dates.js. */
+input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webkit-calendar-picker-indicator, input[type="datetime-local"]::-webkit-calendar-picker-indicator { display: none; }
+input[type="date"], input[type="time"], input[type="datetime-local"] { cursor: pointer; }
+.dp { position: fixed; inset: auto; margin: 0; padding: 16px; color: var(--text-1); background: var(--s2); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); }
+.dp-parts { display: flex; gap: 16px; }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
+.dp-step, .dp-day, .dp-time { font: inherit; color: var(--text-1); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer; }
+.dp-step { width: 34px; height: 34px; font-size: 20px; line-height: 1; }
+.dp-days { display: grid; grid-template-columns: repeat(7, 38px); gap: 2px; text-align: center; }
+.dp-week { padding: 6px 0; font-size: 11.5px; color: var(--text-3); }
+.dp-day { height: 36px; font-size: 13.5px; }
+.dp-day.is-other { color: var(--text-3); }
+.dp-day.is-today { box-shadow: inset 0 0 0 1.5px var(--grp); }
+.dp-day:disabled { opacity: 0.35; cursor: default; }
+.dp-step:hover, .dp-day:not(:disabled):hover, .dp-time:hover { background: var(--s3); }
+.dp-day[aria-pressed="true"], .dp-time[aria-selected="true"] { background: var(--grp); color: var(--on-accent); font-weight: 600; }
+.dp-clock { position: relative; display: flex; flex-direction: column; gap: 2px; max-height: 290px; min-width: 104px; overflow-y: auto; }
+.dp-time { flex: none; padding: 8px 12px; font-size: 13.5px; text-align: left; }
+.dp-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.dp-foot [data-dp-clear] { margin-right: auto; }
+@media (max-width: 460px) { .dp-parts { gap: 8px; } .dp { padding: 12px; } .dp-days { grid-template-columns: repeat(7, 32px); } .dp-clock { min-width: 84px; } }
+
+/* One field on its own does not need a screen of width. */
+.ticket-form-kind { max-width: 640px; }
+.page-title + .form-wide { margin-top: 20px; }

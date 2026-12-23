@@ -43,13 +43,19 @@ holds everywhere.
 * `apps/crm/quotes.py`, `apps/crm/contracts.py` and `apps/crm/invoices.py` hold the rules, one file each.
 * The way from a deal to its invoice, shown on each of them, is `apps/crm/chain.py` `chain()`.
 * A company's tabs are `apps/crm/company_page.py`, the Today page is `apps/crm/today.py`, and what each list searches and sorts by is `apps/crm/tables.py`.
-* Tabs change without a page load through `static/js/jackil-swap.js`: any link inside `data-swap`.
 * An invoice for a contract is drafted by `apps/crm/drafts.py`.
 * `apps/crm/stripe.py` takes card payments. `apps/crm/accounting/sync.py` `run()` sends invoices to QuickBooks or Xero.
 
 ## Jobs that run by themselves
 
 `apps/sla/management/commands/run_scheduler.py` starts every one and says how often. Each is a command of its own, in the `management/commands/` folder of its app, so you can run one by hand: `python manage.py check_sla`.
+
+## The page itself
+
+* **Sections of an area**, in the sidebar and as tabs: `apps/console/templatetags/sections.py` `_pages()`.
+* **Tabs without a page load:** `static/js/jackil-swap.js`, for any link inside `data-swap`. A script that sets up a page does it again on the `jackil:page` event.
+* **A question first:** put `data-confirm="Delete it? It cannot be undone."` on a form or button, and `data-danger` when it cannot be undone (`static/js/jackil-ui.js`).
+* **Calendar and clock:** `static/js/jackil-dates.js`, for every date and time field by itself.
 
 ## Who may see and change what
 

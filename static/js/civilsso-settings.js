@@ -19,7 +19,7 @@
       credentials: 'same-origin', body: JSON.stringify(body) });
     const d = await r.json();
     render(d);
-    if (extra && extra.test) alert(d.test_ok ? 'Reached Civil and fetched its key.' : 'Could not reach Civil.');
+    if (extra && extra.test) showToast(d.test_ok ? 'Reached Civil and fetched its key.' : 'Could not reach Civil.', d.test_ok ? 'success' : 'error');
   }
   fetch('/api/v1/civil/settings/', { credentials: 'same-origin' }).then(r => r.json()).then(render);
   $('save').addEventListener('click', () => post());

@@ -16,7 +16,7 @@
     {% if versions|length > 1 %}<a href="{% url 'wiki:page_diff' page.slug %}" class="btn btn-outline">Compare latest</a>{% endif %}
   </div>
 
-  <div class="form-card fade-in d2" style="max-width: 780px;">
+  <div class="form-card fade-in d2">
     {% if versions %}
     <div class="inbox-list" style="margin-top:12px;">
       {% for version in versions %}

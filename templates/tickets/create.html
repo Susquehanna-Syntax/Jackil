@@ -13,7 +13,7 @@
   <div style="font-size: 14px; color: var(--text-2); margin-bottom: 24px;">{% translate "Fill in the details to submit a new IT ticket." %}</div>
 
   {% if request_forms %}
-  <div class="form-group" style="max-width: 640px;">
+  <div class="form-group ticket-form-kind">
     <label class="form-label" for="form_picker">{% translate "Request type" %}</label>
     <select id="form_picker" class="form-select">
       <option value="">{% translate "General ticket" %}</option>
@@ -24,7 +24,7 @@
   </div>
   {% endif %}
 
-  <form method="post" style="max-width: 640px;">
+  <form method="post" class="form-wide">
     {% csrf_token %}
     {% if selected_form %}<input type="hidden" name="form_slug" value="{{ selected_form.slug }}">{% endif %}
 
@@ -32,6 +32,8 @@
     <div style="background: var(--s1); border-radius: var(--r-md); padding: 14px 18px; margin-bottom: 20px; font-size: 13px; color: var(--text-2); line-height: 1.6;">{{ selected_form.intro|linebreaks }}</div>
     {% endif %}
 
+    <div class="form-side">
+    <div class="form-card">
     <div class="form-group">
       <label class="form-label" for="id_title">{% translate "Title" %}</label>
       <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" data-duplicates-url="{% url 'tickets:ticket_duplicates' %}" required>
@@ -47,6 +49,9 @@
     {% include "customfields/_field_input.html" with field=field value=field_values|cf_value:field %}
     {% endfor %}
 
+    </div>
+
+    {% if user.role != "customer" or departments %}<div class="form-card">
     {% if user.role != "customer" %}
     {% translate "Yourself" as nobody %}
     {% include "tickets/_requester.html" with person=chosen_requester %}
@@ -103,6 +108,8 @@
       </select>
     </div>
     {% endif %}
+    </div>{% endif %}
+    </div>
 
     <button type="submit" class="btn btn-lav">
       <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>

@@ -12,11 +12,14 @@
 
   const main = () => document.querySelector('main.main');
 
+  // Asked now: a script that arrives with a page's content is there, but never ran.
+  const have = new Set([...document.scripts].map((script) => script.src));
+
   /** The page's own scripts. One that runs already is not loaded twice. */
   function loadScripts(page) {
-    const have = new Set([...document.scripts].map((script) => script.src));
     const missing = [...page.querySelectorAll('script[src]')].filter((script) => !have.has(script.src));
     return Promise.all(missing.map((script) => new Promise((done) => {
+      have.add(script.src);
       const tag = document.createElement('script');
       tag.src = script.src;
       tag.onload = done;
@@ -61,6 +64,8 @@
     if (push) history.pushState(null, '', address);
     shown = location.pathname + location.search;
     document.title = page.title;
+    // A dialog that was open goes with the page it belonged to.
+    JackilModal.stack.length = 0;
     const box = main();
     box.classList.add('is-swapped');
     box.replaceChildren(...page.querySelector('main.main').childNodes);
@@ -76,7 +81,7 @@
 
   document.addEventListener('click', (event) => {
     const link = event.target.closest?.('[data-swap] a[href], a[data-swap]');
-    if (!link || !main() || event.defaultPrevented) return;
+    if (!link || link.hasAttribute('data-no-swap') || !main() || event.defaultPrevented) return;
     const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
     if (!plain || link.target || link.hasAttribute('download') || link.origin !== location.origin) return;
     event.preventDefault();

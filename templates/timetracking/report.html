@@ -16,16 +16,17 @@
        href="{% url 'timetracking:report-csv' %}?start={{ start }}&amp;end={{ end }}">Export CSV</a>
     {% endif %}
   </div>
+  {% include "partials/section_tabs.html" with area="reports" %}
 
   <form method="get" class="form-card" style="margin-bottom: 16px; display: flex; gap: 14px; align-items: end; flex-wrap: wrap;">
     <label>From
-      <input type="date" name="start" value="{{ start }}">
+      <input type="date" class="form-input" name="start" value="{{ start }}">
     </label>
     <label>To
-      <input type="date" name="end" value="{{ end }}">
+      <input type="date" class="form-input" name="end" value="{{ end }}">
     </label>
     <label>Group by
-      <select name="group">
+      <select class="form-select" name="group">
         {% for grouping in groupings %}
         <option value="{{ grouping }}" {% if grouping == group_by %}selected{% endif %}>{{ grouping|capfirst }}</option>
         {% endfor %}

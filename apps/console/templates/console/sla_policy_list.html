@@ -37,7 +37,7 @@
       <a href="{% url 'console:sla_policy_targets' policy.pk %}" class="btn btn-outline btn-sm">Targets</a>
       <a href="{% url 'console:sla_policy_edit' policy.pk %}" class="btn btn-outline btn-sm">Edit</a>
       {% if not policy.is_default %}
-      <form method="post" action="{% url 'console:sla_policy_delete' policy.pk %}" style="display:inline;" data-confirm="Delete this policy and its targets?">
+      <form method="post" action="{% url 'console:sla_policy_delete' policy.pk %}" style="display:inline;" data-danger data-confirm="Delete this policy and its targets?">
         {% csrf_token %}
         <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
       </form>

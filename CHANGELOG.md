@@ -110,6 +110,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   has already used 75% of its time gets one warning at the first SLA check. To avoid that,
   start only the `web` service, set "Warn at" to 100 in your SLA policies, then start the rest.
 
+### Changed
+
+- **Tabs change without loading the page again**, in tickets, projects, reports, clients and
+  settings. The sidebar lists the sections of each area under its name.
+- **Our own dialogs, calendar and clock** instead of the browser's. A question says what the
+  button does, and what cannot be undone is red. Dates can still be typed.
+- **Forms use the whole width** of the screen, with fields beside each other.
+
 ### Fixed
 
 - A customer's reply by email sets off "Reply added" rules, as one in the portal does. If

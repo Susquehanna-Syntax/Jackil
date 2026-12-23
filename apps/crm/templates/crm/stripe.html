@@ -23,5 +23,5 @@
   {% include "crm/_fields.html" %}
   <button type="submit" class="btn btn-lav">{% if on %}{% translate "Save" %}{% else %}{% translate "Connect" %}{% endif %}</button>
 </form>
-{% if on %}<form method="post" class="crm-form" data-confirm="{% translate 'Turn card payments off? Payment pages that are open now would not be heard of any more.' %}">{% csrf_token %}<input type="hidden" name="turn_off" value="1"><button type="submit" class="btn btn-outline">{% translate "Turn off" %}</button></form>{% endif %}
+{% if on %}<form method="post" class="crm-form" data-danger data-confirm="{% translate 'Turn card payments off? Payment pages that are open now would not be heard of any more.' %}">{% csrf_token %}<input type="hidden" name="turn_off" value="1"><button type="submit" class="btn btn-outline">{% translate "Turn off" %}</button></form>{% endif %}
 {% endblock %}

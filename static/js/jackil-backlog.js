@@ -312,9 +312,12 @@ async function blSprintOk() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function blPage() {
   BL.root = document.getElementById('bl-lists');
   if (!BL.root) return;
   blBind();
   blLoad();
-});
+}
+
+document.addEventListener('DOMContentLoaded', blPage);
+document.addEventListener('jackil:page', blPage);

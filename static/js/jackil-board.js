@@ -264,10 +264,13 @@ function bdBind() {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function bdPage() {
   BD.root = document.getElementById('bd-columns');
   if (!BD.root) return;
   BD.scrum = BD.root.getAttribute('data-scrum') === '1';
   bdBind();
   bdLoad();
-});
+}
+
+document.addEventListener('DOMContentLoaded', bdPage);
+document.addEventListener('jackil:page', bdPage);
