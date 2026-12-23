@@ -54,19 +54,12 @@ class EmailPreferenceTests(TestCase):
 
         self.assertFalse(OutboundEmail.objects.filter(to_addr=self.agent.email).exists())
 
-    def test_profile_saves_email_preferences(self):
+    def test_the_choices_are_saved_and_the_profile_leaves_them_alone(self):
         self.client.force_login(self.agent)
 
         self.client.post(
-            reverse("accounts:profile"),
-            {
-                "first_name": "",
-                "last_name": "",
-                "email": self.agent.email,
-                "phone": "",
-                "email_assigned": "on",
-                "email_customer_reply": "on",
-            },
+            reverse("notifications:email"),
+            {"email_assigned": "on", "email_customer_reply": "on"},
         )
 
         self.agent.refresh_from_db()
@@ -80,6 +73,13 @@ class EmailPreferenceTests(TestCase):
                 "sla_warning": False,
             },
         )
+        self.client.post(reverse("accounts:profile"), {"email": self.agent.email})
+        self.agent.refresh_from_db()
+        self.assertTrue(self.agent.preferences["email"]["assigned"])
+
+    def test_customers_have_no_choices(self):
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(reverse("notifications:email")).status_code, 404)
 
     def test_unassigned_goes_to_department_members(self):
         department = Department.objects.create(name="Support")

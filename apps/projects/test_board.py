@@ -386,11 +386,11 @@ class BoardScriptTests(SimpleTestCase):
 
     def test_script_wires_the_drag_and_the_dialogs(self):
         for literal in [
-            "'dragstart'",
-            "'drop'",
-            "'dragover'",
+            "'jackil:drop'",
+            "data-drag-item",
+            "data-drag-list",
+            "data-drag-zone",
             "data-issue-id",
-            "closest('.bd-card')",
             "data-move-url",
             "status === 409",
             "force: true",

@@ -23,7 +23,15 @@ AREAS = {
     "clients": ("crm",),
     "items": ("items",),
     "reports": ("reports", "timetracking"),
+    "help": ("help", "portals", "console:portal"),
 }
+
+
+def _is_in(here, area):
+    """Whether the open page is one of *area*: by its namespace, or for pages kept
+    with the settings by how their name starts."""
+    name = here.view_name or ""
+    return any(here.namespace == own or name.startswith(f"{own}_") for own in AREAS[area])
 
 
 def _pages(context, area):
@@ -47,6 +55,9 @@ def _pages(context, area):
         yield "items:item_list", _("All items")
         if can_manage_kinds(user):
             yield "items:kind_list", _("Kinds")
+    elif area == "help" and user.role == "admin":
+        yield "help:home", _("Help center")
+        yield "console:portal_list", _("All help centers")
     elif area == "reports":
         yield "reports:reports_home", _("Saved reports")
         if "timetracking" in context.get("enabled_features", ()):
@@ -63,6 +74,9 @@ def sections(context, area):
         {"label": words, "url": reverse(name), "active": bool(here) and here.view_name == name}
         for name, words in _pages(context, area)
     ]
+    # /help/ leads to a help center, which has an address of its own.
+    if area == "help" and found and here and here.namespace == "portals":
+        found[0]["active"] = True
     # Inside a project, its own tabs take the place of what is about them all.
     if area == "projects" and context.get("shell_tabs"):
         return [found[0], *context["shell_tabs"]]
@@ -77,7 +91,7 @@ def area_sections(context, area):
     return {
         "area": area,
         "sections": found if len(found) > 1 else [],
-        "open": bool(here) and here.namespace in AREAS[area],
+        "open": bool(here) and _is_in(here, area),
         # From a page that is not a section itself, an editor for one, a link is
         # an ordinary one: such a page may have something to ask before you go.
         "swap": any(section["active"] for section in found),

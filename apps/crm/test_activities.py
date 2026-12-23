@@ -176,10 +176,10 @@ class ReminderTests(ActivityCase):
         self.task(organization=self.gamma)
         self.assertEqual(send_reminders(), 0)
         self.task()
-        profile = reverse("accounts:profile")
-        self.assertContains(self.client.get(profile), "email_follow_up")
+        choices = reverse("notifications:email")
+        self.assertContains(self.client.get(choices), "email_follow_up")
         with patch("apps.licensing.service.has_feature", return_value=False):
-            self.assertNotContains(self.client.get(profile), "email_follow_up")
+            self.assertNotContains(self.client.get(choices), "email_follow_up")
             self.assertEqual(send_reminders(), 0)
 
     def test_one_that_fails_does_not_hold_up_the_rest(self):

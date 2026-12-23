@@ -84,14 +84,14 @@ const JackilHelp = {
   initArrange(root) {
     const toggle = root.querySelector('[data-hc-arrange]');
     if (!toggle) return;
-    let dragging = null;
-
-    const lists = () => Array.from(root.querySelectorAll('[data-hc-list]'));
     const setMode = (on) => {
       root.classList.toggle('hc-arranging', on);
       toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
       toggle.textContent = on ? 'Done arranging' : 'Arrange';
-      root.querySelectorAll('[data-pin]').forEach((card) => { card.draggable = on; });
+      // Only while arranging are the cards something to drag (jackil-drag.js).
+      root.toggleAttribute('data-drag-area', on);
+      if (on) root.dataset.dragArea = 'own';
+      root.querySelectorAll('[data-pin]').forEach((card) => card.toggleAttribute('data-drag-item', on));
     };
     toggle.addEventListener('click', () => setMode(!root.classList.contains('hc-arranging')));
 
@@ -99,48 +99,36 @@ const JackilHelp = {
       if (!root.classList.contains('hc-arranging')) return;
       const unpin = e.target.closest('.hc-unpin');
       const card = e.target.closest('[data-pin]');
-      if (unpin && card) { e.preventDefault(); card.remove(); return; }
+      if (unpin && card) {
+        e.preventDefault();
+        // It can be pinned again.
+        const name = card.querySelector('b, h3').textContent;
+        root.querySelector(`[data-hc-add="${card.closest('[data-hc-list]').dataset.hcList}"]`).add(new Option(name, card.dataset.pin));
+        card.remove();
+        return;
+      }
       // While arranging, a card is something to move, not a link to follow.
       if (card) e.preventDefault();
     });
 
-    root.addEventListener('dragstart', (e) => {
-      dragging = e.target.closest('[data-pin]');
-      if (dragging) { dragging.classList.add('hc-dragging'); e.dataTransfer.effectAllowed = 'move'; }
-    });
-    root.addEventListener('dragend', () => {
-      if (dragging) dragging.classList.remove('hc-dragging');
-      dragging = null;
-    });
-    lists().forEach((list) => {
-      list.addEventListener('dragover', (e) => {
-        if (!dragging || dragging.parentElement !== list) return;
-        e.preventDefault();
-        const over = e.target.closest('[data-pin]');
-        if (!over || over === dragging) return;
-        const box = over.getBoundingClientRect();
-        const after = (e.clientY - box.top) / box.height > 0.5 || (e.clientX - box.left) / box.width > 0.5;
-        list.insertBefore(dragging, after ? over.nextSibling : over);
-      });
+    root.addEventListener('jackil:drop', (e) => {
+      const { item, before } = e.detail;
+      if (before) before.before(item);
+      else e.target.append(item);
     });
 
     root.querySelectorAll('[data-hc-add]').forEach((select) => {
+      const kind = select.dataset.hcAdd;
+      const list = root.querySelector(`[data-hc-list="${kind}"]`);
       select.addEventListener('change', () => {
-        const value = select.value;
-        if (!value) return;
-        const label = select.selectedOptions[0].textContent;
-        const list = root.querySelector('[data-hc-list="' + select.dataset.hcAdd + '"]');
-        const empty = list.querySelector('.hc-none');
-        if (empty) empty.remove();
-        const card = document.createElement(select.dataset.hcAdd === 'forms' ? 'a' : 'div');
-        card.className = select.dataset.hcAdd === 'forms' ? 'hc-form tc-lav' : 'hc-topic tc-lav';
-        card.dataset.pin = value;
-        card.draggable = true;
-        card.innerHTML = '<b>' + escHtml(label) + '</b><span class="hc-go">Saved on Save</span>'
-          + '<button type="button" class="hc-unpin" aria-label="Unpin ' + escAttr(label) + '">&times;</button>';
-        list.appendChild(card);
-        select.selectedOptions[0].remove();
-        select.value = '';
+        [...select.selectedOptions].forEach((option) => {
+          list.querySelector('.hc-none')?.remove();
+          const name = option.textContent;
+          list.insertAdjacentHTML('beforeend', `<div class="${kind === 'forms' ? 'hc-form' : 'hc-topic'} tc-lav" data-pin="${escAttr(option.value)}" data-drag-item>`
+            + `<b>${escHtml(name)}</b><span class="hc-go">Shown once you save</span>`
+            + `<button type="button" class="hc-unpin" aria-label="Unpin ${escAttr(name)}">&times;</button></div>`);
+          option.remove();
+        });
       });
     });
 

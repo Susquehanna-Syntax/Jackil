@@ -10,7 +10,6 @@ import logging
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
@@ -20,6 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from apps.accounts.throttle import client_ip
 from apps.licensing import service as licensing
 from apps.tenancy.access import by_link
+from apps.ui.visitors import answer_visitor, refusal, too_many
 
 from . import answers, invoices, stripe
 from .access import contracts_for_client, invoices_for_client, quotes_for_client
@@ -31,39 +31,16 @@ logger = logging.getLogger("jackil.crm")
 
 #: The most bytes of one event from Stripe. Theirs are a few thousand.
 MAX_EVENT = 512 * 1024
-#: Requests in one minute from one address, and for one quote. The second one
-#: holds behind a proxy too, where the visitor's address may not be known.
-PER_MINUTE = 60
-
-
-def _too_many(key):
-    key = f"crm-quote:{key}"
-    cache.add(key, 0, 60)
-    try:
-        return cache.incr(key) > PER_MINUTE
-    except ValueError:  # it ran out between the two
-        return False
 
 
 def client_page(view):
-    """No page of ours without the CRM, and nothing of it kept by a browser,
-    a proxy or a search engine."""
+    """No page of ours without the CRM, and each as visitors get it."""
 
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         if not licensing.has_feature("crm"):
             raise Http404
-        ip = client_ip(request)
-        if ip and _too_many(ip):
-            answer = HttpResponse("Too many requests. Try again in a minute.", status=429)
-            answer["Retry-After"] = "60"
-        else:
-            answer = view(request, *args, **kwargs)
-        answer["Cache-Control"] = "no-store, private"
-        answer["X-Robots-Tag"] = "noindex, nofollow"
-        # The address is the key: no other site is told it.
-        answer["Referrer-Policy"] = "same-origin"
-        return answer
+        return answer_visitor(request, lambda: view(request, *args, **kwargs))
 
     return wrapped
 
@@ -80,8 +57,8 @@ def _by_token(token):
 @require_http_methods(["GET", "POST"])
 def quote(request, token):
     found = _by_token(token)
-    if _too_many(found.pk):
-        return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    if too_many(f"quote-{found.pk}"):
+        return refusal()
     return _page(request, found, ("quotes:quote", token), ("quotes:quote_file", token))
 
 
@@ -114,8 +91,8 @@ def billing(request):
 @require_GET
 def invoice(request, token):
     found = _invoice(token)
-    if _too_many(f"invoice-{found.pk}"):
-        return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    if too_many(f"invoice-{found.pk}"):
+        return refusal()
     return _show(request, found, token)
 
 
@@ -140,8 +117,8 @@ def pay(request, token):
     """On to Stripe. A link and not a form: form-action in our CSP also holds for
     where a form's answer sends the browser."""
     found = _invoice(token)
-    if _too_many(f"pay-{found.pk}"):
-        return HttpResponse("Too many requests. Try again in a minute.", status=429)
+    if too_many(f"pay-{found.pk}"):
+        return refusal()
     if not stripe.can_pay(found):
         return redirect("quotes:invoice", token)
     try:

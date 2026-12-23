@@ -3,13 +3,6 @@
 (() => {
   // The board comes and goes with its tab, so this listens on the document.
   const board = () => document.getElementById('crm-board');
-  let dragging = null;
-
-  const listAt = (event) => event.target.closest?.('#crm-board .bd-list');
-
-  function clearOver() {
-    board()?.querySelectorAll('.bd-over').forEach((list) => list.classList.remove('bd-over'));
-  }
 
   async function redraw() {
     const page = await fetch(window.location.href, { credentials: 'same-origin' });
@@ -28,33 +21,16 @@
     }
     try {
       await apiJson(moveUrl, { method: 'POST', body: JSON.stringify({ stage, lost_reason: '' }) });
-      await redraw();
     } catch (err) {
       showToast(err.message, 'error');
     }
+    await redraw().catch((err) => showToast(err.message, 'error'));
   }
 
-  document.addEventListener('dragstart', (event) => {
-    dragging = event.target.closest?.('#crm-board .bd-card');
-    if (dragging) event.dataTransfer.setData('text/plain', dragging.dataset.moveUrl);
-  });
-  document.addEventListener('dragend', () => {
-    if (!dragging) return;
-    dragging = null;
-    clearOver();
-  });
-  document.addEventListener('dragover', (event) => {
-    const list = listAt(event);
-    if (!dragging) return;
-    clearOver();
-    if (!list) return;
-    event.preventDefault();
-    list.classList.add('bd-over');
-  });
-  document.addEventListener('drop', (event) => {
-    const list = listAt(event);
-    if (!list || !dragging) return;
-    event.preventDefault();
-    if (list !== dragging.parentElement) drop(dragging, list);
+  document.addEventListener('jackil:drop', (event) => {
+    if (!event.target.closest('#crm-board')) return;
+    const { item } = event.detail;
+    event.target.prepend(item);
+    drop(item, event.target);
   });
 })();

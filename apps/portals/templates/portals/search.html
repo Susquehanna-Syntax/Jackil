@@ -2,11 +2,12 @@
 {% load i18n %}
 
 {% block portal_body %}
-<div class="section-heading pt-results">{% blocktranslate trimmed with query=query count counter=total %}{{ counter }} result for “{{ query }}”{% plural %}{{ counter }} results for “{{ query }}”{% endblocktranslate %}</div>
+<a href="{% url 'portals:portal' portal.slug %}" class="btn btn-ghost btn-sm">&larr; {{ portal.name }}</a>
+<div class="section-heading pt-results">{% if section %}{{ section.name }}{% else %}{% blocktranslate trimmed with query=query count counter=total %}{{ counter }} result for “{{ query }}”{% plural %}{{ counter }} results for “{{ query }}”{% endblocktranslate %}{% endif %}</div>
 <div class="kb-article-list">
   {% for page in results %}
   {% if page.is_published_to_help_center %}
-  <a href="{% url 'help:article' page.slug %}" class="kb-article-row">
+  <a href="{{ page.href }}" class="kb-article-row">
   {% else %}
   {# Only staff search internal pages; those live in the wiki, not the portal. #}
   <a href="{% url 'wiki:page_detail' page.slug %}" class="kb-article-row">

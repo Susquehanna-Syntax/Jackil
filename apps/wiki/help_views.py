@@ -66,7 +66,7 @@ def article(request, slug):
         "help/article.html",
         {
             "page": page,
-            "space": page.space,
+            "shell": "base.html",
             "ancestors": ancestors,
             "html": render_markdown(
                 page.body, user=request.user, organization=request.organization
@@ -94,6 +94,6 @@ def legacy(request, slug):
 @login_required
 def suggest(request):
     """The hero search on the portal-less ``/help/`` page."""
-    from apps.portals.public import suggest as portal_suggest
+    from apps.portals.public import suggestions
 
-    return portal_suggest(request)
+    return suggestions(request)

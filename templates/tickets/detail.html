@@ -201,12 +201,11 @@
         <input type="file" name="attachments" id="composer_files" multiple hidden>
       </label>
       {% if can_post_internal %}
-      <div class="composer-macros">
+      <div>
         <button type="button" class="composer-attach" id="macro_btn" data-macro-list-url="{% url 'tickets:macro_list' %}" data-macro-render-url="{% url 'tickets:macro_render' %}" data-ticket-id="{{ ticket.pk }}">
           <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
           {% translate "Macros" %}
         </button>
-        <div class="macro-menu" id="macro_menu" hidden></div>
       </div>
       {% endif %}
       <span class="composer-filenames" id="composer_filenames"></span>
@@ -401,13 +400,12 @@
           <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
+      <select name="approvers" multiple data-pick="here" aria-label="{% translate "Who has to approve" %}">
+        {% for person in possible_approvers %}<option value="{{ person.pk }}" data-color="{{ person.avatar_color|default:'lavender' }}" data-note="{% if person.role == "customer" %}{% translate "Customer" %}{% if person.email %} · {{ person.email }}{% endif %}{% else %}{% firstof person.department person.email %}{% endif %}">{% firstof person.get_full_name person.username %}</option>
+        {% endfor %}
+      </select>
       <div class="approval-ask">
         <p class="form-card-hint">{% translate "The ticket waits, with its SLA clock paused, until they answer." %}</p>
-        <div class="check-list">
-          {% for person in possible_approvers %}
-          <label class="check-field"><input type="checkbox" class="form-check" name="approvers" value="{{ person.pk }}"> <span>{% firstof person.get_full_name person.username %}{% if person.role == "customer" %} <span class="tag tag-closed">{% translate "Customer" %}</span>{% endif %}</span></label>
-          {% endfor %}
-        </div>
         <label class="form-label" for="approval_mode">{% translate "How many have to approve" %}</label>
         <select name="approval_mode" id="approval_mode" class="form-select">
           <option value="any">{% translate "One of them is enough" %}</option>
@@ -422,24 +420,23 @@
   </div>
 </div>
 {% endif %}
-<div class="modal-overlay" id="manage_modal" data-user-search-url="{% url 'tickets:user_search' %}">
+<div class="modal-overlay" id="manage_modal">
   <div class="modal">
     <form method="post" action="{% url 'tickets:ticket_detail' ticket.pk %}">
     {% csrf_token %}
     <input type="hidden" name="action" value="manage">
     <div class="modal-header">
       <div class="modal-title">{% blocktranslate with number=ticket.display_key %}Manage Ticket {{ number }}{% endblocktranslate %}</div>
-      <button class="modal-close" id="manage_close" type="button">
+      <button class="modal-close" type="button" data-modal-close aria-label="{% translate "Close" %}">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="modal-search">
-      <input type="text" id="modal_search" placeholder="Search to assign..." autocomplete="off">
-    </div>
-    <div class="modal-selected-tags" id="selected_tags"></div>
-    <div class="modal-body" id="search_results">
-      <div class="modal-empty">{% translate "Type to search team members..." %}</div>
-    </div>
+    {# Empty first: with nobody chosen a select sends nothing at all. #}
+    <input type="hidden" name="assigned_users" value="">
+    <select name="assigned_users" multiple data-pick="here" data-url="{% url 'tickets:user_search' %}?q=" aria-label="{% translate "Assigned to" %}">
+      {% for person in ticket.assigned_users.all %}<option value="{{ person.pk }}" selected data-color="{{ person.avatar_color|default:'lavender' }}">{% firstof person.get_full_name person.username %}</option>
+      {% endfor %}
+    </select>
     <div style="padding: 16px 24px; border-top: 1px solid var(--s3);">
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
         <div class="form-group" style="margin-bottom: 0;">
@@ -466,7 +463,6 @@
                value="{% if ticket.due_at %}{{ ticket.due_at|date:'Y-m-d\TH:i' }}{% endif %}">
       </div>
     </div>
-    <input type="hidden" name="assigned_users" id="assigned_users_input" value="{% for u in ticket.assigned_users.all %}{{ u.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
     <div class="modal-footer">
       {% if ticket.status != "resolved" %}
       <button class="btn btn-outline" type="submit" name="resolve" value="1">Resolve</button>
@@ -474,7 +470,7 @@
       {% if ticket.status != "closed" %}
       <button class="btn btn-ghost" type="submit" name="close" value="1">Close</button>
       {% endif %}
-      <button class="btn btn-outline" id="manage_cancel" type="button">{% translate "Cancel" %}</button>
+      <button class="btn btn-outline" type="button" data-modal-close>{% translate "Cancel" %}</button>
       <button class="btn btn-mint" type="submit">
         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
         {% translate "Save Changes" %}

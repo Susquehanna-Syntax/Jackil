@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% load i18n %}
+{# What a visitor who is not signed in sees around a public help center. #}
+{% block auth_content %}
+<main class="main pt-visitor">
+  <div class="pt-visitor-bar">
+    <a href="{% url 'portals:portal' portal.slug %}">{{ portal.name }}</a>
+    <a class="btn btn-outline btn-sm" href="{% url 'tickets:customer_tickets' %}">{% translate "Sign in" %}</a>
+  </div>
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}

@@ -12,7 +12,7 @@ from . import service
 from .forms import PortalForm
 from .models import Portal
 
-BUSINESS_HINT = "More than one portal is part of SQSY Business."
+BUSINESS_HINT = "More than one help center is part of SQSY Business."
 
 
 @admin_required
@@ -39,7 +39,9 @@ def portal_publish(request, pk):
     portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     publish = request.POST.get("published") == "1"
     if not publish and portal.is_default:
-        messages.error(request, "Make another portal the default before unpublishing this one.")
+        messages.error(
+            request, "Make another help center the default before unpublishing this one."
+        )
         return redirect("console:portal_list")
     portal.is_published = publish
     portal.save(update_fields=["is_published", "updated_at"])
@@ -57,11 +59,11 @@ def portal_make_default(request, pk):
     must be one people can open."""
     portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     if not portal.is_published:
-        messages.error(request, "Publish this portal before making it the default.")
+        messages.error(request, "Publish it before making it the default.")
         return redirect("console:portal_list")
     portal.is_default = True
     portal.save()
-    messages.success(request, f"“{portal.name}” is now the default portal.")
+    messages.success(request, f"“{portal.name}” is the one Help Center opens now.")
     return redirect("console:portal_list")
 
 
@@ -83,7 +85,7 @@ def portal_create(request):
                 messages.error(request, BUSINESS_HINT)
                 return redirect("console:portal_list")
             portal = form.save()
-        messages.success(request, f"Portal “{portal.name}” created.")
+        messages.success(request, f"“{portal.name}” is made.")
         return redirect("console:portal_edit", pk=portal.pk)
 
     return render(
@@ -106,7 +108,7 @@ def portal_edit(request, pk):
     )
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, f"Portal “{portal.name}” saved.")
+        messages.success(request, f"“{portal.name}” is saved.")
         return redirect("console:portal_edit", pk=portal.pk)
 
     return render(
@@ -115,6 +117,7 @@ def portal_edit(request, pk):
         {
             "form": form,
             "portal": portal,
+            "public_url": customer_url(request, "portals:portal", slug=portal.slug),
             "styling": styling,
             "section": "portals",
         },
@@ -126,9 +129,9 @@ def portal_edit(request, pk):
 def portal_delete(request, pk):
     portal = get_object_or_404(Portal.objects.for_org(request.organization), pk=pk)
     if portal.is_default:
-        messages.error(request, "Make another portal the default first.")
+        messages.error(request, "Make another help center the default first.")
         return redirect("console:portal_list")
 
     portal.delete()
-    messages.success(request, "Portal deleted.")
+    messages.success(request, "Help center deleted.")
     return redirect("console:portal_list")

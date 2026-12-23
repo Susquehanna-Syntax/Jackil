@@ -134,46 +134,25 @@
         <div class="form-card">
           <div class="form-card-title">Sources</div>
           <div class="form-group">
-            <div class="form-label">Departments</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in departments %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="departments" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
+            <label class="form-label" for="id_departments">Departments</label>
+            <select multiple name="departments" id="id_departments" data-pick data-none="All of them">
+              {% for row in departments %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
               {% endfor %}
-            </div>
+            </select>
           </div>
           <div class="form-group">
-            <div class="form-label">Projects</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in projects %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="projects" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
+            <label class="form-label" for="id_projects">Projects</label>
+            <select multiple name="projects" id="id_projects" data-pick data-none="All of them">
+              {% for row in projects %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
               {% endfor %}
-            </div>
+            </select>
           </div>
           <div class="form-group">
-            <div class="form-label">Saved views</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in saved_views %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="saved_views" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
+            <label class="form-label" for="id_saved_views">Saved views</label>
+            <select multiple name="saved_views" id="id_saved_views" data-pick data-none="All of them">
+              {% for row in saved_views %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
               {% endfor %}
-            </div>
+            </select>
           </div>
         </div>
       </div>

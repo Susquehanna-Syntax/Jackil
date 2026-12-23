@@ -120,6 +120,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Customers see the pictures and files a published guide shows them; they got an error.
 - A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
   it reopens the ticket, "Status changed" rules and webhooks hear of that too.
 - **Pinned packages:** the image installs exactly the versions in `requirements-lock.txt` and checks each file's hash. (#17)
@@ -127,6 +128,19 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   button's form ended the page's own form early, so Save did nothing.
 
 ### Added
+
+- **Help centers can be public.** Tick "Anyone with the link can read it" and people
+  read its published guides without an account, as with Vigil's status pages. Opening a
+  ticket still asks them to sign in, and internal pages never show. It is off until you
+  tick it. **Help Center → All help centers** lists them with their links; SQSY Business
+  can have several.
+- **A new notifications page**: unread or all of them, by day, with a search, and tick
+  several to mark or delete them together. Which ones also come by email moved there
+  from your profile.
+- **One window for picking people and things**, with a search: approvers, assignees,
+  requesters, macros, forms, help sections and what a report covers.
+- **Drag cards on project boards, backlogs and the deals board** also by touch, with a
+  gap where the card will land.
 
 - #44: **Replies are sent as HTML too**, with links that can be clicked. The plain text stays as it was.
 - **CRM: figures** (SQSY Business). Dashboard widgets for the pipeline, win rate, monthly recurring

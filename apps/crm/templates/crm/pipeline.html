@@ -24,14 +24,14 @@
   </select>
   <noscript><button class="btn btn-outline">{% translate "Filter" %}</button></noscript>
 </form>{% include "crm/_deal_views.html" %}</div>
-<div id="crm-board" class="bd-columns fade-in d2" data-live-results>
+<div id="crm-board" data-drag-area="unsorted" class="bd-columns fade-in d2" data-live-results>
   {% for stage in stages %}
-  <section class="bd-col crm-col">
+  <section class="bd-col crm-col" data-drag-zone data-drag-below>
     <div class="bd-col-head"><h2 class="bd-col-name">{{ stage.name }}</h2><span class="pill">{{ stage.cards|length }}</span></div>
     <div class="crm-sub crm-sum">{% include "crm/_amounts.html" with one_time=stage.one_time monthly=stage.monthly %}</div>
-    <ul class="bd-list" data-stage="{{ stage.pk }}" data-kind="{{ stage.kind }}">
+    <ul class="bd-list" data-drag-list data-stage="{{ stage.pk }}" data-kind="{{ stage.kind }}">
       {% for deal in stage.cards %}
-      <li class="bd-card" draggable="true" data-move-url="{% url 'crm:deal_move' deal.pk %}">
+      <li class="bd-card" data-drag-item data-move-url="{% url 'crm:deal_move' deal.pk %}">
         <a class="bd-title" href="{% url 'crm:deal_detail' deal.pk %}">{{ deal.title }}</a>
         <div class="crm-sub">{{ deal.organization.name }}</div>
         <div class="crm-amount">{% include "crm/_amounts.html" with one_time=deal.amount_one_time monthly=deal.amount_monthly %}</div>

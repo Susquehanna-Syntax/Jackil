@@ -10,6 +10,7 @@ const JackilModal = {
      rather than after the object literal so nothing can reach open()/close()
      before they exist. */
   _text: {},
+  _openers: new WeakMap(),
   _cancellers: {},
 
   _all(sel, root) {
@@ -38,6 +39,7 @@ const JackilModal = {
     const el = typeof id === 'string' ? document.getElementById(id) : id;
     if (!el) return;
     this._last = { id: el.id, trigger: trigger || document.activeElement };
+    this._openers.set(el, this._last.trigger);
     this.stack.push(el);
     el.classList.add('active');
     el.setAttribute('aria-hidden', 'false');
@@ -49,7 +51,8 @@ const JackilModal = {
     this._band(el);
     // Park focus on the first control that can take it — otherwise Esc has no
     // listener to reach inside an overlay the click never focused.
-    const field = el.querySelector('input:not([type=hidden]), select, textarea, button');
+    const field = el.querySelector('[data-focus]')
+      || el.querySelector('input:not([type=hidden]), select:not([hidden]), textarea, button');
     if (field) field.focus();
   },
 
@@ -62,8 +65,8 @@ const JackilModal = {
     // caller awaiting it has to hear it. Plain overlays carry no hook.
     const cancel = this._cancellers[el.id];
     if (cancel) cancel();
-    const last = this._last;
-    if (last && last.id === el.id && last.trigger && last.trigger.focus) last.trigger.focus();
+    const opener = this._openers.get(el);
+    if (opener && opener.focus) opener.focus();
   },
 
   handleKeydown(e) {
@@ -157,7 +160,8 @@ const JackilModal = {
         if (settled) return;
         settled = true;
         delete this._cancellers[id];
-        this.close();
+        // Escape closed it already, and what is under it stays.
+        if (this.stack.includes(el)) this.close();
         resolve(value);
       };
       // Escape and a scrim click never reach a handler on this side; close()

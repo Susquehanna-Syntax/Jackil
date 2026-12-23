@@ -150,11 +150,11 @@ class LinkTests(AnswerCase):
 
     def test_there_is_a_limit_for_an_address_and_for_a_quote(self):
         _, path = self.sent()
-        with patch("apps.crm.public.PER_MINUTE", 3):
+        with patch("apps.ui.visitors.PER_MINUTE", 3):
             seen = [self.visitor.get("/q/x/").status_code for _ in range(4)]
             self.assertEqual(seen, [404, 404, 404, 429])
             # Behind a proxy nobody has an address; the quote is still counted.
-            with patch("apps.crm.public.client_ip", return_value=None):
+            with patch("apps.ui.visitors.client_ip", return_value=None):
                 seen = [self.visitor.get(path).status_code for _ in range(4)]
             self.assertEqual(seen, [200, 200, 200, 429])
 

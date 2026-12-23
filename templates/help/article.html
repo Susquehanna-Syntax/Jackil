@@ -1,28 +1,31 @@
-{% extends "base.html" %}
+{% extends shell %}
 {% load static %}
 
 {% block title %}{{ page.title }} — Help Center{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/vendor/katex/katex.min.css' %}">
+{% if styling %}<style>{{ styling.css }}</style>{% endif %}
 {% endblock %}
 
 {% block content %}
 <div class="fade-in d1 kb-article-page">
-  <a href="{% url 'help:home' %}" class="btn btn-ghost" style="margin-bottom: 20px;">&larr; Help Center</a>
+  {% url 'help:home' as home_url %}
+  {% if portal %}{% url 'portals:portal' portal.slug as home_url %}{% endif %}
+  <a href="{{ home_url }}" class="btn btn-ghost" style="margin-bottom: 20px;">&larr; {% firstof portal.name "Help Center" %}</a>
 
   <div class="wiki-breadcrumbs">
-    <a href="{% url 'help:home' %}">Help Center</a>
+    <a href="{{ home_url }}">{% firstof portal.name "Help Center" %}</a>
     {% for ancestor in ancestors %}
-    &rsaquo; <a href="{% url 'help:article' ancestor.slug %}">{{ ancestor.title }}</a>
+    &rsaquo; <a href="{% if portal %}{{ ancestor.href }}{% else %}{% url 'help:article' ancestor.slug %}{% endif %}">{{ ancestor.title }}</a>
     {% endfor %}
     &rsaquo; {{ page.title }}
   </div>
 
   <h1 class="kb-article-title">{{ page.title }}</h1>
   <div class="kb-article-meta">
-    {% if page.author %}By {{ page.author.get_full_name|default:page.author.username }} · {% endif %}
-    Updated {{ page.updated_at|date:"M d, Y" }} · {{ page.views }} view{{ page.views|pluralize }}
+    {% if user.is_authenticated %}{% if page.author %}By {{ page.author.get_full_name|default:page.author.username }} · {% endif %}{{ page.views }} view{{ page.views|pluralize }} · {% endif %}
+    Updated {{ page.updated_at|date:"M d, Y" }}
   </div>
 
   <article class="markdown-body" data-markdown>{{ html }}</article>
@@ -32,7 +35,7 @@
   <div class="section-heading">In this section</div>
   <div class="kb-article-list">
     {% for child in children %}
-    <a href="{% url 'help:article' child.slug %}" class="kb-article-row">
+    <a href="{% if portal %}{{ child.href }}{% else %}{% url 'help:article' child.slug %}{% endif %}" class="kb-article-row">
       <div class="kb-article-row-title">{{ child.title }}</div>
       <div class="kb-article-row-summary">{{ child.summary|default:child.body|truncatewords:18 }}</div>
     </a>

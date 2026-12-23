@@ -27,6 +27,8 @@ class Portal(models.Model):
     slug = models.SlugField(max_length=60, unique=True)
     intro = models.TextField(blank=True, default="")
     is_published = models.BooleanField(default=False)
+    #: Anyone with the address may read it. Without this people sign in first.
+    is_public = models.BooleanField(default=False)
     #: One portal per organization is the default; ``save()`` keeps it that way.
     is_default = models.BooleanField(default=False)
     department = models.ForeignKey(

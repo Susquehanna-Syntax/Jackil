@@ -97,9 +97,10 @@
   </select>
   <input type="text" name="tag" class="form-input" placeholder="{% translate "Add tag" %}" aria-label="{% translate "Add tag" %}">
   <button type="submit" class="btn btn-lav">{% translate "Apply" %}</button>
+  <button type="button" class="btn btn-ghost" data-bulk-all>{% translate "Select all" %}</button>
   <button type="button" class="btn btn-outline" data-bulk-merge>{% translate "Merge" %}…</button>
   <button type="button" class="btn btn-ghost" data-bulk-clear>{% translate "Clear" %}</button>
 </form>
 {% endblock %}
 
-{% block extra_body %}<script src="{% static 'js/tickets-list.js' %}" defer></script>{% endblock %}
+{% block extra_body %}<script src="{% static 'js/jackil-bulk.js' %}" defer></script>{% endblock %}

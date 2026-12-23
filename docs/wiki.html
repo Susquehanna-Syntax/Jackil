@@ -241,7 +241,7 @@
     <a href="#wiki-pages" class="nav-link"><svg viewBox="0 0 24 24"><path d="M4 4h12l4 4v12H4z"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/></svg>Wiki</a>
     <a href="#links-items" class="nav-link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1"/><path d="M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"/></svg>Links &amp; Dynamic Items</a>
     <a href="#dashboards" class="nav-link"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg>Dashboards &amp; Reports</a>
-    <a href="#portals" class="nav-link"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>Help Center &amp; Portals</a>
+    <a href="#portals" class="nav-link"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>Help Centers</a>
     <a href="#clients" class="nav-link"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16M14 9h4a1 1 0 011 1v11"/></svg>Clients &amp; invoices</a>
 
     <div class="nav-section-label">Advanced</div>
@@ -739,6 +739,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-desc">Keep participants in the loop and measure how you did.</div>
       <div class="prose">
         <p>In-app <strong>notifications</strong> alert agents and customers to new replies on tickets they participate in, with an unread badge in the sidebar. When a ticket is resolved, the customer can leave a <strong>CSAT rating</strong> (1–5 stars) — surfaced in reporting so you can track satisfaction over time.</p>
+        <p>The <strong>Notifications</strong> page lists the unread ones, or all of them, with a search. Tick several to mark them read or delete them together. Agents and admins choose under <strong>Emails to me</strong> which ones also come by email.</p>
       </div>
     </div>
 
@@ -929,12 +930,13 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
 
     <div class="section" id="portals">
       <div class="section-label">Customers</div>
-      <div class="section-title">Help Center &amp; <span style="color:var(--rose)">Portals</span></div>
+      <div class="section-title">Help <span style="color:var(--rose)">Centers</span></div>
       <div class="section-desc">Where customers start: search, open a ticket, or fill out a form.</div>
       <div class="prose">
         <p>The <strong>Help center</strong> opens with a search box: guides and forms appear as you type, with <em>Open a ticket about &hellip;</em> under them, which starts a ticket with what was typed. Beside it are <strong>Open a ticket</strong> and <strong>Fill out a form</strong>. Below are the forms and help sections admins have pinned, and the customer&rsquo;s own requests.</p>
         <p>Admins arrange it on the page itself: <strong>Arrange</strong> marks every pinned card, lets you unpin or drag cards into order, and pin more forms or help sections. A help section is a wiki space; its guides are the pages published to the Help center.</p>
-        <p>Each department can publish a <strong>portal</strong> with its own name, introduction, colours and request forms; a portal&rsquo;s home is its Help center. Customers never see internal notes, Vigil data or costs.</p>
+        <p>You can have several help centers, for a department or a client, each with its own name, link, introduction, colours, guides and request forms. <strong>Help Center &rarr; All help centers</strong> lists them; more than one is part of SQSY Business. Customers never see internal notes, Vigil data or costs.</p>
+        <p>People sign in to read a help center. To let anybody read it, such as from a link on your website, edit it and tick <strong>Anyone with the link can read it</strong>. Visitors see its published guides and the names of its forms, and nothing about people or tickets. Opening a ticket still asks them to sign in.</p>
       </div>
     </div>
 

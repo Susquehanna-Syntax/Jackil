@@ -2,6 +2,9 @@
    SUSQUEHANNA SYNTAX — Jackil Ticketing
    ═══════════════════════════════════════════ */
 
+/* Hidden is hidden, whatever display a class gives. */
+[hidden] { display: none !important; }
+
 /* ═══════════════════════════════════════════
    TOKENS — Dark (default). Mirrors Vigil's vigil.css :root exactly;
    anything added here is marked NEW and is a candidate to port back.
@@ -545,8 +548,8 @@ button.sidebar-signout { appearance: none; background: none; border: 0; font: in
 .approval-comment { flex-basis: 100%; font-size: 13px; color: var(--text-2); }
 .approval-answer { margin-top: 18px; }
 .approval-buttons { display: flex; gap: 10px; margin-top: 12px; }
-.approval-ask { padding: 16px 24px; }
-.check-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; margin: 12px 0 16px; }
+.approval-ask { padding: 16px 24px; border-top: 1px solid var(--s3); }
+.check-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 16px; }
 .tag-resolved { color: var(--mint-ink); background: rgba(var(--rgb-mint), var(--tint-a)); }
 .tag-closed { color: var(--text-3); background: var(--s3); }
 
@@ -1404,6 +1407,7 @@ button.composer-attach { background: none; border: none; font-family: inherit; }
 .form-card .form-textarea { min-height: 72px; }
 .form-check-row { display: flex; gap: 24px; margin-top: 14px; margin-bottom: 20px; flex-wrap: wrap; }
 .form-card .form-group { margin-bottom: 0; }
+.form-card > .form-group + .form-group, .form-card > .form-group + .btn { margin-top: 16px; }
 .form-card .form-grid-2 { margin-bottom: 4px; }
 .check-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; }
 .form-check { width: 16px; height: 16px; accent-color: var(--lavender); cursor: pointer; }
@@ -1485,13 +1489,6 @@ button.composer-attach { background: none; border: none; font-family: inherit; }
 .rule-row-remove { background: var(--s2); border: none; color: var(--text-3); width: 34px; height: 34px; border-radius: var(--r-sm); cursor: pointer; font-size: 18px; transition: background 0.2s, color 0.2s; }
 .rule-row-remove:hover { background: rgba(var(--rgb-coral), var(--tint-a)); color: var(--coral-ink); }
 @media (max-width: 700px) { .rule-row, .rule-row-action { grid-template-columns: 1fr; } }
-
-/* ── Composer macro picker (M3 p04) ── */
-.composer-macros { position: relative; }
-.macro-menu { position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 220px; background: var(--s2); border: 1px solid var(--s4); border-radius: var(--r-md); padding: 6px; z-index: 50; max-height: 260px; overflow-y: auto; }
-.macro-item { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--text-2); font-family: inherit; font-size: 13px; padding: 9px 12px; border-radius: var(--r-sm); cursor: pointer; transition: background 0.2s, color 0.2s; }
-.macro-item:hover { background: var(--s3); color: var(--text-1); }
-.macro-empty { padding: 12px; color: var(--text-3); font-size: 12.5px; text-align: center; }
 
 /* ── API console (M3 p05) ── */
 .api-key-reveal { background: rgba(var(--rgb-mint), var(--tint-a)); border: 1px solid rgba(var(--rgb-mint), var(--tint-a-line)); border-radius: var(--r-md); padding: 16px 18px; margin-bottom: 20px; }
@@ -2161,7 +2158,6 @@ a.dash-card { text-decoration: none; }
 .bl-goal { font-size: 12.5px; color: var(--text-3); margin-top: 6px; max-width: 52ch; }
 .bl-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .bl-list { list-style: none; padding: 0; margin: 0; min-height: 44px; border-radius: var(--r-md); display: flex; flex-direction: column; gap: 6px; }
-.bl-list.bl-over { background: rgba(var(--rgb-lavender), .08); }
 .bl-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 48px auto; align-items: center; gap: 10px; background: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: grab; }
 .bl-row:active { cursor: grabbing; }
 .bl-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-1); }
@@ -2190,7 +2186,26 @@ a.dash-card { text-decoration: none; }
 .bd-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .bd-col-name { font-size: 13px; font-weight: 600; color: var(--text-1); }
 .bd-list { list-style: none; padding: 0; margin: 0; min-height: 60px; display: flex; flex-direction: column; gap: 8px; border-radius: var(--r-sm); }
-.bd-list.bd-over { background: rgba(var(--rgb-lavender), .08); }
+/* Dragging (jackil-drag.js): the copy that follows the pointer, the place it left and
+   the gap where it would land. */
+[data-drag-item] { cursor: grab; touch-action: manipulation; -webkit-touch-callout: none; }
+.drag-ghost { position: fixed; top: 0; left: 0; z-index: 9999; margin: 0; pointer-events: none; list-style: none; box-shadow: 0 14px 34px rgba(0, 0, 0, .35); cursor: grabbing; }
+.drag-from { opacity: .35; }
+.drag-gap { list-style: none; border: 2px dashed var(--lavender-ink); border-radius: var(--r-sm); background: rgba(var(--rgb-lavender), var(--tint-a)); }
+.drag-over { outline: 2px solid rgba(var(--rgb-lavender), var(--tint-a-line)); outline-offset: -2px; }
+body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+
+/* The picker (jackil-pick.js). */
+.pick-box { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.pick-rows { min-height: 140px; }
+.modal .pick-rows { max-height: min(42vh, 380px); }
+button.modal-user-item { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; gap: 12px; }
+button.modal-user-item:focus-visible { outline: 2px solid var(--lavender-ink); outline-offset: -2px; }
+.pick-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pick-words .modal-user-dept { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pick-control { display: block; width: 100%; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-control.is-empty { color: var(--text-3); }
+#jm-pick [data-pick-clear] { margin-right: auto; }
 .bd-card { background: var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; cursor: grab; }
 .bd-card:active { cursor: grabbing; }
 .bd-card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -2242,7 +2257,6 @@ a.dash-card { text-decoration: none; }
 .rb-card { display: grid; grid-template-columns: 56px minmax(140px, 1.4fr) minmax(100px, 1fr) minmax(120px, 1.2fr) 72px 72px auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--s2); }
 .rb-card:first-of-type { border-top: 0; }
 .rb-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-column: 2 / -1; }
-.rb-checks { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
 .rb-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 18px; }
 @media (max-width: 1000px) { .rb-layout { grid-template-columns: 1fr; } .rb-card { grid-template-columns: 1fr 1fr; } .rb-labels { grid-column: 1 / -1; } }
 
@@ -2276,10 +2290,15 @@ a.dash-card { text-decoration: none; }
 .ps-actions { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
 .ps-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 18px; align-items: start; }
 .ps-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.ps-checks { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
 @media (max-width: 1000px) { .ps-layout { grid-template-columns: 1fr; } }
 
 /* ── Public portals (M7 p02) ─────────────────────────────────────────────── */
+.pt-visitor { max-width: 1100px; margin: 0 auto; padding: 24px 20px 80px; }
+.pt-visitor-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+.pt-visitor-bar > a:first-child { font-family: 'Fraunces', serif; font-size: 18px; color: var(--text-1); text-decoration: none; }
+.ps-edit-url { max-width: 640px; margin: 14px 0 22px; }
+a.ps-card-title { text-decoration: none; color: var(--lavender-ink); }
+a.ps-card-title:hover { text-decoration: underline; }
 .pt-logo { height: 40px; width: auto; display: block; margin-bottom: 14px; }
 .pt-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 18px; align-items: start; margin-top: 28px; }
 .pt-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
@@ -2413,7 +2432,6 @@ a.issue-key:hover { color: var(--text-1); text-decoration: underline; }
 .rb-remove { font-size: 12px; color: var(--text-2); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; padding-bottom: 12px; }
 .rb-side .form-group { margin-bottom: 16px; }
 .rb-side .form-group:last-child { margin-bottom: 0; }
-.rb-checks { margin-top: 8px; }
 
 /* ── M10: coloured tabs, live filters, links ── */
 a.tab { text-decoration: none; }
@@ -2872,6 +2890,19 @@ a { text-decoration: none; }
 .bulk-bar[hidden] { display: none; }
 .bulk-bar .form-select, .bulk-bar .form-input { width: 125px; min-width: 0; }
 .bulk-count { font-size: 13px; color: var(--text-2); margin-right: 6px; }
+/* The words are the link, instead of an Open button. */
+.text-link { color: var(--lavender-ink); text-decoration: none; }
+.text-link:hover { text-decoration: underline; }
+.note-list { display: flex; flex-direction: column; gap: 8px; }
+.note-day { font-size: 12px; font-weight: 600; color: var(--text-3); margin: 18px 0 2px; }
+.note-day:first-child { margin-top: 0; }
+.note-row { padding: 14px 18px; background: var(--s1); border-radius: var(--r-md); }
+.note-row.unread { background: var(--s2); }
+.note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-text a { font-size: 14px; }
+.note-row.unread .note-text a { font-weight: 600; }
+.note-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-3); margin-top: 3px; }
+.note-save { margin-top: 22px; }
 .ticket-group { max-width: 760px; }
 .ticket-group .page-title { margin-top: 12px; }
 .group-lead { font-size: 14px; line-height: 1.6; color: var(--text-2); margin: 10px 0 28px; }

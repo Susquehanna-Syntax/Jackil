@@ -1,16 +1,16 @@
-{% extends "console/settings_base.html" %}
+{% extends "base.html" %}
 {% load i18n %}
 
-{% block settings_content %}
-<div class="section-heading">{% if portal.name %}{{ portal.name }}{% else %}{% translate "New portal" %}{% endif %}</div>
+{% block title %}{% firstof portal.name _("New help center") %} — Jackil{% endblock %}
+
+{% block content %}
+<a href="{% url 'console:portal_list' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; {% translate "Help centers" %}</a>
+<div class="page-title">{% firstof portal.name _("New help center") %}</div>
 {% if portal.pk %}
-<p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
-  {% blocktranslate trimmed with slug=portal.slug %}Customers find this portal at <span class="pill mono">/portal/{{ slug }}/</span>.{% endblocktranslate %}
-</p>
-{% else %}
-<p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
-  {% translate "Customers will find this portal at /portal/&lt;address&gt;/ once you save it." %}
-</p>
+<div class="ps-url ps-edit-url">
+  <a class="ps-link" href="{{ public_url }}" target="_blank" rel="noopener">{{ public_url }}</a>
+  <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ public_url }}">{% translate "Copy" %}</button>
+</div>
 {% endif %}
 
 <form method="post">
@@ -18,7 +18,7 @@
   <div class="ps-layout">
     <div class="ps-col">
       <div class="form-card">
-        <div class="form-card-title">{% translate "Portal" %}</div>
+        <div class="form-card-title">{% translate "Name and link" %}</div>
 
         <div class="form-group">
           <label class="form-label" for="{{ form.name.id_for_label }}">{% translate "Name" %}</label>
@@ -29,18 +29,23 @@
         <div class="form-group">
           <label class="form-label" for="{{ form.slug.id_for_label }}">{% translate "Address" %}</label>
           {{ form.slug }}
-          <div class="form-card-hint">{% translate "Customers find this portal at /portal/&lt;address&gt;/." %}</div>
+          <div class="form-card-hint">{% translate "The end of its link: /portal/&lt;address&gt;/." %}</div>
           {% for error in form.errors.slug %}<div class="field-error">{{ error }}</div>{% endfor %}
         </div>
 
         <div class="form-group">
           <label class="form-label" for="{{ form.intro.id_for_label }}">{% translate "Intro" %}</label>
           {{ form.intro }}
-          <div class="form-card-hint">{% translate "Markdown. Shown under the portal name." %}</div>
+          <div class="form-card-hint">{% translate "Markdown. Shown at the top." %}</div>
         </div>
 
         <div class="form-group">
           <label class="check-field">{{ form.is_published }} <span>{{ form.is_published.label }}</span></label>
+        </div>
+
+        <div class="form-group">
+          <label class="check-field">{{ form.is_public }} <span>{{ form.is_public.label }}</span></label>
+          <div class="form-card-hint">{% translate "They see the published guides and the names of the forms. Opening a ticket still asks them to sign in, and internal pages never show. Without this, people sign in first." %}</div>
         </div>
 
         <div class="form-group">
@@ -57,25 +62,17 @@
         <div class="form-card-title">{% translate "What it shows" %}</div>
 
         <div class="form-group">
-          <div class="form-label">{% translate "Request forms" %}</div>
+          <label class="form-label" for="{{ form.request_forms.id_for_label }}">{% translate "Request forms" %}</label>
           {% if form.request_forms.field.choices %}
-          <div class="ps-checks">
-            {% for choice in form.request_forms %}
-            <label class="check-field">{{ choice.tag }} <span>{{ choice.choice_label }}</span></label>
-            {% endfor %}
-          </div>
+          {{ form.request_forms }}
           {% else %}
           <div class="form-card-hint">{% translate "Request forms are part of the Forms &amp; Fields app." %}</div>
           {% endif %}
         </div>
 
         <div class="form-group">
-          <div class="form-label">{% translate "Help-center spaces" %}</div>
-          <div class="ps-checks">
-            {% for choice in form.spaces %}
-            <label class="check-field">{{ choice.tag }} <span>{{ choice.choice_label }}</span></label>
-            {% endfor %}
-          </div>
+          <label class="form-label" for="{{ form.spaces.id_for_label }}">{% translate "Help-center spaces" %}</label>
+          {{ form.spaces }}
           <div class="form-card-hint">{% translate "Choose none to show every space." %}</div>
         </div>
 
@@ -135,9 +132,9 @@
 
 {% if portal.pk %}
 <form method="post" action="{% url 'console:portal_delete' pk=portal.pk %}"
-      data-danger data-confirm="Delete this portal?">
+      data-danger data-confirm="Delete this help center?">
   {% csrf_token %}
-  <button type="submit" class="btn btn-rose">{% translate "Delete portal" %}</button>
+  <button type="submit" class="btn btn-rose">{% translate "Delete help center" %}</button>
 </form>
 {% endif %}
 {% endblock %}

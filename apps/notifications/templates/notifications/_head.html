@@ -1,0 +1,12 @@
+{% load i18n %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Notifications" %}</div>
+    <div class="hero-sub">{% translate "What happened on the tickets and projects you follow" %}</div>
+  </div>
+  {% if unread %}
+  <form method="post" action="{% url 'notifications:read_all' %}">{% csrf_token %}
+    <button class="btn btn-outline">{% translate "Mark all read" %}</button>
+  </form>
+  {% endif %}
+</div>

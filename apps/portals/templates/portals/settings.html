@@ -1,33 +1,37 @@
-{% extends "console/settings_base.html" %}
+{% extends "base.html" %}
 {% load i18n %}
 
-{% block settings_content %}
-<div class="ps-heading-row">
+{% block title %}{% translate "Help centers" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="ps-heading-row fade-in d1">
   <div>
-    <div class="section-heading">{% translate "Portals" %}</div>
-    <p class="form-card-hint ps-intro">{% translate "Each portal is a help center of its own, with its own address, guides and request forms. Send people the link; drafts open for staff only." %}</p>
+    <div class="page-title">{% translate "Help centers" %}</div>
+    <p class="form-card-hint ps-intro">{% translate "Each one has its own link, guides and request forms, for one department or one client. Send people the link. You choose whether they sign in first." %}</p>
   </div>
   {% if can_add %}
-  <a href="{% url 'console:portal_create' %}" class="btn btn-lav">{% translate "New portal" %}</a>
+  <a href="{% url 'console:portal_create' %}" class="btn btn-lav">{% translate "New help center" %}</a>
   {% else %}
   <span class="ps-locked">
-    <button type="button" class="btn btn-outline" disabled>{% translate "New portal" %}</button>
-    <div class="form-card-hint">{% translate "More than one portal is part of SQSY Business." %}</div>
+    <button type="button" class="btn btn-outline" disabled>{% translate "New help center" %}</button>
+    <div class="form-card-hint">{% translate "More than one help center is part of SQSY Business." %}</div>
   </span>
   {% endif %}
 </div>
 
-<div class="ps-grid">
+{% include "partials/section_tabs.html" with area="help" %}
+<div class="ps-grid fade-in d2">
 {% for portal in portals %}
 <div class="form-card ps-card">
   <div class="ps-card-head">
-    <div class="form-card-title ps-card-title">{{ portal.name }}</div>
+    <a class="form-card-title ps-card-title" href="{% url 'console:portal_edit' pk=portal.pk %}">{{ portal.name }}</a>
     <div class="ps-pills">
       {% if portal.is_published %}
       <span class="pill tc-mint">{% translate "Published" %}</span>
       {% else %}
       <span class="pill off">{% translate "Draft" %}</span>
       {% endif %}
+      <span class="pill {% if portal.is_public %}tc-sky{% else %}off{% endif %}">{% if portal.is_public %}{% translate "Anyone with the link" %}{% else %}{% translate "Sign-in" %}{% endif %}</span>
       {% if portal.is_default %}
       <span class="pill tc-lav">{% translate "Default" %}</span>
       {% endif %}
@@ -68,8 +72,8 @@
 </div>
 {% empty %}
 <div class="form-card">
-  <div class="form-card-title">{% translate "No portals yet" %}</div>
-  <div class="form-card-hint">{% translate "Create a portal to give customers a help center of their own." %}</div>
+  <div class="form-card-title">{% translate "No help centers yet" %}</div>
+  <div class="form-card-hint">{% translate "Make one to give customers guides and forms of their own." %}</div>
 </div>
 {% endfor %}
 </div>

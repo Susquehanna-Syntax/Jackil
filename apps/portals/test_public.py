@@ -220,7 +220,9 @@ class PortalSearchTests(TestCase):
         page = self.search(self.customer, data={"q": "Pothole"})
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "1 result for “Pothole”")
-        self.assertContains(page, reverse("help:article", args=[self.public.slug]))
+        self.assertContains(
+            page, reverse("portals:portal_article", args=[self.portal.slug, self.public.slug])
+        )
         self.assertNotContains(page, "contractor phone number")
 
         staff_page = self.search(self.agent, data={"q": "Pothole"})

@@ -151,10 +151,16 @@ class ManagePanelNotificationTests(TestCase):
         ticket = self._ticket()
         ticket.assigned_users.set([self.agent, self.teammate])
         page = self.client.get(reverse("tickets:ticket_detail", args=[ticket.pk]))
-        ids = sorted([self.agent.pk, self.teammate.pk])
-        expected = {",".join(str(i) for i in ids), ",".join(str(i) for i in reversed(ids))}
         html = page.content.decode()
-        self.assertTrue(
-            any(f'id="assigned_users_input" value="{value}"' in html for value in expected),
-            "manage form does not carry the current assignees",
-        )
+        self.assertIn('<select name="assigned_users" multiple', html)
+        for person in (self.agent, self.teammate):
+            self.assertIn(f'<option value="{person.pk}" selected', html)
+
+    def test_the_form_sends_one_field_for_each_person_and_can_clear_them(self):
+        ticket = self._ticket()
+        url = reverse("tickets:ticket_detail", args=[ticket.pk])
+        both = ["", self.agent.pk, self.teammate.pk]
+        self.client.post(url, {"action": "manage", "assigned_users": both})
+        self.assertCountEqual(ticket.assigned_users.all(), [self.agent, self.teammate])
+        self.client.post(url, {"action": "manage", "assigned_users": [""]})
+        self.assertFalse(ticket.assigned_users.exists())
