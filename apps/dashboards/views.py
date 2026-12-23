@@ -149,85 +149,57 @@ def dashboard_detail(request, dashboard_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-@api_view(["PUT"])
-@permission_classes([IsStaffRole])
-def layout_update(request, dashboard_id):
-    """Replace every widget on a dashboard in one transaction.
+def _layout_widget_spec(kind):
+    """The smallest size a widget of this kind may have, or None for an unknown kind."""
+    from apps.vigil.widgets import is_remote
 
-    Takes ``{"widgets": [{"kind", "x", "y", "w", "h", "settings"}, …]}``.
-    An unknown ``kind`` is a 400 naming it; ``w``/``h`` are clamped to the
-    registry's minimums and to the grid width.
+    if is_remote(kind):
+        # A saved Vigil tile must survive an outage: accepted by name
+        # alone, since its registry entry only exists while Vigil is
+        # readable.
+        return {"min_w": 2, "min_h": 2}
+    return WIDGET_REGISTRY.get(kind)
+
+
+def _whole_numbers(entry, first, second, default=None):
+    """Two of a widget's numbers. ValueError, with a message to show, if either is not one."""
+    try:
+        return int(entry.get(first, default)), int(entry.get(second, default))
+    except (TypeError, ValueError):
+        raise ValueError(f"{first} and {second} must be integers") from None
+
+
+def _plan_layout_widget(entry):
+    """Check one posted widget and return the row to save.
+
+    Raises ValueError with the message for the client when it cannot be placed.
     """
-    board = _dashboards(request).filter(id=dashboard_id).first()
-    if board is None or (board.owner_id != request.user.id and not board.shared):
-        return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
-    if board.owner_id != request.user.id:
-        return Response(
-            {"error": "only the owner may edit this dashboard"},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+    if not isinstance(entry, dict):
+        raise ValueError("each widget must be an object")
+    kind = entry.get("kind")
+    spec = _layout_widget_spec(kind)
+    if spec is None:
+        raise ValueError(f"unknown widget kind: {kind!r}")
+    x, y = _whole_numbers(entry, "x", "y", default=0)
+    if x < 0 or y < 0:
+        raise ValueError("x and y must be non-negative")
+    # Absent geometry is refused rather than defaulted. It used to fall
+    # back to the registry's *default* size, which is larger than the
+    # minimum — so a client that omitted w (Gridstack's save() drops it
+    # when the width equals the widget's minimum) silently had every
+    # minimum-sized widget grown to catalogue size on save, and the grid
+    # reflowed around it. The server cannot know the intended size, so the
+    # honest answer is to say the request is incomplete.
+    if entry.get("w") is None or entry.get("h") is None:
+        raise ValueError("each widget must carry w and h; a widget with no size cannot be placed")
+    w, h = _whole_numbers(entry, "w", "h")
+    w = max(spec["min_w"], min(w, GRID_COLUMNS))
+    h = max(spec["min_h"], min(h, GRID_MAX_ROWS))
+    return (entry.get("id"), kind, x, y, w, h, entry.get("settings"))
 
-    widgets = request.data.get("widgets")
-    if not isinstance(widgets, list):
-        return Response({"error": "widgets must be a list"}, status=status.HTTP_400_BAD_REQUEST)
 
-    planned = []
-    for entry in widgets:
-        if not isinstance(entry, dict):
-            return Response(
-                {"error": "each widget must be an object"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        kind = entry.get("kind")
-        from apps.vigil.widgets import is_remote
-
-        if is_remote(kind):
-            # A saved Vigil tile must survive an outage: accepted by name
-            # alone, since its registry entry only exists while Vigil is
-            # readable.
-            spec = {"min_w": 2, "min_h": 2}
-        else:
-            spec = WIDGET_REGISTRY.get(kind)
-        if spec is None:
-            return Response(
-                {"error": f"unknown widget kind: {kind!r}"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            x = int(entry.get("x", 0))
-            y = int(entry.get("y", 0))
-        except (TypeError, ValueError):
-            return Response(
-                {"error": "x and y must be integers"}, status=status.HTTP_400_BAD_REQUEST
-            )
-        if x < 0 or y < 0:
-            return Response(
-                {"error": "x and y must be non-negative"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        # Absent geometry is refused rather than defaulted. It used to fall
-        # back to the registry's *default* size, which is larger than the
-        # minimum — so a client that omitted w (Gridstack's save() drops it
-        # when the width equals the widget's minimum) silently had every
-        # minimum-sized widget grown to catalogue size on save, and the grid
-        # reflowed around it. The server cannot know the intended size, so the
-        # honest answer is to say the request is incomplete.
-        if entry.get("w") is None or entry.get("h") is None:
-            return Response(
-                {"error": "each widget must carry w and h; a widget with no size cannot be placed"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            w = int(entry["w"])
-            h = int(entry["h"])
-        except (TypeError, ValueError):
-            return Response(
-                {"error": "w and h must be integers"}, status=status.HTTP_400_BAD_REQUEST
-            )
-        w = max(spec["min_w"], min(w, GRID_COLUMNS))
-        h = max(spec["min_h"], min(h, GRID_MAX_ROWS))
-        planned.append((entry.get("id"), kind, x, y, w, h, entry.get("settings")))
-
+def _save_layout(board, planned):
+    """Make the board hold exactly the planned widgets."""
     # Update in place rather than delete-and-recreate. Every save used to mint
     # a new UUID for every widget on the board, so any state keyed by widget id
     # was invalidated on each save — including the client's own lookup of kind
@@ -254,6 +226,35 @@ def layout_update(request, dashboard_id):
 
         board.widgets.exclude(id__in=kept).delete()
 
+
+@api_view(["PUT"])
+@permission_classes([IsStaffRole])
+def layout_update(request, dashboard_id):
+    """Replace every widget on a dashboard in one transaction.
+
+    Takes ``{"widgets": [{"kind", "x", "y", "w", "h", "settings"}, …]}``.
+    An unknown ``kind`` is a 400 naming it; ``w``/``h`` are clamped to the
+    registry's minimums and to the grid width.
+    """
+    board = _dashboards(request).filter(id=dashboard_id).first()
+    if board is None or (board.owner_id != request.user.id and not board.shared):
+        return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    if board.owner_id != request.user.id:
+        return Response(
+            {"error": "only the owner may edit this dashboard"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    widgets = request.data.get("widgets")
+    if not isinstance(widgets, list):
+        return Response({"error": "widgets must be a list"}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        planned = [_plan_layout_widget(entry) for entry in widgets]
+    except ValueError as exc:
+        return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    _save_layout(board, planned)
     board.refresh_from_db()
     return Response(_serialize(board, request.user))
 

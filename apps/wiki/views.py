@@ -251,6 +251,60 @@ def page_detail(request, slug):
     return render(request, "wiki/page_detail.html", ctx)
 
 
+def _read_post_title(request, errors):
+    title = (request.POST.get("title") or "").strip()
+    if not title:
+        errors["title"] = "A page needs a title."
+        return title
+    if len(title) > 200:
+        errors["title"] = "Titles are limited to 200 characters."
+    return title
+
+
+def _read_post_body(request, errors):
+    body = request.POST.get("body") or ""
+    if len(body) > MAX_BODY:
+        errors["body"] = f"Bodies are limited to {MAX_BODY:,} characters."
+    return body
+
+
+def _read_post_space(request, errors):
+    space_slug = (request.POST.get("space") or "").strip()
+    space = _spaces(request).filter(slug=space_slug).first()
+    if space is None:
+        errors["space"] = "Pick the space this page lives in."
+    return space
+
+
+def _read_post_parent(request, errors):
+    parent_slug = (request.POST.get("parent") or "").strip()
+    if not parent_slug:
+        return None
+    parent = _pages(request).filter(slug=parent_slug).first()
+    if parent is None:
+        errors["parent"] = "That parent page does not exist."
+    return parent
+
+
+def _read_post_owner(request, errors):
+    owner_id = (request.POST.get("owner") or "").strip()
+    if not owner_id:
+        return None
+    owner = _people(request).filter(pk=owner_id).first() if owner_id.isdigit() else None
+    if owner is None:
+        errors["owner"] = "Pick someone on the team, or nobody."
+    return owner
+
+
+def _add_page_clean_errors(page, errors):
+    """Add the model's own complaints, keeping the ones already found."""
+    try:
+        page.clean()
+    except ValidationError as exc:
+        for field, messages_ in exc.error_dict.items():
+            errors.setdefault(str(field), str(messages_[0]))
+
+
 def _read_post(request, page):
     """Apply the posted editor to ``page``'s fields and report what refused.
 
@@ -263,34 +317,11 @@ def _read_post(request, page):
     what an editor should redraw — but never touches the stored row.
     """
     errors: dict[str, str] = {}
-    title = (request.POST.get("title") or "").strip()
-    body = request.POST.get("body") or ""
-
-    if not title:
-        errors["title"] = "A page needs a title."
-    elif len(title) > 200:
-        errors["title"] = "Titles are limited to 200 characters."
-    if len(body) > MAX_BODY:
-        errors["body"] = f"Bodies are limited to {MAX_BODY:,} characters."
-
-    space_slug = (request.POST.get("space") or "").strip()
-    space = _spaces(request).filter(slug=space_slug).first()
-    if space is None:
-        errors["space"] = "Pick the space this page lives in."
-
-    parent_slug = (request.POST.get("parent") or "").strip()
-    parent = None
-    if parent_slug:
-        parent = _pages(request).filter(slug=parent_slug).first()
-        if parent is None:
-            errors["parent"] = "That parent page does not exist."
-
-    owner_id = (request.POST.get("owner") or "").strip()
-    owner = None
-    if owner_id:
-        owner = _people(request).filter(pk=owner_id).first() if owner_id.isdigit() else None
-        if owner is None:
-            errors["owner"] = "Pick someone on the team, or nobody."
+    title = _read_post_title(request, errors)
+    body = _read_post_body(request, errors)
+    space = _read_post_space(request, errors)
+    parent = _read_post_parent(request, errors)
+    owner = _read_post_owner(request, errors)
 
     page.title = title[:200]
     page.body = body
@@ -299,11 +330,7 @@ def _read_post(request, page):
         page.space = space
     page.parent = parent
 
-    try:
-        page.clean()
-    except ValidationError as exc:
-        for field, messages_ in exc.error_dict.items():
-            errors.setdefault(str(field), str(messages_[0]))
+    _add_page_clean_errors(page, errors)
     return errors
 
 

@@ -153,47 +153,48 @@ def _open_ticket_item_ids(own_items):
     }
 
 
-@login_required
-def item_list(request):
-    if not can_view_items(request.user):
-        raise PermissionDenied
-
-    query = request.GET.get("q", "").strip()
-    kind_slug = request.GET.get("kind", "").strip()
-    vigil_kind = kind_slug if kind_slug in VIGIL_TABS else ""
-    chips = [
+def _item_chips(request):
+    """The filter buttons above the list, and which are on."""
+    return [
         {"name": name, "label": label, "checked": bool(request.GET.get(name))}
         for name, label in CHIP_LABELS
     ]
 
-    vigil_rows, vigil_hint = ([], "")
-    if vigil_kind:
-        vigil_rows, vigil_hint = _vigil_rows(vigil_kind, query)
 
-    own_items = Item.objects.for_org(request.organization)
+def _apply_item_chips(request, items, chips, own_items):
+    """Narrow the list by each filter button that is on."""
+    checked = {chip["name"] for chip in chips if chip["checked"]}
+    today = date.today()
+    if "warranty" in checked:
+        items = items.filter(
+            warranty_end__gte=today,
+            warranty_end__lte=today + timedelta(days=WARRANTY_WINDOW_DAYS),
+        )
+    if "mine" in checked:
+        items = items.filter(owner=request.user)
+    if "unowned" in checked:
+        items = items.filter(owner__isnull=True)
+    if "open_tickets" in checked:
+        items = items.filter(pk__in=_open_ticket_item_ids(own_items))
+    return items
+
+
+def _filter_item_list(request, own_items, query, kind_slug, chips, vigil_kind):
+    """The organization's items, after the search, the kind and the filter buttons."""
     items = own_items.select_related("kind", "owner", "department")
-    if not vigil_kind:
-        if query:
-            items = items.filter(
-                Q(name__icontains=query) | Q(vendor__icontains=query) | Q(notes__icontains=query)
-            )
-        if kind_slug:
-            items = items.filter(kind__slug=kind_slug)
-        checked = {chip["name"] for chip in chips if chip["checked"]}
-        today = date.today()
-        if "warranty" in checked:
-            items = items.filter(
-                warranty_end__gte=today,
-                warranty_end__lte=today + timedelta(days=WARRANTY_WINDOW_DAYS),
-            )
-        if "mine" in checked:
-            items = items.filter(owner=request.user)
-        if "unowned" in checked:
-            items = items.filter(owner__isnull=True)
-        if "open_tickets" in checked:
-            items = items.filter(pk__in=_open_ticket_item_ids(own_items))
+    if vigil_kind:
+        return items
+    if query:
+        items = items.filter(
+            Q(name__icontains=query) | Q(vendor__icontains=query) | Q(notes__icontains=query)
+        )
+    if kind_slug:
+        items = items.filter(kind__slug=kind_slug)
+    return _apply_item_chips(request, items, chips, own_items)
 
-    kinds = list(ItemKind.objects.for_org(request.organization))
+
+def _item_tabs(own_items, kinds, kind_slug, vigil_kind):
+    """One tab for each kind, with its count."""
     counts = {kind.pk: kind.items.count() for kind in kinds}
     tabs = [
         {
@@ -221,6 +222,27 @@ def item_list(request):
         }
         for kind in kinds
     ]
+    return tabs
+
+
+@login_required
+def item_list(request):
+    if not can_view_items(request.user):
+        raise PermissionDenied
+
+    query = request.GET.get("q", "").strip()
+    kind_slug = request.GET.get("kind", "").strip()
+    vigil_kind = kind_slug if kind_slug in VIGIL_TABS else ""
+    chips = _item_chips(request)
+
+    vigil_rows, vigil_hint = ([], "")
+    if vigil_kind:
+        vigil_rows, vigil_hint = _vigil_rows(vigil_kind, query)
+
+    own_items = Item.objects.for_org(request.organization)
+    items = _filter_item_list(request, own_items, query, kind_slug, chips, vigil_kind)
+    kinds = list(ItemKind.objects.for_org(request.organization))
+    tabs = _item_tabs(own_items, kinds, kind_slug, vigil_kind)
 
     ctx = {
         "items": items,

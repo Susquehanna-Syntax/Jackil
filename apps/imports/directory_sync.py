@@ -57,9 +57,8 @@ def account_for(directory_id):
     return users[0]
 
 
-def _sync_person(person, records, organization, source):
-    email = person.email.strip().lower()
-    validate_email(email)
+def _directory_account(person, records, email):
+    """The link and the account a directory person already has here, either may be None."""
     record = records.filter(external_id=fitting_id(person.id)).first()
     user = User.objects.filter(pk=record.object_id).first() if record else None
     holder = User.objects.filter(email__iexact=email).first()
@@ -69,12 +68,11 @@ def _sync_person(person, records, organization, source):
             raise ValueError("another account in the directory has the same address")
     elif holder is not None and holder != user:
         raise ValueError(f"the address belongs to {holder.username} here")
-    if user is not None and user.organization_id != organization.pk:
-        raise ValueError("the account is in another organization")
+    return record, user
 
-    is_new = user is None
-    if is_new:
-        user = get_or_create_requester(email, organization=organization)
+
+def _link_directory_record(person, organization, source, user, record, is_new, email):
+    """Tie the account to the person in the directory, so a later sync finds it."""
     if record is None or record.object_id != user.pk:
         record, _ = ExternalRecord.objects.update_or_create(
             organization=organization,
@@ -87,25 +85,54 @@ def _sync_person(person, records, organization, source):
         # Some directories let people edit their own address, and an account's
         # mail goes there.
         raise ValueError(f"the address of {user.username} was changed; change it here by hand")
-    values = {
+    return record
+
+
+def _directory_values(user, person, record, email):
+    """What the directory says about the account."""
+    return {
         "email": email,
         "first_name": person.first_name[:150],
         "last_name": person.last_name[:150],
         "department": person.department[:100],
         "role": _role(user, person.role, ours=record.created),
     }
-    # What the directory leaves empty may have been filled in here.
-    changed = [name for name, value in values.items() if value and getattr(user, name) != value]
-    if record.deactivated:
-        # They are back. Somebody switched off here by hand stays off.
-        record.deactivated = False
-        record.save(update_fields=["deactivated"])
-        values["is_active"] = True
-        changed.append("is_active")
+
+
+def _reactivate_directory_account(record, values, changed):
+    """Switch an account back on that an earlier sync switched off."""
+    # They are back. Somebody switched off here by hand stays off.
+    record.deactivated = False
+    record.save(update_fields=["deactivated"])
+    values["is_active"] = True
+    changed.append("is_active")
+
+
+def _save_directory_changes(user, values, changed):
+    """Write only the fields that changed."""
     for name in changed:
         setattr(user, name, values[name])
     if changed:
         user.save(update_fields=[*changed, "updated_at"])
+
+
+def _sync_person(person, records, organization, source):
+    email = person.email.strip().lower()
+    validate_email(email)
+    record, user = _directory_account(person, records, email)
+    if user is not None and user.organization_id != organization.pk:
+        raise ValueError("the account is in another organization")
+
+    is_new = user is None
+    if is_new:
+        user = get_or_create_requester(email, organization=organization)
+    record = _link_directory_record(person, organization, source, user, record, is_new, email)
+    values = _directory_values(user, person, record, email)
+    # What the directory leaves empty may have been filled in here.
+    changed = [name for name, value in values.items() if value and getattr(user, name) != value]
+    if record.deactivated:
+        _reactivate_directory_account(record, values, changed)
+    _save_directory_changes(user, values, changed)
     if is_new:
         return "created"
     return "updated" if changed else "skipped"
