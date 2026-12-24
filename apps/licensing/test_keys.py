@@ -5,6 +5,7 @@ the rule a deployment lands on: the ``RELEASE_BUILD`` marker the published
 image carries, and the environment the bundled compose file gives a container.
 """
 
+import base64
 import os
 import shutil
 import subprocess
@@ -100,6 +101,13 @@ class TrustedPublicKeyTests(SimpleTestCase):
             ),
             keys.PRODUCTION_PUBLIC_KEY,
         )
+
+    def test_a_release_build_has_a_real_key_of_its_own(self):
+        # Empty would make every paid licence invalid; the development key would
+        # accept licences anyone with the development seed can sign.
+        key = base64.b64decode(keys.PRODUCTION_PUBLIC_KEY, validate=True)
+        self.assertEqual(len(key), 32)
+        self.assertNotEqual(keys.PRODUCTION_PUBLIC_KEY, keys.DEV_PUBLIC_KEY)
 
     def test_a_source_checkout_uses_the_env_key(self):
         self.assertEqual(
