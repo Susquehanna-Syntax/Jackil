@@ -1,0 +1,1 @@
+<span class="pill {% if profile.status == 'client' %}tc-mint{% elif profile.status == 'prospect' %}tc-lav{% elif profile.status == 'lead' %}tc-sky{% else %}off{% endif %}">{{ profile.get_status_display }}</span>

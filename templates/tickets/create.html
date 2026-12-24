@@ -34,7 +34,8 @@
 
     <div class="form-group">
       <label class="form-label" for="id_title">{% translate "Title" %}</label>
-      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" required>
+      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" data-duplicates-url="{% url 'tickets:ticket_duplicates' %}" required>
+      <p class="field-help" id="duplicate_hint" data-text="{% translate "Looks like an open ticket" %}:" role="status" hidden></p>
     </div>
 
     <div class="form-group">
@@ -47,6 +48,30 @@
     {% endfor %}
 
     {% if user.role != "customer" %}
+    {% translate "Yourself" as nobody %}
+    {% include "tickets/_requester.html" with person=chosen_requester %}
+
+    <details class="form-group"{% if new_contact_email or new_contact_name %} open{% endif %}>
+      <summary class="form-label">{% translate "Not in the list? Add a new contact" %}</summary>
+      <div class="form-group">
+        <label class="form-label" for="id_new_contact_name">{% translate "Name" %}</label>
+        <input type="text" name="new_contact_name" id="id_new_contact_name" class="form-input" value="{{ new_contact_name }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_new_contact_email">{% translate "Email" %}</label>
+        <input type="email" name="new_contact_email" id="id_new_contact_email" class="form-input" value="{{ new_contact_email }}">
+      </div>
+    </details>
+
+    <div class="form-group">
+      <label class="form-label" for="id_source">{% translate "Source" %}</label>
+      <select name="source" id="id_source" class="form-select">
+        <option value="web" {% if selected_source == "web" %}selected{% endif %}>{% translate "Web" %}</option>
+        <option value="phone" {% if selected_source == "phone" %}selected{% endif %}>{% translate "Phone" %}</option>
+        <option value="walk_in" {% if selected_source == "walk_in" %}selected{% endif %}>{% translate "Walk in" %}</option>
+      </select>
+    </div>
+
     <div class="form-group">
       <label class="form-label" for="id_priority">{% translate "Priority" %}</label>
       <select name="priority" id="id_priority" class="form-select">
@@ -54,6 +79,15 @@
         <option value="medium" selected>{% translate "Medium" %}</option>
         <option value="high">{% translate "High" %}</option>
         <option value="critical">{% translate "Critical" %}</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_ticket_type">{% translate "Type" %}</label>
+      <select name="ticket_type" id="id_ticket_type" class="form-select">
+        <option value="incident" {% if selected_type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+        <option value="request" {% if selected_type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+        <option value="change" {% if selected_type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
       </select>
     </div>
     {% endif %}
@@ -77,4 +111,5 @@
   </form>
 </div>
 <script src="{% static 'js/tickets-create.js' %}" defer></script>
+<script src="{% static 'js/requester-picker.js' %}" defer></script>
 {% endblock %}

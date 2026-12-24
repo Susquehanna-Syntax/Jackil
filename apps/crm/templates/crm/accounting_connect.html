@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Accounting" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:accounting' %}">← {% translate "Accounting" %}</a>
+<div class="page-title">{% blocktranslate %}Connect {{ service }}{% endblocktranslate %}</div>
+<section class="form-card crm-form">
+  <p>{% blocktranslate %}Sign in at {{ service }} with an account that manages your books, and pick one company. You choose what goes where afterwards; until then nothing is sent.{% endblocktranslate %}</p>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:accounting' %}" class="btn btn-outline">{% translate "Cancel" %}</a>
+    <a href="{{ url }}" rel="noreferrer" class="btn btn-lav">{% blocktranslate %}Continue to {{ service }}{% endblocktranslate %}</a>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% load i18n %}
+<h1 class="page-title">{% translate "How did we do?" %}</h1>
+{% if message %}<div class="message{% if done %} message-success{% endif %}" role="status">{{ message }}</div>
+{% else %}
+<form method="post" class="form-card">{% csrf_token %}
+  <p>{% blocktranslate %}Your rating: <strong>{{ score }} out of 5</strong>{% endblocktranslate %}</p>
+  <button type="submit" class="btn btn-lav">{% translate "Send rating" %}</button>
+</form>
+{% endif %}

@@ -287,7 +287,12 @@ def _strip_subject_tokens(subject, inbox):
 def find_ticket(parsed, inbox=None):
     """The ticket this email replies to, or None to open a new one: by what only
     people who were sent the thread know, else by its number."""
-    return _by_secret(parsed) or _by_number(parsed, inbox)
+    return _going_on_in(_by_secret(parsed) or _by_number(parsed, inbox))
+
+
+def _going_on_in(ticket):
+    """Mail to a merged ticket belongs on the one it was merged into."""
+    return ticket.merged_into or ticket if ticket else None
 
 
 def _by_secret(parsed):
@@ -427,8 +432,9 @@ def _add_cc(ticket, addresses):
 
 
 def ingest_email(raw_bytes, inbox=None):
+    from apps.tickets.events import ticket_replied
     from apps.tickets.models import Attachment, Ticket, TicketMessage
-    from apps.tickets.services import attachment_max_size, record_event
+    from apps.tickets.services import attachment_max_size, change_status_and_priority
 
     from .email_service import recipient_for
 
@@ -443,7 +449,7 @@ def ingest_email(raw_bytes, inbox=None):
 
     ticket = _by_secret(parsed)
     was_sent_the_thread = ticket is not None
-    ticket = ticket or _by_number(parsed, inbox)
+    ticket = _going_on_in(ticket or _by_number(parsed, inbox))
     automatic = is_automatic_reply(parsed)
     if ticket is None and automatic:
         # Automatic mail that isn't answering a ticket of ours is dropped: no
@@ -557,12 +563,11 @@ def ingest_email(raw_bytes, inbox=None):
         # back, so automatic mail never reopens.
         from_customer = not created_ticket and not automatic and not staff_note
         if from_customer and ticket.status in ("resolved", "closed"):
-            old_status = ticket.status
-            ticket.status = "open"
-            ticket.closed_at = None
-            ticket.save(update_fields=["status", "closed_at"])
-            record_event(ticket, requester, "status", "status", old_status, "open")
+            change_status_and_priority(ticket, requester, status="open")
         if from_customer:
+            ticket_replied.send(
+                sender=Ticket, ticket=ticket, author=requester, message=message, kind=message.kind
+            )
             from apps.notifications.email import email_assignees
 
             email_assignees(ticket, requester)

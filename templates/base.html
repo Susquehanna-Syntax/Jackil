@@ -54,6 +54,11 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       </a>
     {% endif %}
+    {% if user.role == "customer" and has_billing %}
+      <a href="{% url 'quotes:billing' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'quotes' %} active{% endif %}" data-tip="Billing">
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+      </a>
+    {% endif %}
       <a href="{% url 'notifications:list' %}" class="sidebar-icon{% if '/notifications/' in request.path %} active{% endif %}" data-tip="Notifications" style="position: relative;">
         <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
         {% if unread_notifications %}<span class="notif-badge">{{ unread_notifications }}</span>{% endif %}
@@ -90,6 +95,11 @@
       <a href="{% url 'projects:project_list' %}" class="sidebar-icon{% if '/projects/' in request.path %} active{% endif %}" data-tip="Projects">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>
         </a>
+    {% if has_crm %}
+      <a href="{% url 'crm:company_list' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Companies">
+          <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16"/><path d="M14 9h4a1 1 0 011 1v11"/><path d="M8 8h3M8 12h3M8 16h3"/></svg>
+        </a>
+    {% endif %}
       <a href="{% url 'items:item_list' %}" class="sidebar-icon{% if '/items/' in request.path %} active{% endif %}" data-tip="Dynamic Items">
           <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
         </a>

@@ -111,6 +111,7 @@ class BusinessGateTests(TestCase):
                 "audit_log",
                 "csat",
                 "white_label",
+                "crm",
             },
         )
 

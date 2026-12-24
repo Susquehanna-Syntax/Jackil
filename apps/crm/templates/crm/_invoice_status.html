@@ -1,0 +1,1 @@
+<span class="pill {% if invoice.state == "paid" %}tc-mint{% elif invoice.state == "overdue" %}tc-rose{% elif invoice.state == "sent" %}tc-sky{% elif invoice.state == "partial" %}tc-lemon{% else %}tc-lav{% endif %}">{{ invoice.state_name }}</span>

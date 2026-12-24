@@ -1,14 +1,17 @@
 import base64
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import timedelta
 from email.utils import make_msgid
 
+from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.utils import timezone
 
+from apps.tenancy.addresses import mailed_url
 from apps.tickets.models import TicketMessage
 from apps.tickets.recipients import join_addresses, split_addresses
 
@@ -49,6 +52,50 @@ def is_own_inbox(address):
     return Inbox.objects.filter(email_address__iexact=f"{local.split('+')[0]}@{domain}").exists()
 
 
+_BASE64_ATTACHMENT_PREFIX = "base64:"
+
+#: Graph takes requests up to 4 MB. A file in one is base64 inside base64, 1.8 times its size.
+GRAPH_ATTACHMENT_BUDGET = 2 * 1024 * 1024
+
+MIME_TYPE = re.compile(r"[\w!#$&^.+-]+/[\w!#$&^.+-]+", re.ASCII)
+
+
+def _encode_attachment(content):
+    if isinstance(content, str):
+        content = content.encode("utf-8")
+    return _BASE64_ATTACHMENT_PREFIX + base64.b64encode(content).decode("ascii")
+
+
+def _attach_reply_files(message, inbox, email):
+    """Attach the files of a staff reply, in upload order, as far as the budget
+    goes. The body names the others, with a link to the ticket."""
+    if message.kind not in ("reply", "outgoing_email"):
+        return
+    left = settings.OUTBOUND_ATTACHMENT_BUDGET
+    if inbox.uses_microsoft:
+        left = min(left, GRAPH_ATTACHMENT_BUDGET)
+    too_large = []
+    for attachment in message.attachments.order_by("created_at", "pk"):
+        size = attachment.file.size
+        if size > left:
+            too_large.append(attachment.original_name)
+            continue
+        left -= size
+        # The type comes from the uploader's browser. A malformed one would fail
+        # every attempt to send the reply.
+        mimetype = attachment.content_type
+        if not MIME_TYPE.fullmatch(mimetype):
+            mimetype = "application/octet-stream"
+        with attachment.file.open("rb") as file:
+            email.attach(attachment.original_name, file.read(), mimetype)
+    if too_large:
+        ticket = message.ticket
+        url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
+        email.body += "\n\nToo large to attach. Sign in to download:\n" + "\n".join(
+            f"{name}: {url}" for name in too_large
+        )
+
+
 def _build_message(message, inbox, to_addr):
     """Compose the reply: threading headers, signature and Message-ID. Opens
     no connection; the outbox worker is the only thing that sends."""
@@ -70,19 +117,19 @@ def _build_message(message, inbox, to_addr):
     _, _, domain = inbox.email_address.partition("@")
     headers["Message-ID"] = make_msgid(domain=domain or None)
 
-    body = message.body
-    if inbox.signature:
-        body = f"{body}\n\n--\n{inbox.signature}"
-
-    return EmailMultiAlternatives(
+    email = EmailMultiAlternatives(
         subject=subject,
-        body=body,
+        body=message.body,
         from_email=f"{inbox.name} <{inbox.email_address}>",
         to=[to_addr],
         cc=[a for a in split_addresses(ticket.cc) if a != to_addr.lower() and not is_own_inbox(a)],
         bcc=[a for a in split_addresses(message.bcc) if not is_own_inbox(a)],
         headers=headers,
     )
+    _attach_reply_files(message, inbox, email)
+    if inbox.signature:
+        email.body = f"{email.body}\n\n--\n{inbox.signature}"
+    return email
 
 
 def _email_for_row(row):
@@ -100,6 +147,10 @@ def _email_for_row(row):
     if row.html_body:
         email.attach_alternative(row.html_body, "text/html")
     for name, content, mimetype in row.attachments:
+        # Binary reply attachments are prefixed when stored as JSON. Scheduled
+        # reports continue to use plain text attachment content.
+        if isinstance(content, str) and content.startswith(_BASE64_ATTACHMENT_PREFIX):
+            content = base64.b64decode(content[len(_BASE64_ATTACHMENT_PREFIX) :])
         email.attach(name, content, mimetype)
     return email
 
@@ -155,8 +206,9 @@ def _finish(row, status, email_status):
     """Record a final outcome on the row and its ticket message. Written as
     updates: the ticket may have been deleted while the email was going out."""
     row.status = status
+    gone = {"body": "", "html_body": ""} if row.private else {}
     OutboundEmail.objects.filter(pk=row.pk).update(
-        status=status, last_error=row.last_error, sent_at=row.sent_at, attachments=[]
+        status=status, last_error=row.last_error, sent_at=row.sent_at, attachments=[], **gone
     )
     if row.message_id is not None:
         TicketMessage.objects.filter(pk=row.message_id).update(email_status=email_status)
@@ -207,6 +259,10 @@ def send_ticket_reply(message):
             subject=email.subject[:255],
             body=email.body,
             headers=email.extra_headers,
+            attachments=[
+                [name, _encode_attachment(content), mimetype]
+                for name, content, mimetype in email.attachments
+            ],
             status="queued",
             next_attempt_at=timezone.now(),
         )

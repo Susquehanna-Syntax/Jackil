@@ -3,35 +3,55 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import Department, User
 from apps.licensing.gates import business_page
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import by_link, staff_of
 from apps.tenancy.models import Organization
 from apps.ui.live import render_live
 from config.features import feature_enabled
 
 from . import permissions
+from .approvals import (
+    DECISIONS,
+    CannotDecide,
+    approval_for,
+    decide,
+    possible_approvers,
+    request_approval,
+)
+from .csat_links import read_rating_token
+from .duplicates import find_possible_duplicates
 from .events import ticket_department_changed
+from .family import close_children, open_children
 from .filters import filter_tickets, tag_matches
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
 from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
+    CLOSED_STATUSES,
     AttachmentTooLarge,
+    assign_to,
+    attachment_response,
     change_status_and_priority,
     post_message,
+    rate_ticket,
     record_event,
     record_system_event,
+    record_type_change,
+    set_assignees,
 )
 
 # Both ticket lists page at this size; the staff list used to stop at 50.
@@ -97,6 +117,56 @@ def _posted_department(request, departments):
     return int(posted)
 
 
+def _requester_queryset(organization):
+    """Who a ticket in *organization* can be for."""
+    if organization is None:
+        return User.objects.none()
+    member = Q(organization=organization) | Q(memberships__organization=organization)
+    return User.objects.filter(member, is_active=True).distinct()
+
+
+def _posted_requester(request, organization):
+    """The requester the form names, or None when it names nobody."""
+    posted = request.POST.get("requester")
+    if not posted:
+        return None
+    requester = None
+    if posted.isdecimal() and len(posted) < 19:
+        requester = _requester_queryset(organization).filter(pk=posted).first()
+    if requester is None:
+        raise ValueError("Choose a requester from the list.")
+    return requester
+
+
+def _chosen_requester(request):
+    """The person to show as chosen when a refused form comes back."""
+    try:
+        return _posted_requester(request, request.organization)
+    except ValueError:
+        return None
+
+
+def _new_contact_requester(request, organization):
+    """Create or reuse the customer named by the inline contact fields."""
+    name = request.POST.get("new_contact_name", "").strip()
+    email = request.POST.get("new_contact_email", "").strip().lower()
+    if not email:
+        raise ValueError("Enter an email address for the new contact.")
+    try:
+        validate_email(email)
+    except ValidationError:
+        raise ValueError("Enter a valid email address for the new contact.") from None
+
+    from apps.inbox.ingest import get_or_create_requester
+
+    requester = get_or_create_requester(email, name, organization=organization)
+    if not permissions.is_customer(requester):
+        raise ValueError("An agent or admin already uses this email address.")
+    if not _requester_queryset(organization).filter(pk=requester.pk).exists():
+        raise ValueError("This address cannot be used for a contact here.")
+    return requester
+
+
 @login_required
 def customer_tickets(request):
     tickets = (
@@ -135,7 +205,10 @@ def ticket_list(request):
         .prefetch_related("assigned_users")
     )
 
-    params = {key: request.GET.get(key, "") for key in ("status", "priority", "assigned", "search")}
+    params = {
+        key: request.GET.get(key, "")
+        for key in ("status", "priority", "type", "assigned", "search")
+    }
     tickets = filter_tickets(tickets, request.GET, request.user)
     total = tickets.count()
 
@@ -149,6 +222,9 @@ def ticket_list(request):
         "total": total,
         **params,
         "saved_views": saved_views,
+        "pickable_statuses": Ticket.PICKABLE_STATUSES,
+        "priorities": Ticket.PRIORITY_CHOICES,
+        "agents": staff_of(request.organization).filter(is_active=True).order_by("username"),
         "current_query": current_query,
     }
     return render_live(request, "tickets/list.html", "tickets/_results.html", ctx)
@@ -217,7 +293,16 @@ def ticket_detail(request, pk):
     if request.method == "POST":
         action = request.POST.get("action", "message")
         if action == "manage" and permissions.can_manage_ticket(request.user):
+            question = _ask_about_children(request, ticket, _wanted_status(request))
+            if question:
+                return question
             _handle_manage(request, ticket)
+            return redirect("tickets:ticket_detail", pk=pk)
+        if action == "approve":
+            _handle_decision(request, ticket)
+            return redirect("tickets:ticket_detail", pk=pk)
+        if action == "request_approval" and permissions.can_manage_ticket(request.user):
+            _handle_approval_request(request, ticket)
             return redirect("tickets:ticket_detail", pk=pk)
         # Default: post a message to the conversation.
         _handle_message(request, ticket)
@@ -241,6 +326,9 @@ def ticket_detail(request, pk):
         "messages_thread": thread,
         "can_edit": permissions.can_edit_ticket(request.user, ticket),
         "can_manage": permissions.can_manage_ticket(request.user),
+        "is_watching": permissions.is_staff(request.user)
+        and ticket.watchers.filter(pk=request.user.pk).exists(),
+        "watcher_count": ticket.watchers.count(),
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
         "copied_only": ", ".join(copied_only(ticket)) if permissions.is_staff(request.user) else "",
@@ -249,17 +337,55 @@ def ticket_detail(request, pk):
         "rating": rating,
         "escalate_projects": escalate_projects,
         "suggestions": _suggestions(ticket, request.user, request),
+        "merged_link": _merged_link(request, ticket),
         "can_rate": feature_enabled("csat")
+        and not ticket.merged_into_id
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
     if permissions.can_manage_ticket(request.user):
+        ctx["children"] = ticket.children.select_related("organization")
+        ctx["merged_from"] = ticket.merged_from.all()
         ctx["history"] = ticket.events.select_related("actor")
+        ctx["approvals"] = ticket.approvals.select_related("approver")
+        ctx["my_approval"] = approval_for(ticket, request.user)
+        if ticket.status not in CLOSED_STATUSES:
+            ctx["possible_approvers"] = possible_approvers(ticket)
         if feature_enabled("timetracking"):
             from apps.timetracking.views import ticket_time_context
 
             ctx.update(ticket_time_context(request.user, ticket))
+        if feature_enabled("crm") and not ticket.organization.is_default:
+            from apps.crm.access import sees_crm
+            from apps.crm.models import CompanyProfile
+
+            if sees_crm(request.user):
+                ctx["crm_company"] = CompanyProfile.of(ticket.organization)
     return render(request, "tickets/detail.html", ctx)
+
+
+def _merged_link(request, ticket):
+    """The ticket this one went on in, if the reader may know which."""
+    target = ticket.merged_into
+    if target is None or not permissions.can_view_ticket(request.user, target):
+        return None
+    if permissions.is_customer(request.user) and not settings.SHOW_MERGED_LINK_TO_CUSTOMERS:
+        return None
+    return target
+
+
+@login_required
+@require_POST
+def ticket_watch(request, pk):
+    """Start or stop following a ticket's replies. For staff."""
+    ticket = _ticket_or_404(request, pk)
+    if not permissions.is_staff(request.user):
+        raise PermissionDenied
+    if ticket.watchers.filter(pk=request.user.pk).exists():
+        ticket.watchers.remove(request.user)
+    else:
+        ticket.watchers.add(request.user)
+    return redirect("tickets:ticket_detail", pk=pk)
 
 
 def _suggestions(ticket, user, request=None):
@@ -283,13 +409,17 @@ def _suggestions(ticket, user, request=None):
 
 def _handle_message(request, ticket):
     """Create a reply or internal note from the composer form."""
+    if ticket.merged_into_id:
+        messages.error(request, "This ticket was merged into another one; write there.")
+        return
     body = request.POST.get("body", "").strip()
     files = request.FILES.getlist("attachments")
     kind = request.POST.get("message_kind", "reply")
     # Only agents/admins may post internal notes.
     if kind == "note" and not permissions.can_post_internal(request.user):
         kind = "reply"
-    if not body and not files:
+    macros = _posted_macros(request)
+    if not body and not files and not macros:
         return
     bcc = []
     try:
@@ -298,18 +428,53 @@ def _handle_message(request, ticket):
             ticket.cc = join_addresses(clean_addresses(request.POST["cc"]))
         if kind == "reply" and permissions.is_staff(request.user):
             bcc = clean_addresses(request.POST.get("bcc", ""))
-        post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+        # The message and what its macros do: both or neither.
+        with transaction.atomic():
+            if body or files:
+                post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+                ticket.save(update_fields=["cc", "updated_at"])
+            _apply_macros(macros, ticket, request.user)
     except ValidationError as exc:
         messages.error(request, f"Reply not sent. {exc.messages[0]}")
         return
     except AttachmentTooLarge as exc:
         messages.error(request, f"Attachment '{exc.name}' exceeds the size limit.")
         return
-    ticket.save(update_fields=["cc", "updated_at"])
-    if kind == "note":
+    if not body and not files:
+        messages.success(request, f"Ticket {ticket.display_key} updated.")
+    elif kind == "note":
         messages.success(request, "Internal note added.")
     else:
         messages.success(request, "Reply posted.")
+
+
+def _macros_of(request):
+    """The macros this agent can use."""
+    from apps.automation.models import Macro
+
+    own = Macro.objects.for_org(request.organization)
+    return own.filter(Q(is_shared=True) | Q(created_by=request.user))
+
+
+def _posted_macros(request):
+    """The macros in the message that change the ticket."""
+    wanted = [pk for pk in request.POST.getlist("macro") if pk.isdecimal() and len(pk) < 19]
+    if (
+        not wanted
+        or not permissions.can_manage_ticket(request.user)
+        or not feature_enabled("automation")
+    ):
+        return []
+    return list(_macros_of(request).filter(pk__in=wanted))
+
+
+def _apply_macros(macros, ticket, actor):
+    from apps.automation.macros import apply_macro
+
+    was_done = ticket.status in CLOSED_STATUSES
+    changed = [apply_macro(macro, ticket, actor) for macro in macros]
+    if any(changed) and not was_done and ticket.status in CLOSED_STATUSES:
+        notify_requester_resolution(ticket, actor)
 
 
 def _manage_assignees(request, ticket):
@@ -329,34 +494,10 @@ def _manage_assignees(request, ticket):
     # on the ticket may stay.
     after = set(staff_of(request.organization).filter(pk__in=ids).values_list("pk", flat=True))
     after |= before & set(ids)
-    if after == before:
-        return
-    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
-    old_usernames = ", ".join(usernames.all())
-    ticket.assigned_users.set(after)
-    record_event(
-        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
-    )
-    names = (
-        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
-    )
-    record_system_event(ticket, actor, f"Assignees set to {names}")
-
-    from apps.notifications.email import email_assigned
-    from apps.notifications.service import notify
-
-    added = User.objects.filter(pk__in=after - before)
-    if added:
-        email_assigned(ticket, added, actor)
-        notify(
-            added,
-            f"You were assigned to “{ticket.title}”",
-            actor=actor,
-            ticket=ticket,
-        )
+    set_assignees(ticket, after, actor)
 
 
-def _notify_requester_resolution(ticket, actor):
+def notify_requester_resolution(ticket, actor):
     """Tell the requester their ticket is done. The acting agent gets nothing;
     they are the one who closed it."""
     from apps.notifications.service import notify
@@ -365,22 +506,75 @@ def _notify_requester_resolution(ticket, actor):
     notify(ticket.created_by, f'{verb}: "{ticket.title}"', actor=actor, ticket=ticket)
 
 
+def _handle_decision(request, ticket):
+    """The answer of somebody who was asked to approve the ticket."""
+    approval = approval_for(ticket, request.user)
+    decision = request.POST.get("decision")
+    if decision not in DECISIONS:
+        messages.error(request, "Choose whether you approve it.")
+        return
+    try:
+        if approval is None:
+            raise CannotDecide("This ticket is not waiting for your approval.")
+        decide(approval, request.user, decision, request.POST.get("comment", ""))
+    except CannotDecide as exc:
+        messages.error(request, str(exc))
+        return
+    messages.success(request, f"Ticket {ticket.display_key} {decision}.")
+
+
+def _handle_approval_request(request, ticket):
+    chosen = [pk for pk in request.POST.getlist("approvers") if pk.isdecimal() and len(pk) < 19]
+    mode = "all" if request.POST.get("approval_mode") == "all" else "any"
+    people = possible_approvers(ticket).filter(pk__in=chosen)
+    if not people:
+        messages.error(request, "Choose who has to approve it.")
+        return
+    if request_approval(ticket, people, request.user, mode):
+        messages.success(request, f"Ticket {ticket.display_key} waits for approval.")
+    else:
+        messages.error(request, "They were asked already, or the ticket is finished.")
+
+
+def _wanted_status(request):
+    """The status the manage panel asks for. Resolve and Close are one-click
+    actions; they win over the status select, which always posts one."""
+    if request.POST.get("close"):
+        return "closed"
+    if request.POST.get("resolve"):
+        return "resolved"
+    return request.POST.get("status", "")
+
+
+def _ask_about_children(request, ticket, status):
+    """The page that asks what to do with open children, when this change would
+    finish their parent. None once it was answered, or if there is no need."""
+    if status not in CLOSED_STATUSES or ticket.status in CLOSED_STATUSES:
+        return None
+    if request.POST.get("override") or request.POST.get("close_children"):
+        return None
+    children = open_children(ticket)
+    if not children:
+        return None
+    posted = [
+        (name, value)
+        for name, values in request.POST.lists()
+        if name != "csrfmiddlewaretoken"
+        for value in values
+    ]
+    ctx = {"ticket": ticket, "children": children, "posted": posted, "status": status}
+    return render(request, "tickets/close_parent.html", ctx)
+
+
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
-    # Resolve/Close are one-click actions in the manage panel; they win over
-    # the status select, which always posts the ticket's current status. The
-    # service treats a blank (or absent) value as "no change". Reject bad ones
-    # before anything is mutated, so the whole change — assignees and due date
-    # included — is a no-op.
-    if request.POST.get("close"):
-        new_status = "closed"
-    elif request.POST.get("resolve"):
-        new_status = "resolved"
-    else:
-        new_status = request.POST.get("status", "")
+    # The service treats a blank (or absent) value as "no change". Reject bad
+    # ones before anything is mutated, so the whole change — assignees and due
+    # date included — is a no-op.
+    new_status = _wanted_status(request)
     new_priority = request.POST.get("priority", "")
-    if new_status and new_status not in dict(Ticket.STATUS_CHOICES):
+    if new_status and new_status not in dict(ticket.status_options):
         messages.error(request, f"Invalid status: {new_status}")
         return
     if new_priority and new_priority not in dict(Ticket.PRIORITY_CHOICES):
@@ -415,8 +609,10 @@ def _handle_manage(request, ticket):
     status_changed, _ = change_status_and_priority(
         ticket, actor, status=new_status, priority=new_priority
     )
+    if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
+        close_children(ticket, actor)
     if status_changed and not was_resolved and new_status in ("resolved", "closed"):
-        _notify_requester_resolution(ticket, actor)
+        notify_requester_resolution(ticket, actor)
     messages.success(request, f"Ticket {ticket.display_key} updated.")
 
 
@@ -432,14 +628,7 @@ def attachment_download(request, pk):
     # ones on tickets they can view.
     if not permissions.can_download_attachment(request.user, attachment):
         raise Http404
-    try:
-        return FileResponse(
-            attachment.file.open("rb"),
-            as_attachment=True,
-            filename=attachment.original_name,
-        )
-    except FileNotFoundError as exc:
-        raise Http404 from exc
+    return attachment_response(attachment)
 
 
 @login_required
@@ -456,6 +645,12 @@ def ticket_create(request):
         forms = list(active_forms(request.organization))
         form_slug = request.POST.get("form_slug") or request.GET.get("form", "")
         selected_form = get_form(form_slug, request.organization) if form_slug else None
+
+    ticket_type = selected_form.ticket_type if selected_form else "incident"
+    if permissions.is_staff(request.user):
+        posted_type = request.POST.get("ticket_type")
+        if posted_type in dict(Ticket.TYPE_CHOICES):
+            ticket_type = posted_type
 
     status = 200
     field_values = {}
@@ -481,6 +676,30 @@ def ticket_create(request):
                 status = 400
                 field_values = cleaned
 
+        created_by = request.user
+        logged_by = None
+        source = "web"
+        if title and description and status == 200:
+            try:
+                if permissions.is_staff(request.user):
+                    requester = _posted_requester(request, request.organization)
+                    if requester is None and (
+                        request.POST.get("new_contact_name", "").strip()
+                        or request.POST.get("new_contact_email", "").strip()
+                    ):
+                        requester = _new_contact_requester(request, request.organization)
+                    if requester is None:
+                        requester = request.user
+                    created_by = requester
+                    if requester.pk != request.user.pk:
+                        logged_by = request.user
+                    source = request.POST.get("source", "web")
+                    if source not in {"web", "phone", "walk_in"}:
+                        source = "web"
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                status = 400
+
         if title and description and status == 200:
             if selected_form is not None and selected_form.department_id:
                 department_id = selected_form.department_id
@@ -492,21 +711,33 @@ def ticket_create(request):
             ):
                 priority = "medium"
 
-            with transaction.atomic(), deferred_ticket_created():
-                ticket = Ticket.objects.create(
-                    title=title,
-                    description=description,
-                    priority=priority,
-                    created_by=request.user,
-                    department_id=department_id,
-                    organization=request.organization or Organization.default(),
-                )
-                if permissions.is_staff(request.user):
-                    ticket.tags.set(Tag.from_text(request.POST.get("tags")))
-                if selected_form is not None:
-                    from apps.customfields.service import save_cleaned_values
+            with transaction.atomic():
+                with deferred_ticket_created():
+                    ticket = Ticket.objects.create(
+                        title=title,
+                        description=description,
+                        priority=priority,
+                        ticket_type=ticket_type,
+                        created_by=created_by,
+                        logged_by=logged_by,
+                        source=source,
+                        department_id=department_id,
+                        organization=request.organization or Organization.default(),
+                    )
+                    if permissions.is_staff(request.user):
+                        ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+                    if selected_form is not None:
+                        from apps.customfields.service import save_cleaned_values
 
-                    save_cleaned_values(ticket, cleaned)
+                        save_cleaned_values(ticket, cleaned)
+                # After the rules for a new ticket, which may ask people too.
+                if selected_form is not None and selected_form.approval_required:
+                    request_approval(
+                        ticket,
+                        selected_form.approvers.all(),
+                        request.user,
+                        mode=selected_form.approval_mode,
+                    )
             messages.success(request, f"Ticket {ticket.display_key} created successfully.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
         else:
@@ -517,8 +748,15 @@ def ticket_create(request):
         "departments": departments,
         "request_forms": forms,
         "selected_form": selected_form,
+        "selected_type": ticket_type,
         "form_fields": selected_form.ordered_fields() if selected_form else [],
         "field_values": field_values,
+        "chosen_requester": _chosen_requester(request)
+        if permissions.is_staff(request.user)
+        else None,
+        "selected_source": request.POST.get("source", "web"),
+        "new_contact_name": request.POST.get("new_contact_name", ""),
+        "new_contact_email": request.POST.get("new_contact_email", ""),
         # The Help center's "Open a ticket about ..." carries the search over.
         "prefill_title": (request.POST.get("title") or request.GET.get("title") or "")[:200],
         "prefill_description": request.POST.get("description", ""),
@@ -543,20 +781,41 @@ def ticket_edit(request, pk):
         if permissions.is_staff(request.user):
             status = request.POST.get("status", ticket.status)
             priority = request.POST.get("priority", ticket.priority)
-            if status not in dict(Ticket.STATUS_CHOICES):
+            ticket_type = request.POST.get("ticket_type", ticket.ticket_type)
+            if status not in dict(ticket.status_options):
                 messages.error(request, f"Invalid status: {status}")
                 return _render_edit_page(ticket, departments, request, status=400)
+            question = _ask_about_children(request, ticket, status)
+            if question:
+                return question
             if priority not in dict(Ticket.PRIORITY_CHOICES):
                 messages.error(request, f"Invalid priority: {priority}")
+                return _render_edit_page(ticket, departments, request, status=400)
+            if ticket_type not in dict(Ticket.TYPE_CHOICES):
+                messages.error(request, f"Invalid ticket type: {ticket_type}")
                 return _render_edit_page(ticket, departments, request, status=400)
             try:
                 department_id = _posted_department(request, departments)
             except ValueError:
                 messages.error(request, "Pick a department from the list.")
                 return _render_edit_page(ticket, departments, request, status=400)
+            old_requester = ticket.created_by
+            new_requester = None
+            # The current one may have left since, which is no reason to refuse the edit.
+            if request.POST.get("requester") != str(ticket.created_by_id):
+                try:
+                    new_requester = _posted_requester(request, request.organization)
+                except ValueError as exc:
+                    messages.error(request, str(exc))
+                    return _render_edit_page(ticket, departments, request, status=400)
 
             ticket.title = title
             ticket.description = desc
+            if new_requester:
+                ticket.created_by = new_requester
+                # The address the ticket came from is the old requester's: replies went there.
+                ticket.requester_email = ""
+            old_type, ticket.ticket_type = ticket.ticket_type, ticket_type
             # Before the save below, whose signals run rules that read the tags.
             ticket.tags.set(Tag.from_text(request.POST.get("tags")))
             old_department = ticket.department_id
@@ -565,6 +824,15 @@ def ticket_edit(request, pk):
             # Saves the instance (so the assignments above go in too), records
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
+            record_type_change(ticket, request.user, old_type)
+            if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
+                close_children(ticket, request.user)
+            if new_requester:
+                record_system_event(
+                    ticket,
+                    request.user,
+                    f"Requester changed from {old_requester} to {new_requester}",
+                )
             if ticket.department_id != old_department:
                 ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
         else:
@@ -587,19 +855,6 @@ def _render_edit_page(ticket, departments, request, status=200):
     )
 
 
-def _record_assignee_event(ticket, actor, before, after):
-    if before == after:
-        return
-    record_event(
-        ticket,
-        actor,
-        "assignee",
-        "assigned_to",
-        before.username if before else "",
-        after.username if after else "",
-    )
-
-
 @login_required
 def ticket_assign(request, pk):
     ticket = _ticket_or_404(request, pk)
@@ -614,36 +869,20 @@ def ticket_assign(request, pk):
         # assigned_users is what the header and the lists render; assigned_to
         # stays as the lead for filters, SLA and load reports. Assigning moves
         # the whole assignment to the new agent; unassigning clears both.
-        previous = ticket.assigned_to
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
-            ticket.assigned_to = target
-            # An M2M write on an unsaved row is buffered and then dropped by
-            # save(), so the row has to exist before set().
-            ticket.save()
-            ticket.assigned_users.set([target])
-            _record_assignee_event(ticket, request.user, previous, target)
-            record_system_event(
-                ticket,
-                request.user,
-                f"Assigned to {target.get_full_name() or target.username}",
-            )
-            from apps.notifications.email import email_assigned
-            from apps.notifications.service import notify
-
-            email_assigned(ticket, [target], request.user)
-            notify(
-                target, f"You were assigned to “{ticket.title}”", actor=request.user, ticket=ticket
-            )
+            assign_to(ticket, target, request.user)
             messages.success(
                 request,
                 f"Ticket {ticket.display_key} assigned to {target.get_full_name() or target.username}.",
             )
         else:
+            previous = ticket.assigned_to
             ticket.assigned_to = None
             ticket.save(update_fields=["assigned_to"])
             ticket.assigned_users.clear()
-            _record_assignee_event(ticket, request.user, previous, None)
+            if previous:
+                record_event(ticket, request.user, "assignee", "assigned_to", previous.username, "")
             messages.success(request, f"Ticket {ticket.display_key} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
@@ -653,33 +892,90 @@ def ticket_assign(request, pk):
 
 
 @login_required
+def ticket_duplicates(request):
+    """Open tickets that look like the one being written, as a hint."""
+    requester = request.user
+    if permissions.is_staff(request.user) and request.GET.get("requester", "").isdecimal():
+        people = _requester_queryset(request.organization)
+        requester = get_object_or_404(people, pk=request.GET["requester"])
+    found = find_possible_duplicates(
+        requester, request.GET.get("title", "")[:255], request.organization
+    )
+    return JsonResponse(
+        {
+            "tickets": [
+                {
+                    "id": ticket.pk,
+                    "key": ticket.display_key,
+                    "title": ticket.title,
+                    "url": reverse("tickets:ticket_detail", args=[ticket.pk]),
+                }
+                for ticket in found
+            ]
+        }
+    )
+
+
+@login_required
 def user_search(request):
-    # Assignee picker data: staff accounts only, and only for staff.
+    # The default is the assignee picker: staff accounts only, and only for staff.
+    # ?requester=1 finds anyone in the organization a ticket can be for.
     if not permissions.can_manage_ticket(request.user):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()
-    agents = staff_of(request.organization)
+    if request.GET.get("requester") == "1":
+        users = _requester_queryset(request.organization)
+    else:
+        users = staff_of(request.organization)
 
     if query:
-        agents = agents.filter(
+        users = users.filter(
             Q(username__icontains=query)
             | Q(first_name__icontains=query)
             | Q(last_name__icontains=query)
             | Q(email__icontains=query)
         )
 
-    agents = agents.values(
+    users = users.values(
         "pk", "username", "first_name", "last_name", "email", "role", "avatar_color", "department"
     )
-    result = list(agents)
+    # There can be thousands of customers; the picker asks again as you type.
+    result = list(users.order_by("username")[:20] if "requester" in request.GET else users)
     return JsonResponse({"users": result})
+
+
+@by_link
+@require_http_methods(["GET", "POST"])
+def ticket_rate_link(request, token):
+    """Rate from the email, without an account: the signed link is the permission.
+    Opening it only asks, because mail scanners open every link."""
+
+    def page(status=200, **context):
+        answer = render(request, "tickets/rate_link.html", context, status=status)
+        answer["Referrer-Policy"] = "same-origin"
+        return answer
+
+    if not feature_enabled("csat"):
+        return page(message="Ratings are not being collected.")
+    try:
+        pk, score = read_rating_token(token)
+    except signing.BadSignature:
+        return page(400, message="This link is not valid any more.")
+    # In whatever organization a signed-in reader happens to be.
+    ticket = Ticket.objects.filter(pk=pk).first()
+    if ticket is None:
+        return page(400, message="This link is not valid any more.")
+    if ticket.status not in CLOSED_STATUSES:
+        return page(message="This ticket is open again. You can rate it once it is resolved.")
+    if request.method == "GET":
+        return page(score=score)
+    rate_ticket(ticket, score)
+    return page(message="Thank you for your rating.", done=True)
 
 
 @login_required
 def ticket_rate(request, pk):
     """Customer rates a resolved/closed ticket (CSAT)."""
-    from .models import TicketRating
-
     ticket = _ticket_or_404(request, pk)
     if ticket.created_by_id != request.user.id or ticket.status not in ("resolved", "closed"):
         return redirect("tickets:ticket_detail", pk=pk)
@@ -692,14 +988,7 @@ def ticket_rate(request, pk):
         except ValueError:
             score = 0
         if 1 <= score <= 5:
-            TicketRating.objects.update_or_create(
-                ticket=ticket,
-                defaults={
-                    "score": score,
-                    "comment": request.POST.get("comment", "").strip(),
-                    "created_by": request.user,
-                },
-            )
+            rate_ticket(ticket, score, comment=request.POST.get("comment", "").strip())
             messages.success(request, "Thanks for your feedback!")
     return redirect("tickets:ticket_detail", pk=pk)
 
@@ -835,8 +1124,25 @@ def macro_list(request):
 
     if not feature_enabled("automation"):
         return JsonResponse({"macros": []})
-    from apps.automation.models import Macro
+    return JsonResponse({"macros": list(_macros_of(request).values("id", "name", "body"))})
 
-    own = Macro.objects.for_org(request.organization)
-    macros = own.filter(Q(is_shared=True) | Q(created_by=request.user)).values("id", "name", "body")
-    return JsonResponse({"macros": list(macros)})
+
+@login_required
+def macro_render(request):
+    """Render one of the current agent's macros for a ticket they can view."""
+    if not permissions.is_staff(request.user):
+        raise PermissionDenied
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=405)
+
+    from apps.automation.macros import describe, render_macro
+
+    wanted = [request.GET.get(name, "") for name in ("macro", "ticket")]
+    if not all(pk.isdecimal() and len(pk) < 19 for pk in wanted):
+        raise Http404
+    macro = get_object_or_404(_macros_of(request), pk=wanted[0])
+    ticket = _ticket_or_404(request, wanted[1])
+    if not permissions.can_view_ticket(request.user, ticket):
+        raise PermissionDenied
+    body, unknown = render_macro(macro.body, ticket, request.user)
+    return JsonResponse({"body": body, "unknown": unknown, "does": describe(macro)})

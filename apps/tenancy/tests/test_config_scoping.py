@@ -277,7 +277,7 @@ class ConsoleTests(TwoOrganizations):
             "reqform_create": (RequestForm, {"name": "New", "order": 0}),
             "webhook_create": (
                 Webhook,
-                {"name": "New", "url": "https://x.com", "event": "ticket.created"},
+                {"name": "New", "url": "https://x.com", "events": "ticket.created"},
             ),
         }
         for name, (model, body) in posts.items():

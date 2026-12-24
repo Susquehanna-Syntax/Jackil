@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ invoice.name }}{% if own.name %} — {{ own.name }}{% endif %}{% endblock %}
+
+{% block content %}<div class="crm-form crm-wide">{% include "crm/public/_invoice.html" %}</div>{% endblock %}
+{% block auth_content %}<main class="crm-public">{% include "crm/public/_invoice.html" %}</main>{% endblock %}

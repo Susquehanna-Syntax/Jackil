@@ -8,6 +8,13 @@ from .models import Organization
 STAFF_ROLES = ("agent", "admin")
 
 
+def by_link(view):
+    """Mark a page whose signed link is all the permission it takes. Somebody who
+    is signed in elsewhere sees it as a visitor does, not a 404. Outermost."""
+    view.by_link = True
+    return view
+
+
 def organizations_for(user):
     """A customer's one home; for staff, their home and every membership. Whoever
     came with an API key is in the key's organization and no other."""

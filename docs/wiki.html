@@ -387,11 +387,15 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
             <tr><td><code>JACKIL_ALLOWED_HOSTS</code></td><td><code>localhost,127.0.0.1</code></td><td>Comma-separated host names Jackil answers to. A request for any other <code>Host</code> gets a 400. Include every name people (and your proxy) use.</td></tr>
             <tr><td><code>CSRF_TRUSTED_ORIGINS</code></td><td><em>empty</em></td><td>Comma-separated origins, <strong>scheme included</strong>, that may POST (sign in, reply, save). Required whenever Jackil is reached on anything but <code>localhost</code>, for example <code>https://help.acme.com</code>. Without it every form fails with <em>Origin checking failed</em>.</td></tr>
             <tr><td><code>SITE_URL</code></td><td><code>http://localhost:8000</code></td><td>The public base URL used to build links in outbound email (ticket links, password resets). Set it to the address customers open.</td></tr>
+            <tr><td><code>CRM_CURRENCY</code></td><td><code>USD</code></td><td>The currency of every amount in the CRM (SQSY Business), as a three-letter code. Changing it later converts nothing.</td></tr>
+            <tr><td><code>QBO_CLIENT_ID</code>, <code>QBO_CLIENT_SECRET</code></td><td><em>empty</em></td><td>Your Intuit app, for sending CRM invoices and payments to QuickBooks Online (SQSY Business). Needs <code>OAUTH_REDIRECT_BASE</code>; register <code>/crm/settings/accounting/callback/</code> on it as the redirect address. Set <code>QBO_SANDBOX=1</code> with development keys.</td></tr>
+            <tr><td><code>XERO_CLIENT_ID</code>, <code>XERO_CLIENT_SECRET</code></td><td><em>empty</em></td><td>The same for Xero.</td></tr>
             <tr><td><code>MFA_PUBLIC_URL</code></td><td><em>empty</em></td><td>The https address people open Jackil at. Security keys and passkeys are bound to it and work only when it is set; TOTP codes work without it.</td></tr>
             <tr><td><code>MAIL_FAILURE_LIMIT</code></td><td><code>5</code></td><td>Polls an inbound message may fail on before <code>poll_inbox</code> moves it to <code>MAIL_FAILED_FOLDER</code> and notifies admins. Other messages keep importing meanwhile.</td></tr>
             <tr><td><code>MAIL_FAILED_FOLDER</code></td><td><code>Jackil/Failed</code></td><td>IMAP folder for mail that could not be imported; created if missing.</td></tr>
             <tr><td><code>MAIL_POLL_LOCK_SECONDS</code></td><td><code>1800</code></td><td>How long one poll holds an inbox, so overlapping cron runs never fetch the same mail. A poll that died stops blocking after this.</td></tr>
             <tr><td><code>MAX_ATTACHMENT_SIZE</code></td><td><code>26214400</code></td><td>Largest ticket attachment in bytes (25 MB). Your reverse proxy's body limit must be at least this.</td></tr>
+            <tr><td><code>OUTBOUND_ATTACHMENT_BUDGET</code></td><td><code>20971520</code></td><td>Most bytes of files on one email to a customer (20 MB). Files past it are linked in the email. Microsoft 365 inboxes carry 2 MB at most.</td></tr>
             <tr><td><code>SECURE_COOKIES</code></td><td><em>on when <code>JACKIL_DEBUG</code> is off</em></td><td>Sends the session and CSRF cookies over https only. Set <code>0</code> if people reach Jackil over plain http; otherwise nobody can sign in.</td></tr>
             <tr><td><code>HSTS_SECONDS</code></td><td><code>0</code></td><td>Tells browsers to use https only for this many seconds. Leave it off until https works on every address; a browser that has seen it will refuse http. <code>HSTS_INCLUDE_SUBDOMAINS=1</code> extends it to subdomains.</td></tr>
             <tr><td><code>LOG_LEVEL</code></td><td><code>INFO</code></td><td>How much goes to the container log.</td></tr>
@@ -638,10 +642,20 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
           <tbody>
             <tr>
               <td><span class="badge badge-rose">Critical</span> <span class="badge badge-peach">High</span> <span class="badge badge-sky">Medium</span> <span class="badge badge-mint">Low</span></td>
-              <td>Open → In&nbsp;Progress → Pending → Resolved → Closed</td>
+              <td>Open → In&nbsp;Progress → Pending → Resolved → Closed; <em>Awaiting approval</em> while people decide</td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="prose">
+        <h3>Several tickets at once</h3>
+        <p>Check tickets in the list to change their status, priority or assignee, add a tag, or merge them. Tickets that were merged, or that have open child tickets, are skipped when you close many at once.</p>
+        <p><strong>Merge</strong> moves the messages, files, logged time and tags to the ticket that stays and closes the others. Email replies to them arrive on the ticket that stays. If the tickets are from different people, you have to confirm that they may read each other&rsquo;s messages; the others are then added to CC. A merge cannot be undone.</p>
+        <p><strong>Split</strong> moves the messages you choose to a new ticket for the same requester.</p>
+        <p>A ticket can be a <strong>child</strong> of another one. When you resolve or close a parent, Jackil asks whether its open children should be finished too. Rules, macros and the API do not ask.</p>
+        <h3>Approvals</h3>
+        <p><strong>Ask for approval</strong> on a ticket and choose who decides: one of them, or everybody. A request form can require approval for each of its tickets, and an automation rule can ask with <code>request_approval</code>. The SLA clock stands still until they answer. Approved or rejected, the ticket is then open again and its requester and assignees are told. Only staff can approve, nobody approves their own request, and staff who change the status earlier move the ticket on without the approval; the ticket&rsquo;s conversation says so.</p>
+        <p>The ticket list can show what is <strong>waiting for my approval</strong>.</p>
       </div>
       <div class="callout callout-tip">
         <div class="callout-icon">✓</div>
@@ -745,7 +759,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-title">Automation &amp; <span style="color:var(--mint)">Macros</span></div>
       <div class="section-desc">Rules that react to ticket events, and canned responses for agents.</div>
       <div class="prose">
-        <p><strong>Automation rules</strong> match conditions (fields on the ticket) against a trigger — <code>on_create</code>, <code>on_reply</code>, or <code>on_status_change</code> — and apply actions such as setting priority, assigning, or tagging. <code>send_email</code> writes to the requester, the assignee or an address; <code>webhook</code> posts JSON to a URL. Both accept placeholders such as <code>{{ticket.key}}</code>, and note the result on the ticket. Rule webhooks are not signed: put a token in the URL if the receiver needs one. <strong>Macros</strong> are reusable canned replies an agent inserts into the composer; they can be personal or shared.</p>
+        <p><strong>Automation rules</strong> match conditions (fields on the ticket) against a trigger — <code>on_create</code>, <code>on_reply</code>, or <code>on_status_change</code> — and apply actions such as setting priority, assigning, or tagging. <code>send_email</code> writes to the requester, the assignee or an address; <code>webhook</code> posts JSON to a URL. Both accept placeholders such as <code>{{ticket.key}}</code>, and note the result on the ticket. Rule webhooks are not signed: put a token in the URL if the receiver needs one. <strong>Macros</strong> are reusable canned replies an agent inserts into the composer; they can be personal or shared. A macro takes the same placeholders, filled in for the ticket when it is inserted, such as <code>{{requester.first_name}}</code>.</p>
       </div>
       <div class="code-block"><span class="code-label">rule</span><pre><span class="hl-keyword">WHEN</span> on_create
 <span class="hl-keyword">IF</span>   priority <span class="hl-cmd">==</span> <span class="hl-string">"critical"</span>
@@ -791,6 +805,11 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
             <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/tickets/{id}/</code></td><td>Retrieve one ticket.</td></tr>
             <tr><td><span class="api-method m-patch">PATCH</span></td><td><code>/api/v1/tickets/{id}/</code></td><td>Update a ticket.</td></tr>
             <tr><td><span class="api-method m-post">POST</span></td><td><code>/api/v1/tickets/{id}/messages/</code></td><td>Post a reply or note.</td></tr>
+            <tr><td><span class="api-method m-post">POST</span></td><td><code>/api/v1/tickets/{id}/attachments/</code></td><td>Add <code>files</code> in an internal note, or in a reply with <code>kind=reply</code>.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/attachments/{id}/</code></td><td>Download a file.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/departments/</code>, <code>/api/v1/users/</code></td><td>Departments and active accounts. Only admins get email addresses.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/kb/articles/</code></td><td>Published help center articles.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/items/</code></td><td>Items; <code>?kind=</code> takes the slug of a kind.</td></tr>
           </tbody>
         </table>
       </div>
@@ -800,7 +819,15 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="code-block"><span class="code-label">bash</span><pre>curl <span class="hl-flag">-H</span> <span class="hl-string">"Authorization: Api-Key &lt;key&gt;"</span> \
      <span class="hl-string">"https://help.acme.com/api/v1/tickets/?page_size=50&amp;status=open"</span></pre></div>
       <div class="prose"><h3>Webhooks</h3>
-        <p>Register a webhook URL in the console to receive a POST when a ticket event fires — <code>ticket.created</code> and <code>ticket.updated</code>. Payloads carry the event name and ticket data, so you can wire Jackil into Slack, PagerDuty, or your own systems.</p>
+        <p>Register a webhook URL in the console to receive a POST when something happens to a ticket. Choose any of the events below, or every event. Payloads carry the event name, the ticket and what changed, so you can wire Jackil into Slack, PagerDuty, or your own systems.</p>
+        <ul>
+          <li><code>ticket.created</code></li>
+          <li><code>ticket.replied</code>: a public reply, from the customer or from staff, with its <code>message.id</code> but not its text</li>
+          <li><code>ticket.status_changed</code> and <code>ticket.priority_changed</code>, with <code>change.from</code> and <code>change.to</code></li>
+          <li><code>ticket.rated</code>, with <code>rating.score</code> and <code>rating.comment</code></li>
+          <li><code>sla.breached</code>, with the missed <code>targets</code>; if this raised the priority, the ticket shows the new one</li>
+          <li><code>ticket.updated</code>: the old name of <code>ticket.status_changed</code>, for webhooks that already use it</li>
+        </ul>
         <p>Redirects are not followed. Webhooks of organizations other than the default one, and those of automation rules, cannot reach this server's own network unless <code>AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1</code>; the addresses clouds use to hand out credentials are refused always.</p>
       </div>
     </div>

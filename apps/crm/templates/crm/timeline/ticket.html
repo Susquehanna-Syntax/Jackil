@@ -1,0 +1,3 @@
+{% load i18n %}
+<div><span class="pill tc-sky">{% if entry.kind == "resolved" %}{% translate "Ticket closed" %}{% else %}{% translate "Ticket opened" %}{% endif %}</span> <a href="{{ row.address }}">{{ row.display_key }} {{ row.title }}</a></div>
+{% if entry.kind == "opened" %}<div class="crm-sub">{{ row.get_status_display }}</div>{% endif %}

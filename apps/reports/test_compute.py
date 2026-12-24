@@ -301,7 +301,7 @@ class RowsFamilyTests(ReportTestCase):
         report = self.report([{"kind": "status_mix", "chart": "table"}])
         rows = compute(report, 0, self.agent, today=TODAY)["data"]
         self.assertEqual(rows["columns"], ["Status", "Tickets"])
-        self.assertEqual([r[1] for r in rows["rows"]], [1, 0, 1, 0, 1])
+        self.assertEqual([r[1] for r in rows["rows"]], [1, 0, 1, 0, 0, 1])
 
         report = self.report([{"kind": "priority_mix"}])
         data = compute(report, 0, self.agent, today=TODAY)["data"]

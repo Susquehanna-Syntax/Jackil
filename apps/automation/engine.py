@@ -13,7 +13,7 @@ import logging
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.tenancy.access import staff_of
@@ -43,13 +43,14 @@ ACTION_TYPES = [
     "assign",
     "assign_group",
     "add_note",
+    "request_approval",
     *outgoing.TYPES,
 ]
 
 # Statuses in which an agent still has work to do on a ticket: they count as
 # load, and the timer sweep visits them. It visits resolved tickets only for
 # rules that ask for that status, and closed ones never.
-WORKING_STATUSES = ["open", "in_progress", "pending"]
+WORKING_STATUSES = ["open", "in_progress", "pending", "awaiting_approval"]
 
 
 def _get_field(ticket, field):
@@ -190,11 +191,35 @@ def _assign_from_group(ticket, group_pk, actor):
         return agent
 
 
+def _request_approval(ticket, value, actor):
+    """Ask the staff named in a rule, by id or username, to approve the ticket.
+    Each is asked once per ticket: their answer changes its status, which may
+    set the same rule off again."""
+    from apps.tickets.approvals import request_approval
+    from apps.tickets.services import record_system_event
+
+    named = value if isinstance(value, list) else str(value).split(",")
+    named = {str(name).strip() for name in named} - {""}
+    ids = {int(name) for name in named if name.isdecimal() and len(name) < 19}
+    staff = staff_of(ticket.organization).filter(is_active=True)
+    people = list(staff.filter(Q(pk__in=ids) | Q(username__in=named)))
+    known = {str(person.pk) for person in people} | {person.username for person in people}
+    if unknown := sorted(named - known):
+        record_system_event(ticket, actor, f"Cannot approve tickets: {', '.join(unknown)}")
+    asked = set(ticket.approvals.values_list("approver", flat=True))
+    people = [person for person in people if person.pk not in asked]
+    return bool(people) and bool(request_approval(ticket, people, actor))
+
+
 def apply_actions(rule, ticket, actor=None):
     """Apply a rule's actions to a ticket. Returns the list of applied action
     types. Saves the ticket and records system events for visible changes."""
     from apps.tickets.models import Tag
-    from apps.tickets.services import record_event, record_system_event
+    from apps.tickets.services import (
+        change_status_and_priority,
+        record_event,
+        record_system_event,
+    )
 
     actions = rule.actions if isinstance(rule.actions, list) else []
     applied = []
@@ -208,10 +233,8 @@ def apply_actions(rule, ticket, actor=None):
         atype = act.get("type")
         value = act.get("value", "")
         if atype == "set_priority" and value in ("critical", "high", "medium", "low"):
-            if ticket.priority != value:
-                changes.append(("priority", ticket.priority, value))
-            ticket.priority = value
-            changed_fields.append("priority")
+            # The service tells the SLA clock and writes the history.
+            change_status_and_priority(ticket, actor, priority=value, automated=True)
             applied.append(atype)
         elif atype == "set_status":
             if _set_status(ticket, actor, value):
@@ -243,6 +266,9 @@ def apply_actions(rule, ticket, actor=None):
         elif atype == "add_note" and value:
             record_system_event(ticket, actor, f"Automation note: {value}")
             applied.append(atype)
+        elif atype == "request_approval" and value:
+            if _request_approval(ticket, value, actor):
+                applied.append(atype)
         elif atype in outgoing.TYPES:
             sending.append((atype, value))
     if changed_fields:

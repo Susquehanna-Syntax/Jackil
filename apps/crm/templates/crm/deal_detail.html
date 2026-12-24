@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ deal.title }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ deal.title }}</div>
+    <div class="crm-sub">{% include "crm/_stage.html" with stage=deal.stage %} {{ deal.lost_reason }}</div>
+  </div>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:deal_edit' deal.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'crm:activity_log' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "Log activity" %}</a>
+    <a href="{% url 'crm:deal_move' deal.pk %}" class="btn btn-lav">{% translate "Move" %}</a>
+  </div>
+</div>
+
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    <section class="form-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Follow-ups" %}</h2>
+        <a href="{% url 'crm:follow_up_create' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "New follow-up" %}</a>
+      </div>
+      {% if tasks %}{% include "crm/_tasks.html" %}{% else %}<p class="form-card-hint">{% translate "Nothing planned." %}</p>{% endif %}
+    </section>
+    <section class="form-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Quotes" %}</h2>
+        <a href="{% url 'crm:quote_create' company.slug %}?deal={{ deal.pk }}" class="btn btn-outline">{% translate "New quote" %}</a>
+      </div>
+      {% if quotes %}{% include "crm/_quotes.html" %}{% else %}<p class="form-card-hint">{% translate "No quotes yet." %}</p>{% endif %}
+    </section>
+    {% if activities %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Activity" %}</h2>
+      <ol class="crm-timeline">{% for row in activities %}<li>{% include "crm/timeline/activity.html" %}<time datetime="{{ row.done_at|date:'c' }}">{{ row.done_at|date:"j M Y, H:i" }}</time></li>{% endfor %}</ol>
+    </section>{% endif %}
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Stages" %}</h2>
+      <ol class="crm-timeline">{% for row in events %}<li>{% if row.from_stage %}{{ row.from_stage }} → {{ row.to_stage }}{% else %}{{ row.to_stage }}{% endif %}
+        <div class="crm-sub">{% if row.actor %}{{ row.actor.get_full_name|default:row.actor.username }}{% endif %}</div><time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"j M Y, H:i" }}</time></li>{% endfor %}</ol>
+    </section>
+  </div>
+  <aside class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Details" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Amount" %}</dt><dd>{% include "crm/_amounts.html" with one_time=deal.amount_one_time monthly=deal.amount_monthly %}</dd>
+        <dt>{% translate "Chance of winning" %}</dt><dd>{{ deal.stage.probability }}%</dd>
+        <dt>{% translate "Expected to close" %}</dt><dd>{{ deal.expected_close|date:"j M Y"|default:"—" }}</dd>
+        {% if deal.closed_at %}<dt>{% translate "Closed" %}</dt><dd>{{ deal.closed_at|date:"j M Y" }}</dd>{% endif %}
+        <dt>{% translate "Owner" %}</dt><dd>{% if deal.owner %}{{ deal.owner.get_full_name|default:deal.owner.username }}{% else %}—{% endif %}</dd>
+        {% if deal.contact %}<dt>{% translate "Contact" %}</dt><dd>{{ deal.contact.get_full_name|default:deal.contact.username }}</dd>{% endif %}
+        <dt>{% translate "Source" %}</dt><dd>{{ deal.get_source_display }}</dd>
+      </dl>
+      {% if can_delete %}<form method="post" action="{% url 'crm:deal_delete' deal.pk %}" data-confirm="{% translate 'Delete this deal and its history? It cannot be undone.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>{% endif %}
+    </section>
+    {% if deal.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ deal.notes|linebreaks }}</section>{% endif %}
+  </aside>
+</div>
+{% endblock %}

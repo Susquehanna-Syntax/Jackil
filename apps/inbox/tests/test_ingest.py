@@ -6,6 +6,8 @@ from django.core import mail
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.accounts.models import Department, User
+from apps.api.models import Webhook, WebhookDelivery
+from apps.automation.models import AutomationRule
 from apps.inbox.email_service import process_due, send_ticket_reply
 from apps.inbox.ingest import (
     find_ticket,
@@ -611,15 +613,23 @@ class AutomaticReplyFollowupTests(TestCase):
         inbox = Inbox.objects.create(
             name="Support", email_address="support@jackil.local", is_default=True, active=True
         )
-        ingest_email(
-            _raw(
-                sender="customer@example.com",
-                to=inbox.reply_to_address(ticket),
-                subject="Still broken",
-            )
+        AutomationRule.objects.create(
+            name="R", trigger="on_reply", actions=[{"type": "add_tag", "value": "answered"}]
         )
+        Webhook.objects.create(name="H", url="https://x.example", events=["*"])
+        with self.captureOnCommitCallbacks(execute=True):
+            ingest_email(
+                _raw(
+                    sender="customer@example.com",
+                    to=inbox.reply_to_address(ticket),
+                    subject="Still broken",
+                )
+            )
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, "open")
+        self.assertEqual(ticket.tag_list, ["answered"])
+        sent = WebhookDelivery.objects.values_list("event", flat=True)
+        self.assertEqual(set(sent), {"ticket.status_changed", "ticket.replied"})
 
     @override_settings(MAX_ATTACHMENT_SIZE=10)
     def test_skipped_attachment_is_noted_on_the_message(self):

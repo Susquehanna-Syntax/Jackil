@@ -29,6 +29,7 @@ BUSINESS_FEATURES = frozenset(
         "csat",
         # Reserved for a future release: no Jackil feature uses it yet.
         "white_label",
+        "crm",
     }
 )
 

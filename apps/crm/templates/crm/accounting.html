@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Accounting" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:settings' %}">← {% translate "CRM settings" %}</a>
+<div class="page-header">
+  <div>
+    <div class="page-title">{% translate "Accounting" %}</div>
+    <div class="crm-sub">{{ books.name }} · {{ books.get_provider_display }}</div>
+  </div>
+  <div class="crm-buttons">
+    <form method="post" action="{% url 'crm:accounting_off' %}" data-confirm="{% translate 'Disconnect it? Nothing is sent from then on. What is there stays.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Disconnect" %}</button></form>
+    <a href="{% url 'crm:accounting_log' %}" class="btn btn-outline">{% translate "What was sent" %}</a>
+  </div>
+</div>
+{% if problem %}<div class="message message-error" role="alert">{{ problem }}</div>{% endif %}
+<section class="form-card crm-form">
+  <p>{% if books.problem %}<span class="pill tc-coral">{% translate "Sign in again" %}</span>{% elif not books.since %}<span class="pill tc-lemon">{% translate "Choose where things go, and it starts" %}</span>{% else %}<span class="pill tc-mint">{% if sandbox %}{% translate "Connected to a sandbox" %}{% else %}{% translate "Connected" %}{% endif %}</span>{% endif %}
+  {% if failed %}<a class="pill tc-coral" href="{% url 'crm:accounting_log' %}?state=failed">{% blocktranslate count n=failed %}{{ n }} not sent{% plural %}{{ n }} not sent{% endblocktranslate %}</a>{% endif %}
+  {% if waiting %}<span class="pill tc-sky">{% blocktranslate count n=waiting %}{{ n }} waiting{% plural %}{{ n }} waiting{% endblocktranslate %}</span>{% endif %}</p>
+  {% if problem %}<form method="post" action="{% url 'crm:accounting_connect' %}">{% csrf_token %}<input type="hidden" name="provider" value="{{ books.provider }}"><button class="btn btn-lav">{% translate "Connect again" %}</button></form>{% endif %}
+</section>
+{% if form %}<form method="post" class="crm-form">{% csrf_token %}
+  {% if form.non_field_errors %}<div class="message message-error">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="form-card">
+    <h2 class="form-card-title">{% translate "Where things go" %}</h2>
+    <div class="form-grid-2">{% for field in form.main_fields %}{% include "console/_field.html" %}{% endfor %}</div>
+  </div>
+  {% if form.item_fields %}<div class="form-card">
+    <h2 class="form-card-title">{% translate "Catalog items that go somewhere else" %}</h2>
+    <p class="form-card-hint">{% translate "This counts for invoice lines that come from a quote." %}</p>
+    <div class="form-grid-2">{% for field in form.item_fields %}{% include "console/_field.html" %}{% endfor %}</div>
+  </div>{% endif %}
+  <button type="submit" class="btn btn-lav">{% if books.since %}{% translate "Save" %}{% else %}{% translate "Save and start" %}{% endif %}</button>
+</form>{% endif %}
+{% endblock %}

@@ -232,7 +232,7 @@
               loaded = true;
               if (!data.macros.length) { macroMenu.innerHTML = '<div class="macro-empty">No macros yet</div>'; return; }
               macroMenu.innerHTML = data.macros.map(m =>
-                '<button type="button" class="macro-item" data-body="' + esc(m.body) + '">' + esc(m.name) + '</button>'
+                '<button type="button" class="macro-item" data-macro-id="' + esc(m.id) + '">' + esc(m.name) + '</button>'
               ).join('');
             });
           }
@@ -240,14 +240,62 @@
         macroMenu.addEventListener('click', function(e) {
           const item = e.target.closest('.macro-item');
           if (item) {
-            const body = item.dataset.body;
-            input.value = input.value ? input.value + '\n\n' + body : body;
+            const query = '?macro=' + encodeURIComponent(item.dataset.macroId) +
+              '&ticket=' + encodeURIComponent(macroBtn.dataset.ticketId);
             macroMenu.hidden = true;
-            input.focus();
+            fetch(macroBtn.dataset.macroRenderUrl + query)
+              .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+              .then(function(data) {
+                input.value = input.value ? input.value + '\n\n' + data.body : data.body;
+                input.focus();
+                if (data.does) willDo(item.dataset.macroId, data.does);
+                if (data.unknown.length) alert('Not filled in, please check: ' + data.unknown.join(', '));
+              })
+              .catch(() => alert('The macro could not be loaded. Try again.'));
           }
         });
+        // What the macro will do to the ticket, with its id for the form. Taking
+        // it off leaves the text.
+        const does = document.getElementById('composer_does');
+        function willDo(id, text) {
+          if (does.querySelector('input[value="' + CSS.escape(id) + '"]')) return;
+          const chip = document.createElement('button');
+          const field = document.createElement('input');
+          chip.type = 'button';
+          chip.className = 'attachment-chip';
+          chip.title = 'Leave this out';
+          chip.textContent = 'Also: ' + text + ' ×';
+          field.type = 'hidden'; field.name = 'macro'; field.value = id;
+          chip.append(field);
+          chip.addEventListener('click', () => { chip.remove(); input.focus(); });
+          does.append(chip);
+        }
         document.addEventListener('click', () => { macroMenu.hidden = true; });
       }
     }
   });
+})();
+
+/* Who else has this ticket open: say so, and ask, every 30 seconds. */
+(function () {
+  const line = document.getElementById('ticket_viewers');
+  if (!line) return;
+  const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+  function ask() {
+    if (document.hidden) return;
+    fetch(line.dataset.url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': token } })
+      .then(function (response) { return response.ok ? response.json() : { viewers: [] }; })
+      .then(function (data) {
+        const names = data.viewers;
+        const text = names.length === 1 ? line.dataset.one : line.dataset.many;
+        line.textContent = text.replace('{names}', names.join(', '));
+        line.hidden = !names.length;
+      })
+      .catch(function () {});
+  }
+
+  ask();
+  setInterval(ask, 30000);
+  document.addEventListener('visibilitychange', ask);
 })();

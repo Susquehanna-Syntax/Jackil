@@ -1,0 +1,3 @@
+{% load i18n crm_tags %}
+<div><span class="pill tc-peach">{% if row.credit_of_id %}{% translate "Credit note sent" %}{% else %}{% translate "Invoice sent" %}{% endif %}</span> <a href="{% url 'crm:invoice_detail' row.pk %}">{{ row.name }}</a></div>
+<div class="crm-sub">{{ row.state_name }} · {{ row.total|money }}</div>

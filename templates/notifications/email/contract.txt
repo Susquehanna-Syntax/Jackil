@@ -1,0 +1,8 @@
+{% load crm_tags %}{% autoescape off %}{{ text }}
+
+{{ text }}
+{% if usage %}
+Used: {{ usage.used|hours }} of {{ usage.total|hours }} hours
+{% endif %}
+{{ url }}
+{% endautoescape %}

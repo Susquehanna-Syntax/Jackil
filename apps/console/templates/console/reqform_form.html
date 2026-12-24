@@ -8,11 +8,27 @@
     {% include "console/_field.html" with field=form.name %}
     <div style="margin-top:14px;">{% include "console/_field.html" with field=form.description %}</div>
     <div style="margin-top:14px;">{% include "console/_field.html" with field=form.intro %}</div>
+    <div style="margin-top:14px;">{% include "console/_field.html" with field=form.ticket_type %}</div>
     <div class="form-grid-2" style="margin-top:14px;">
       {% include "console/_field.html" with field=form.department %}
       {% include "console/_field.html" with field=form.order %}
     </div>
     <div class="form-check-row" style="margin-top:14px;">{% include "console/_check.html" with field=form.is_active %}</div>
+  </div>
+  <div class="form-card">
+    <div class="form-card-title">Approval</div>
+    <p class="form-card-hint">A ticket from this form waits, with its SLA clock paused, until it is approved. Nobody approves their own request.</p>
+    <div class="form-check-row">{% include "console/_check.html" with field=form.approval_required %}</div>
+    <div class="form-group" style="margin-top:14px;">
+      <div class="form-label">Who can approve</div>
+      <div class="check-list">
+        {% for box in form.approvers %}
+        <label class="check-field">{{ box.tag }} <span>{{ box.choice_label }}</span></label>
+        {% endfor %}
+      </div>
+      {% for error in form.approvers.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+    </div>
+    {% include "console/_field.html" with field=form.approval_mode %}
   </div>
   <div class="form-card">
     <div class="form-card-title">Fields on this form</div>

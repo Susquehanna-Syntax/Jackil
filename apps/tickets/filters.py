@@ -24,6 +24,7 @@ def filter_tickets(qs, params, user):
     """
     status = params.get("status")
     priority = params.get("priority")
+    ticket_type = params.get("type")
     assigned = params.get("assigned")
     search = (params.get("search") or "").strip()
 
@@ -31,10 +32,14 @@ def filter_tickets(qs, params, user):
         qs = qs.filter(status=status)
     if priority:
         qs = qs.filter(priority=priority)
+    if ticket_type:
+        qs = qs.filter(ticket_type=ticket_type)
     if assigned == "mine":
         qs = qs.filter(Q(assigned_to=user) | Q(assigned_users=user)).distinct()
     elif assigned == "unassigned":
         qs = qs.filter(assigned_to__isnull=True, assigned_users__isnull=True).distinct()
+    elif assigned == "approval":
+        qs = qs.filter(approvals__approver=user, approvals__status="pending")
     if search:
         qs = qs.filter(
             Q(title__icontains=search) | Q(description__icontains=search) | tag_matches(search)

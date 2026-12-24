@@ -1,0 +1,8 @@
+{% load i18n %}
+<table class="rt-table crm-table"><tbody>
+  {% for contract in contracts %}<tr>
+    <td><a href="{% url 'crm:contract_detail' contract.pk %}">{{ contract.title }}</a><div class="crm-sub">{{ contract.number }}{% if with_company %} · {{ contract.organization.name }}{% endif %} · {{ contract.get_kind_display }}</div></td>
+    <td>{% include "crm/_contract_status.html" %}</td>
+    <td class="crm-gauge-cell">{% if contract.usage and contract.status != "draft" %}{% include "crm/_usage.html" with usage=contract.usage %}{% endif %}</td>
+  </tr>{% endfor %}
+</tbody></table>

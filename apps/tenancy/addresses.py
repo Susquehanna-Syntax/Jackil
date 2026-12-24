@@ -1,6 +1,7 @@
 """The addresses an organization's customers use (issue #16)."""
 
-from django.urls import reverse
+from django.conf import settings
+from django.urls import get_script_prefix, reverse
 
 
 def path_in(request, organization, name, **kwargs):
@@ -14,6 +15,17 @@ def path_in(request, organization, name, **kwargs):
 def _plain(request, path):
     """*path* without the /o/<slug> of the page being served."""
     return path.removeprefix(request.organization_prefix)
+
+
+def mailed_url(organization, name, **kwargs):
+    """The whole address of a page of *organization* for an email. No request is
+    involved: the page an agent replies from says nothing about the customer's."""
+    path = reverse(name, kwargs=kwargs).removeprefix(get_script_prefix())
+    if organization.custom_domain:
+        return f"https://{organization.custom_domain}/{path}"
+    if not organization.is_default:
+        path = f"o/{organization.slug}/{path}"
+    return f"{settings.SITE_URL.rstrip('/')}/{path}"
 
 
 def customer_url(request, name, **kwargs):

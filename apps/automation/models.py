@@ -12,6 +12,8 @@ class Macro(models.Model):
     )
     name = models.CharField(max_length=120)
     body = models.TextField()
+    #: What sending it does to the ticket, as rows of AutomationRule.actions.
+    actions = models.JSONField(default=list, blank=True)
     created_by = models.ForeignKey(
         "accounts.User", on_delete=models.SET_NULL, null=True, blank=True
     )

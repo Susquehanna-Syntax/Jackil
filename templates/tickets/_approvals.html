@@ -1,0 +1,29 @@
+{% load i18n local_time tickets_tags %}
+<div class="form-card approvals">
+  <div class="form-card-title">{% translate "Approval" %}</div>
+  {% if ticket.status == "awaiting_approval" and approvals|length > 1 %}
+  <p class="form-card-hint">{% translate ticket.get_approval_mode_display %}</p>
+  {% endif %}
+  <ul class="approval-list">
+    {% for approval in approvals %}
+    <li>
+      <span class="approval-who">{% user_display approval.approver %}</span>
+      <span class="tag tag-approval-{{ approval.status }}">{% translate approval.get_status_display %}</span>
+      {% if approval.decided_at %}<span class="form-card-hint">{% local_time approval.decided_at "short" %}</span>{% endif %}
+      {% if approval.comment %}<div class="approval-comment">{{ approval.comment|linebreaksbr }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if my_approval %}
+  <form method="post" action="{% url 'tickets:ticket_detail' ticket.pk %}" class="approval-answer">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="approve">
+    <label class="form-label" for="approval_comment">{% translate "Your answer" %}</label>
+    <textarea name="comment" id="approval_comment" class="form-textarea" rows="2" placeholder="{% translate "A reason, if you like. Only staff see it." %}"></textarea>
+    <div class="approval-buttons">
+      <button type="submit" name="decision" value="approved" class="btn btn-mint">{% translate "Approve" %}</button>
+      <button type="submit" name="decision" value="rejected" class="btn btn-outline">{% translate "Reject" %}</button>
+    </div>
+  </form>
+  {% endif %}
+</div>

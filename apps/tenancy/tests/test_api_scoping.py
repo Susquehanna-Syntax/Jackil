@@ -265,10 +265,10 @@ class ApiKeyTests(OneOfEach):
 
     def test_webhook_not_fired_for_other_org(self):
         ours = Webhook.objects.create(
-            organization=self.org_a, name="A", url="https://a.example", event="ticket.created"
+            organization=self.org_a, name="A", url="https://a.example", events=["ticket.created"]
         )
         Webhook.objects.create(
-            organization=self.org_b, name="B", url="https://b.example", event="ticket.created"
+            organization=self.org_b, name="B", url="https://b.example", events=["ticket.created"]
         )
         with self.captureOnCommitCallbacks(execute=True):
             self.ticket(self.org_a)

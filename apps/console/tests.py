@@ -99,7 +99,7 @@ class WebhookFormTests(TestCase):
             {
                 "name": "Notify",
                 "url": "https://example.com/hook",
-                "event": "ticket.created",
+                "events": "ticket.created",
                 "is_active": "on",
             },
         )
@@ -110,7 +110,7 @@ class WebhookFormTests(TestCase):
 
     def test_get_edit_page(self):
         webhook = Webhook.objects.create(
-            name="Notify", url="https://example.com/hook", event="ticket.updated"
+            name="Notify", url="https://example.com/hook", events=["ticket.updated"]
         )
         resp = self.client.get(reverse("console:webhook_edit", args=[webhook.pk]))
         self.assertEqual(resp.status_code, 200)
@@ -123,7 +123,7 @@ class WebhookFormTests(TestCase):
             {
                 "name": "Renamed",
                 "url": "https://example.com/other",
-                "event": "ticket.updated",
+                "events": "ticket.updated",
             },
         )
         self.assertEqual(resp.status_code, 302)

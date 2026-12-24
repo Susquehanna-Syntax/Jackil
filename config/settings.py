@@ -116,6 +116,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "apps.tenancy",
     "apps.accounts",
     "apps.civilsso",
@@ -130,10 +132,12 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.customfields",
     "apps.timetracking",
+    "apps.crm",
     "apps.notifications",
     "apps.dashboards",
     "apps.links",
     "apps.items",
+    "apps.imports",
     "apps.wiki",
     "apps.projects",
     "apps.vigil",
@@ -173,6 +177,7 @@ TEMPLATES = [
                 "apps.notifications.context_processors.notifications",
                 "config.context_processors.features",
                 "config.context_processors.business",
+                "config.context_processors.client",
                 "apps.civilsso.context_processors.civil",
                 "apps.saml.context_processors.saml",
                 "config.context_processors.csp",
@@ -215,6 +220,10 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Max upload size for ticket attachments (default 25 MB).
 MAX_ATTACHMENT_SIZE = config("MAX_ATTACHMENT_SIZE", default=25 * 1024 * 1024, cast=int)
+# Total size of files attached to one outgoing email (default 20 MB).
+OUTBOUND_ATTACHMENT_BUDGET = config(
+    "OUTBOUND_ATTACHMENT_BUDGET", default=20 * 1024 * 1024, cast=int
+)
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -226,6 +235,9 @@ ALLOW_REGISTRATION = config("ALLOW_REGISTRATION", default=False, cast=bool)
 # Email customers when their ticket is resolved or closed (issue #45). Turn
 # off where status is considered internal; replies are always emailed.
 NOTIFY_STATUS_EMAILS = config("NOTIFY_STATUS_EMAILS", default=True, cast=bool)
+# A customer whose ticket was merged sees which ticket it went on in, if that
+# one is theirs too.
+SHOW_MERGED_LINK_TO_CUSTOMERS = config("SHOW_MERGED_LINK_TO_CUSTOMERS", default=False, cast=bool)
 LOGIN_REDIRECT_URL = "tickets:dashboard"
 LOGOUT_REDIRECT_URL = "accounts:login"
 
@@ -258,6 +270,8 @@ AUTOMATION_WEBHOOK_ALLOW_PRIVATE = config(
     "AUTOMATION_WEBHOOK_ALLOW_PRIVATE", default=False, cast=bool
 )
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
+# What the CRM's amounts are in: an ISO 4217 code. Changing it converts nothing.
+CRM_CURRENCY = config("CRM_CURRENCY", default="USD").strip().upper()
 
 # Prefix the default organization's ticket keys (TKT-1042) start out with. Each
 # organization has its own, changed in the admin.
@@ -274,6 +288,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_PAGINATION_CLASS": "apps.api.pagination.StandardPagination",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.UserRateThrottle",
         "rest_framework.throttling.AnonRateThrottle",
@@ -282,6 +297,15 @@ REST_FRAMEWORK = {
         "user": "1000/hour",
         "anon": "100/hour",
     },
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Jackil API",
+    "VERSION": "1",
+    # The page's scripts from our own static files: the CSP allows no other site.
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "PREPROCESSING_HOOKS": ["apps.api.schema.preprocess_api_endpoints"],
 }
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
@@ -312,6 +336,8 @@ LOGGING = {
     },
     "loggers": {
         "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # Thirty lines for every PDF.
+        "fontTools": {"level": "WARNING"},
         "apps": {
             "handlers": ["console"],
             "level": config("LOG_LEVEL", default="INFO"),

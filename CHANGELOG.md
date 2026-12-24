@@ -1,12 +1,18 @@
 # Changelog
 
+All notable changes to this project are documented in this file. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
 ## 2027.1.0
 
 ### Upgrade notes
 
-- **`docker-compose.yml` is now the production setup.** It pulls the published
-  image and reads its settings from `.env`. Development moved to
-  `docker-compose.dev.yml`. Coming from the old file, before the first start:
+- #9: **Production compose is now the default; development uses
+  `docker-compose.dev.yml`, and `DEBUG` is off by default.** The production
+  `docker-compose.yml` pulls the published image and reads its settings from
+  `.env`. Coming from the old file, before the first start:
   1. `cp .env.example .env` and fill it in.
   2. The database keeps its old password until you change it. Either set
      `POSTGRES_PASSWORD=jackil123` for now, or run
@@ -14,88 +20,173 @@
   3. Uploads used to live in `./media` in the checkout. Copy them in:
      `docker compose cp ./media/. web:/app/media/`, then run the `chown`
      command below.
-- **The image no longer runs as root.** It runs as UID 10001, so a media
+- #10: **The image no longer runs as root.** It runs as UID 10001, so a media
   volume from an older version has to change owner once:
   `docker compose run --rm --no-deps -u root --entrypoint chown web -R 10001:10001 /app/media`.
   Until then the container stops at start and prints this command.
-- **Sign-in needs https when `DEBUG` is off.** Session and CSRF cookies are
+- #9: **Sign-in needs https when `DEBUG` is off.** Session and CSRF cookies are
   marked Secure. If people reach Jackil over plain http, set
   `SECURE_COOKIES=0`.
 
-- **Tickets get readable numbers.** `TKT-1042` replaces `#1042` on screen and
-  in email subjects. An existing ticket keeps its number (`#42` becomes
-  `TKT-42`), links do not change, and replies to old `[#42]` subjects still
-  land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you want
-  a prefix other than `TKT`.
+- #15: **Ticket keys are now readable numbers.** `TKT-1042` replaces `#1042` on
+  screen and in email subjects. An existing ticket keeps its number (`#42`
+  becomes `TKT-42`), links do not change, and replies to old `[#42]` subjects
+  still land on the ticket. Set `TICKET_KEY_PREFIX` **before** upgrading if you
+  want a prefix other than `TKT`.
 
-- **Mailbox passwords are encrypted** in the database. The key is created in
-  `/app/data`, so back up that volume together with the database, or set your
-  own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is derived
-  from `SECRET_KEY`, so keep that unchanged.
+- #12: **Mailbox passwords are encrypted** in the database. The key is created in
+  `/app/data`; back up the key in `/app/data` together with the database, or set
+  your own key in `JACKIL_ENCRYPTION_KEY`. Without a volume there, the key is
+  derived from `SECRET_KEY`, so keep that unchanged.
 
-- **Debug mode is off by default, and a server refuses a weak `JACKIL_SECRET_KEY`**: one
-  under 50 characters or starting with `django-insecure-`. **If yours is short,
-  set a new one and put the old one in `JACKIL_SECRET_KEY_FALLBACKS`**, or two-factor
-  sign-in and stored passwords stop working; everyone signs in again once. New
-  installs can leave it empty: Jackil makes one and keeps it in the
-  `app_data` volume. Development needs `JACKIL_DEBUG=1`. (#9)
+- #9: **Debug mode is off by default, and a server refuses a weak
+  `JACKIL_SECRET_KEY`**: one under 50 characters or starting with
+  `django-insecure-`. **If yours is short, set a new one and put the old one in
+  `JACKIL_SECRET_KEY_FALLBACKS`**, or two-factor sign-in and stored passwords
+  stop working; everyone signs in again once. New installs can leave it empty:
+  Jackil makes one and keeps it in the `app_data` volume. Development needs
+  `JACKIL_DEBUG=1`.
 
-- **Settings have `JACKIL_` names**: `JACKIL_DEBUG`, `JACKIL_SECRET_KEY`,
+- #17: **Settings have `JACKIL_` names**: `JACKIL_DEBUG`, `JACKIL_SECRET_KEY`,
   `JACKIL_ALLOWED_HOSTS`, `JACKIL_TRUST_PROXY` (was `TRUST_X_FORWARDED_PROTO`)
-  and `JACKIL_DB_*`. The old names still work, and Jackil logs which ones to
-  rename. A later release removes them. (#17)
+  and `JACKIL_DB_*`. The old names still work but warn; Jackil logs which ones
+  to rename. A later release removes them.
 
-- **Ticket tags are lowercase and listed alphabetically**: `VPN` and `vpn` are
-  now the same tag. The upgrade converts the tags you have. The API still reads
-  and writes them as one comma-separated string. (#15)
+- #15: **Ticket tags are lowercase and listed alphabetically**: `VPN` and `vpn`
+  are now the same tag. The upgrade converts the tags you have; the tag
+  migration is one-way. The API still reads and writes them as one
+  comma-separated string.
 
-- **API keys are stored as hashes.** Existing keys keep working, but the full
-  key can no longer be shown again; lists show its first 8 characters. New keys
-  start with `jk_`.
-- **Sign-in limits wrong guesses**: 5 per account and 20 per address in 15
+- #20: **API keys are stored as hashes.** Existing keys keep working, but the
+  full key can no longer be shown again; lists show its first 8 characters. New
+  keys start with `jk_`.
+- #19: **Sign-in limits wrong guesses**: 5 per account and 20 per address in 15
   minutes, for passwords and second-factor codes. Behind a proxy only the
   per-account limit applies unless you set `TRUST_X_FORWARDED_FOR=1`.
 
-- **Replies by email go through a queue.** They are sent by the scheduler
+- #13: **Replies by email go through a queue.** They are sent by the scheduler
   within a minute, and retried for about 14 hours if the mail server is down.
   The `scheduler` service does this for you. **If you run the jobs from cron,
   add `python manage.py process_outbox`**, every minute; without it no reply
   leaves Jackil.
-- **Customers are emailed when staff resolve or close their ticket**, and
+- #45: **Customers are emailed when staff resolve or close their ticket**, and
   assignees when a customer answers. Set `NOTIFY_STATUS_EMAILS=0` to keep
   status changes to yourselves. Replies posted through the API are now emailed
   like those on the website, and customers no longer get a copy of their own.
 
-- **Organizations.** Everything you have moves into one organization called
+- #16: **Organizations.** Everything you have moves into one organization called
   Default during the upgrade; nothing changes on screen yet. The upgrade
   touches every ticket row once, so on a large install it takes a while.
-- Staff can work in several organizations and switch between them from the sidebar.
-  They see one organization's tickets at a time; a customer only ever sees their
-  own. Add people to an organization in the admin. (#16)
-- Each organization has its own settings, ticket numbers, API keys, reports,
+- #16: Staff can work in several organizations and switch between them from the
+  sidebar. They see one organization's tickets at a time; a customer only ever
+  sees their own. Add people to an organization in the admin.
+- #16: Each organization has its own settings, ticket numbers, API keys, reports,
   wiki, items and projects. An API key works only in its own organization.
-- Customers of an organization open it at `/o/<slug>/`. It can also have its own
-  domain: set it in the admin, add it to `JACKIL_ALLOWED_HOSTS` and point its
+- #16: Customers of an organization open it at `/o/<slug>/`. It can also have its
+  own domain: set it in the admin, add it to `JACKIL_ALLOWED_HOSTS` and point its
   DNS at Jackil. Civil and SAML sign-in need that domain registered with the
-  identity provider too. Plain addresses keep working. (#16)
+  identity provider too. Plain addresses keep working.
 
-- **Webhook deliveries are signed.** Each webhook has a secret, encrypted in the
-  database, and the migration gives one to every existing webhook. Receivers
+- #42: **Webhook deliveries are signed.** Each webhook has a secret, encrypted in
+  the database, and the migration gives one to every existing webhook. Receivers
   should check `X-Jackil-Signature` and `X-Jackil-Timestamp` before trusting a
   POST (see the README). The full secret is shown once, when the webhook is
   created or its secret rotated; lists show its last 4 characters.
 
-- **Webhooks no longer follow redirects.** A redirect used to turn the POST into
-  a GET without the event. If a webhook's last status is `http 301` or similar,
-  enter the address it redirects to.
+- #42: **Webhooks no longer follow redirects.** A redirect used to turn the POST
+  into a GET without the event. If a webhook's last status is `http 301` or
+  similar, enter the address it redirects to.
+
+- #44: **Files on a staff reply are emailed to the customer.** One email carries up to
+  20 MB (`OUTBOUND_ATTACHMENT_BUDGET`), or 2 MB through Microsoft 365. The rest
+  are listed in it with a link to the ticket. The link starts with `SITE_URL`,
+  so set that to the address your customers use.
 
 ### Fixed
 
+- A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
+  it reopens the ticket, "Status changed" rules and webhooks hear of that too.
+- **Pinned packages:** the image installs exactly the versions in `requirements-lock.txt` and checks each file's hash. (#17)
 - Editing a webhook, a custom field or a request form saves again. The Delete
   button's form ended the page's own form early, so Save did nothing.
 
 ### Added
 
+- #53: **Approvals.** A ticket can wait until the people you choose approve it, one of
+  them or all of them, with its SLA clock paused. Ask on the ticket, set it on a request
+  form, or let an automation rule ask. Approvers are staff and are told by email; nobody
+  approves their own request. Afterwards the ticket is open again, whatever they said.
+- #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
+  notified of its replies.
+- #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working
+  hours and holidays, and the SLA clock stands still on those days. Set them up under
+  Settings, SLA, Manage schedules and holidays.
+- **Ratings by email**: the email about a resolved ticket has a link for each score, so
+  customers without an account can rate too.
+- #52: **Merge and split tickets.** The conversation, files, logged time and tags move to the
+  ticket that stays, and email replies follow. Tickets of different people are only merged
+  when the agent confirms that they may read each other's messages. Splitting moves chosen
+  messages to a new ticket. `SHOW_MERGED_LINK_TO_CUSTOMERS=1` tells customers the number.
+- #52: **Parent and child tickets.** Finishing a parent asks what to do with open children.
+- #52: **Change many tickets at once** from the list: status, priority, assignee, tag, merge.
+- #52: **Who else is looking** at a ticket is shown to staff, and a new ticket that looks like
+  an open one of the same person gets a hint.
+- #57: **Accounts from Entra ID or LDAP.** `manage.py sync_directory` creates and updates
+  accounts, makes the members of two groups agents and admins, and can switch off accounts
+  of people who left. `DIRECTORY_SYNC_EVERY_MINUTES` runs it on a schedule. New
+  dependency: `ldap3`. See `docs/guides/directory-sync.md`.
+- #57: **CSV imports.** `manage.py import_contacts` and `import_items` read a client's
+  contacts and items, for any organization, with a dry run first.
+- #56: **More of the API.** Read departments, users, help center articles and items, add
+  files to a ticket and download them. Email addresses of users are for admins only.
+- #56: **More webhook events**: replies, status and priority changes, missed SLA targets
+  and ratings. A webhook can listen for several, or for all of them. Payloads carry the
+  ticket's key. `ticket.updated` still works; its new name is `ticket.status_changed`.
+- **API reference**: staff can read and try the API at `/api/v1/docs/`; its OpenAPI schema
+  is at `/api/v1/schema/`.
+- **Ticket types**: incident, request or change. A request form sets the type of its
+  tickets, and the list and the API can filter by it.
+- **CRM: companies and contacts** (SQSY Business). Keep each client's status, account
+  owner, billing details and contacts, and see their recent tickets in one place. A
+  client is an organization, so adding one gives it its own ticket keys. Staff see the
+  companies whose team they are on, and a client's ticket links to its company.
+- **CRM: activities and follow-ups** (SQSY Business). Log calls, meetings and emails
+  with a client, plan follow-ups, and be reminded in Jackil and by email when one is
+  due. Each company has one timeline with its activities and tickets.
+- **CRM: sales pipeline** (SQSY Business). Drag deals from lead to won or lost, with
+  one-time and monthly amounts, and see what the open ones should bring in each of the
+  next six months. Winning a deal makes the company a client. `CRM_CURRENCY` sets the
+  currency.
+- **CRM: quotes** (SQSY Business). Write a quote from a catalog of your services, with
+  one-time and monthly lines, discounts and tax, and open it as a PDF with your logo.
+  Quotes are numbered without gaps, and one that was sent is only replaced by a new
+  version. New dependency: `fpdf2`.
+- **CRM: quotes your client answers online** (SQSY Business). Email a quote with its PDF
+  and a private link, where the client accepts or declines it without signing in. An
+  accepted quote wins its deal and can start a project. Contacts also find their quotes
+  in the portal.
+- **CRM: contracts and retainers** (SQSY Business). Agree on hours every month, a block of
+  hours, a fixed fee or monthly services. Billable time on the company's tickets counts
+  against the hours, and staff are told at 75%, 90% and 100% and before a contract ends
+  or renews. The company's primary and billing contacts see the hours used in the portal.
+- **CRM: invoices** (SQSY Business). Contracts draft theirs every month with the fee, services
+  and hours beyond the contract, together with other billable time and the one-time lines of
+  accepted quotes. Nothing is billed twice. Send them as a PDF with a link, record payments,
+  write credit notes, remind clients of late ones and see who owes what.
+- **CRM: card payments** (SQSY Business). Connect a Stripe account under CRM settings, and
+  clients can pay an invoice by card from its email or their Billing page. They pay on
+  Stripe's page; the payment is written down here by itself.
+- **CRM: accounting** (SQSY Business). Connect QuickBooks Online or Xero under CRM settings:
+  invoices, voids, credit notes and payments go there by themselves, with a log of what
+  was sent and what was refused. Refunds are entered there by hand.
+- #50: **Macros fill in the ticket.** Placeholders such as `{{requester.first_name}}` and
+  `{{ticket.key}}` are replaced when a macro is inserted. The macro form lists them.
+  A macro can also set the status and priority, assign the ticket and add tags; that
+  happens when the reply is sent, and the reply box shows it before.
+- #49: **Log a ticket for someone else.** Staff pick who a new ticket is for, or add a
+  new contact, and say whether it came by phone or in person. The ticket shows up under
+  that person's tickets and names who logged it. The requester can be changed on the
+  edit page, and replies then go to the new one.
 - `X-Jackil-Timestamp`, `X-Jackil-Signature` and `X-Jackil-Delivery` on webhook
   POSTs, a per-webhook signing secret with rotation in the console, and receiver
   verification steps in the README. (#42)

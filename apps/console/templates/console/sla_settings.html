@@ -7,8 +7,12 @@
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
   {{ policy.department|default:"All departments" }}
   — response and resolution targets (in minutes) for each priority, measured
-  against the business-hours schedule below, which every policy shares.
+  against the policy's schedule below, or the active schedule when none is assigned.
 </p>
+
+{% if schedule %}
+<p><a href="{% url 'console:sla_schedule_edit' schedule.pk %}" class="btn btn-outline btn-sm">Edit schedule and holidays</a></p>
+{% endif %}
 
 <p style="color: var(--text-3); font-size: 13px; margin: 0 0 20px;">
   {% if sla_check_status.last_run_at %}

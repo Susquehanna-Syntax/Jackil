@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from apps.mfa.totp import has_second_factor
 from apps.mfa.views import begin
-from apps.notifications.email import EMAIL_EVENTS, wants
+from apps.notifications.email import email_events, wants
 from apps.tenancy.access import STAFF_ROLES
 
 from .mfa_policy import required
@@ -193,8 +193,9 @@ def profile(request):
         if color in AVATAR_COLORS:
             user.avatar_color = color
         if user.role in STAFF_ROLES:
-            chosen = {event: f"email_{event}" in request.POST for event in EMAIL_EVENTS}
-            user.preferences = {**user.preferences, "email": chosen}
+            chosen = {event: f"email_{event}" in request.POST for event in email_events()}
+            before = user.preferences.get("email") or {}
+            user.preferences = {**user.preferences, "email": before | chosen}
         user.save()
         messages.success(request, "Profile updated.")
         return redirect("accounts:profile")
@@ -204,7 +205,7 @@ def profile(request):
         {
             "avatar_colors": AVATAR_COLORS,
             "email_choices": [
-                (event, label, wants(user, event)) for event, label in EMAIL_EVENTS.items()
+                (event, label, wants(user, event)) for event, label in email_events().items()
             ]
             if user.role in STAFF_ROLES
             else [],

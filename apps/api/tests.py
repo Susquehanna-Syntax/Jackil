@@ -6,6 +6,7 @@ import secrets
 import time
 import urllib.error
 import uuid
+from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -83,6 +84,34 @@ class ApiKeyAuthTests(TestCase):
         self.assertTrue(self.key.raw_key)
         self.assertIn("…", self.key.masked)
         self.assertNotIn(self.key.raw_key, self.key.masked)
+
+
+class OpenAPISchemaTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user("schema-agent", "sa@x.com", "p", role="agent")
+        self.customer = User.objects.create_user(
+            "schema-customer", "sc@x.com", "p", role="customer"
+        )
+
+    def test_schema_endpoint_requires_staff(self):
+        for path in ("/api/v1/schema/", "/api/v1/docs/"):
+            self.client.force_login(self.customer)
+            response = self.client.get(path)
+            self.assertIn(response.status_code, (401, 403))
+
+            self.client.force_login(self.agent)
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+
+    def test_schema_validates(self):
+        call_command("spectacular", "--validate", "--fail-on-warn", stdout=StringIO())
+
+    def test_the_page_loads_nothing_from_elsewhere(self):
+        self.client.force_login(self.agent)
+        for query in ("", "?script="):
+            page = self.client.get("/api/v1/docs/" + query).content.decode()
+            self.assertNotIn("cdn.", page)
+            self.assertNotRegex(page, r"<script(?![^>]*src=)")
 
 
 class TicketDeleteTests(TestCase):
@@ -171,7 +200,7 @@ class WebhookQueueTests(TestCase):
     def setUp(self):
         self.customer = User.objects.create_user("qcust", "qc@x.com", "p", role="customer")
         self.hook = Webhook.objects.create(
-            name="hook", url="https://example.com/hook", event="ticket.created"
+            name="hook", url="https://example.com/hook", events=["ticket.created"]
         )
 
     def test_ticket_creation_does_not_post(self):
@@ -202,7 +231,7 @@ class WebhookQueueTests(TestCase):
         self.assertFalse(WebhookDelivery.objects.exists())
 
     def test_status_change_does_not_post(self):
-        Webhook.objects.create(name="upd", url="https://example.com/upd", event="ticket.updated")
+        Webhook.objects.create(name="upd", url="https://example.com/upd", events=["ticket.updated"])
         ticket = Ticket.objects.create(title="Move", description="d", created_by=self.customer)
         with (
             patch("apps.api.webhooks.open_url") as mock_open,
@@ -215,7 +244,7 @@ class WebhookQueueTests(TestCase):
     def test_each_status_change_sends_the_status_it_made(self):
         """The payload is frozen at commit, so a later change cannot rewrite an
         earlier event that is still waiting to be sent."""
-        Webhook.objects.create(name="upd", url="https://example.com/upd", event="ticket.updated")
+        Webhook.objects.create(name="upd", url="https://example.com/upd", events=["ticket.updated"])
         with self.captureOnCommitCallbacks(execute=True):
             ticket = Ticket.objects.create(title="Twice", description="d", created_by=self.customer)
         for status in ("in_progress", "closed"):
@@ -254,7 +283,17 @@ class WebhookQueueTests(TestCase):
         sent = json.loads(mock_open.call_args.args[0].data)["ticket"]
         self.assertEqual(
             sorted(sent),
-            ["created_at", "id", "priority", "requester_email", "source", "status", "title"],
+            [
+                "created_at",
+                "id",
+                "key",
+                "priority",
+                "requester_email",
+                "source",
+                "status",
+                "title",
+                "type",
+            ],
         )
         self.assertEqual(sent["id"], ticket.pk)
         self.assertEqual(sent["source"], "api")
@@ -344,7 +383,7 @@ class WebhookQueueTests(TestCase):
         self.assertEqual(WebhookDelivery.objects.get().status, "sending")
 
     def test_a_run_stops_starting_attempts_once_its_budget_is_spent(self):
-        Webhook.objects.create(name="two", url="https://example.com/two", event="ticket.created")
+        Webhook.objects.create(name="two", url="https://example.com/two", events=["ticket.created"])
         with self.captureOnCommitCallbacks(execute=True):
             Ticket.objects.create(title="Slow", description="d", created_by=self.customer)
         clock = iter([0.0, 0.0, 31.0])
@@ -508,7 +547,7 @@ class WebhookSigningTests(TransactionTestCase):
         self.customer = User.objects.create_user("scust", "sc@x.com", "p", role="customer")
         self.admin = User.objects.create_user("sadmin", "sa@x.com", "p", role="admin")
         self.hook = Webhook.objects.create(
-            name="signed", url="https://example.com/signed", event="ticket.created"
+            name="signed", url="https://example.com/signed", events=["ticket.created"]
         )
 
     def _sent_request(self, title="Signed", hook=None):
@@ -589,7 +628,9 @@ class WebhookSigningTests(TransactionTestCase):
         self.assertContains(self.client.get(reverse("console:api_home")), "unreadable")
         edit = reverse("console:webhook_edit", args=[self.hook.pk])
         self.assertContains(self.client.get(edit), "cannot be decrypted")
-        self.client.post(edit, {"name": "renamed", "url": self.hook.url, "event": self.hook.event})
+        self.client.post(
+            edit, {"name": "renamed", "url": self.hook.url, "events": self.hook.events}
+        )
         self.client.post(reverse("console:webhook_rotate_secret", args=[self.hook.pk]))
         self.hook.refresh_from_db()
         self.assertEqual((self.hook.name, len(self.hook.secret)), ("renamed", 43))
@@ -637,7 +678,7 @@ class WebhookSigningTests(TransactionTestCase):
             {
                 "name": "reveal",
                 "url": "https://example.com/reveal",
-                "event": "ticket.created",
+                "events": "ticket.created",
                 "is_active": "on",
             },
         )

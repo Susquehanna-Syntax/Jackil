@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from itertools import islice
 
 from django.db.models import Q
 from django.utils import timezone
@@ -6,7 +7,46 @@ from django.utils import timezone
 from .models import BusinessSchedule, SLAPolicy
 
 
-def add_working_minutes(start, minutes, schedule):
+def _stored_holiday_dates(schedule):
+    if schedule is None or schedule.pk is None:
+        return set()
+    return set(schedule.holidays.values_list("date", flat=True))
+
+
+def _days(start, zone):
+    """``(date, first moment, last moment)`` from *start* on, split at the
+    zone's midnights. In UTC, so a day the clocks change has 23 or 25 hours."""
+    cursor = start.astimezone(UTC)
+    while True:
+        local = cursor.astimezone(zone)
+        midnight = _next_day(local).astimezone(UTC)
+        yield local.date(), cursor, midnight
+        cursor = midnight
+
+
+def _add_minutes_outside(start, minutes, zone, holidays):
+    """Round the clock, except on *holidays*."""
+    remaining = timedelta(minutes=minutes)
+    for day, begin, midnight in islice(_days(start, zone), 100000):
+        if day in holidays:
+            continue
+        if remaining <= midnight - begin:
+            return _utc(begin + remaining)
+        remaining -= midnight - begin
+    return _utc(midnight)
+
+
+def _minutes_outside(start, end, zone, holidays):
+    """The minutes in ``[start, end)`` that are not on *holidays*."""
+    total = timedelta()
+    for day, begin, midnight in _days(start, zone):
+        if begin >= end:
+            return total.total_seconds() / 60.0
+        if day not in holidays:
+            total += min(end, midnight) - begin
+
+
+def add_working_minutes(start, minutes, schedule, holidays=None):
     """Return the datetime `minutes` working-minutes after `start`.
 
     With no schedule or a 24/7 schedule, this is plain elapsed time. With a
@@ -14,9 +54,13 @@ def add_working_minutes(start, minutes, schedule):
     count — and those windows belong to the schedule's own zone, so "09:00–17:00"
     is 09:00–17:00 where the help desk works rather than in UTC. The day
     arithmetic runs on local wall-clock time (a DST day loses or gains clock
-    time but never a window) and the result is converted back."""
-    if schedule is None or schedule.mode == "24_7":
+    time but never a window) and the result is converted back. No minute of a
+    date in ``holidays`` counts, whatever the mode."""
+    holiday_dates = set(holidays or ())
+    if schedule is None or (schedule.mode == "24_7" and not holiday_dates):
         return start + timedelta(minutes=minutes)
+    if schedule.mode == "24_7":
+        return _add_minutes_outside(start, minutes, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     remaining = float(minutes)
@@ -26,7 +70,7 @@ def add_working_minutes(start, minutes, schedule):
         guard += 1
         day_start = _at_wall_time(cursor, schedule.workday_start, zone)
         day_end = _at_wall_time(cursor, schedule.workday_end, zone)
-        if cursor.weekday() not in workdays or cursor >= day_end:
+        if cursor.weekday() not in workdays or cursor.date() in holiday_dates or cursor >= day_end:
             cursor = _at_wall_time(_next_day(cursor), schedule.workday_start, zone)
             continue
         if cursor < day_start:
@@ -62,9 +106,13 @@ def working_minutes_between(start, end, schedule):
 
     The inverse of :func:`add_working_minutes`: with no schedule or a 24/7
     schedule this is plain elapsed time; with a business-hours schedule only
-    minutes inside workday windows on workdays count."""
-    if schedule is None or schedule.mode == "24_7":
+    minutes inside workday windows on workdays count. Holidays stored on the
+    schedule are excluded in either mode."""
+    holiday_dates = _stored_holiday_dates(schedule)
+    if schedule is None or (schedule.mode == "24_7" and not holiday_dates):
         return (end - start).total_seconds() / 60.0
+    if schedule.mode == "24_7":
+        return _minutes_outside(start, end, schedule.zone(), holiday_dates)
     zone = schedule.zone()
     workdays = schedule.workday_set()
     total = 0.0
@@ -76,7 +124,7 @@ def working_minutes_between(start, end, schedule):
         if day_start >= end:
             break
         day_end = datetime.combine(day, schedule.workday_end, tzinfo=zone)
-        if day.weekday() in workdays:
+        if day.weekday() in workdays and day not in holiday_dates:
             window_start = max(start, day_start)
             window_end = min(end, day_end)
             if window_end > window_start:
@@ -86,7 +134,7 @@ def working_minutes_between(start, end, schedule):
 
 
 # Ticket statuses during which the SLA clock is frozen.
-PAUSED_STATUSES = {"pending"}
+PAUSED_STATUSES = {"pending", "awaiting_approval"}
 
 
 def applicable_policy(ticket):
@@ -118,7 +166,10 @@ def applicable_target(ticket):
 def applicable_schedule(ticket):
     """The schedule of the ticket's policy, else the active one."""
     policy = applicable_policy(ticket)
-    return (policy and policy.schedule) or BusinessSchedule.active(ticket.organization)
+    schedule = policy and policy.schedule
+    if schedule is not None and schedule.organization_id == ticket.organization_id:
+        return schedule
+    return BusinessSchedule.active(ticket.organization)
 
 
 def apply_sla(ticket, save=True):
@@ -133,16 +184,20 @@ def apply_sla(ticket, save=True):
     if target is None:
         return False
     schedule = applicable_schedule(ticket)
+    holidays = _stored_holiday_dates(schedule)
     base = ticket.created_at or timezone.now()
     paused_minutes = (ticket.sla_paused_seconds or 0) / 60.0
     ticket.first_response_due = add_working_minutes(
-        base, target.response_minutes + paused_minutes, schedule
+        base, target.response_minutes + paused_minutes, schedule, holidays=holidays
     )
     ticket.resolution_due = add_working_minutes(
-        base, target.resolution_minutes + paused_minutes, schedule
+        base, target.resolution_minutes + paused_minutes, schedule, holidays=holidays
     )
     if save:
         ticket.save(update_fields=["first_response_due", "resolution_due"])
+        if ticket.status in PAUSED_STATUSES:
+            # It got there before it had a deadline to pause.
+            pause_sla(ticket)
     return True
 
 
@@ -174,16 +229,19 @@ def resume_sla(ticket, when=None):
         return False
     now = when or timezone.now()
     schedule = applicable_schedule(ticket)
+    holidays = _stored_holiday_dates(schedule)
     # The pause only consumes the working minutes inside it; wall-clock spans
-    # (a weekend, overnight) must not extend the due dates. The clamp keeps a
-    # resume timestamp at or before the pause instant from moving due dates.
+    # (a weekend, overnight, holiday) must not extend the due dates. The clamp
+    # keeps a resume timestamp at or before the pause instant from moving due dates.
     paused_minutes = max(0.0, working_minutes_between(ticket.sla_paused_at, now, schedule))
     if ticket.first_response_due is not None and ticket.first_responded_at is None:
         ticket.first_response_due = add_working_minutes(
-            ticket.first_response_due, paused_minutes, schedule
+            ticket.first_response_due, paused_minutes, schedule, holidays=holidays
         )
     if ticket.resolution_due is not None and ticket.status not in ("resolved", "closed"):
-        ticket.resolution_due = add_working_minutes(ticket.resolution_due, paused_minutes, schedule)
+        ticket.resolution_due = add_working_minutes(
+            ticket.resolution_due, paused_minutes, schedule, holidays=holidays
+        )
     ticket.sla_paused_seconds = (ticket.sla_paused_seconds or 0) + int(round(paused_minutes * 60))
     ticket.sla_paused_at = None
     ticket.save(
@@ -246,6 +304,7 @@ def check_and_flag_breaches(ticket, now=None):
 def escalate(ticket, kinds):
     """Record a system event for each newly-breached SLA kind. On a resolution
     breach, bump priority one level (low→medium→high→critical)."""
+    from apps.tickets.events import sla_breached
     from apps.tickets.services import record_event, record_system_event
 
     order = ["low", "medium", "high", "critical"]
@@ -262,3 +321,4 @@ def escalate(ticket, kinds):
         record_event(ticket, None, "priority", "priority", ticket.priority, new_priority)
         ticket.priority = new_priority
         ticket.save(update_fields=["priority"])
+    sla_breached.send(sender=type(ticket), ticket=ticket, kinds=kinds)

@@ -56,10 +56,27 @@ class RequestForm(models.Model):
     slug = models.SlugField(max_length=140, unique=True, blank=True)
     description = models.CharField(max_length=255, blank=True, default="")
     intro = models.TextField(blank=True, default="")
+    ticket_type = models.CharField(
+        max_length=20,
+        choices=[
+            ("incident", "Incident"),
+            ("request", "Request"),
+            ("change", "Change"),
+        ],
+        default="request",
+    )
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
     fields = models.ManyToManyField(CustomField, through="RequestFormField", blank=True)
+    # Tickets from this form wait until these people approve them.
+    approval_required = models.BooleanField(default=False)
+    approvers = models.ManyToManyField("accounts.User", blank=True, related_name="+")
+    approval_mode = models.CharField(
+        max_length=3,
+        choices=[("any", "One of them is enough"), ("all", "Everybody has to approve")],
+        default="any",
+    )
     is_active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

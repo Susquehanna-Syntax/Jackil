@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{% translate "Who owes what" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:invoice_list' %}">← {% translate "Invoices" %}</a>
+<div class="page-title">{% translate "Who owes what" %}</div>
+<div class="crm-sub">{% translate "Open amounts, by how long they are overdue" %}</div>
+{% if rows %}
+<div class="form-card crm-card crm-form crm-wide">
+  <table class="rt-table crm-table">
+    <thead><tr><th>{% translate "Company" %}</th>{% for name in columns %}<th class="crm-end">{{ name }}</th>{% endfor %}<th class="crm-end">{% translate "Total" %}</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td><a href="{% url 'crm:company_detail' row.company.slug %}">{{ row.company.name }}</a></td>{% for amount in row.amounts %}<td class="crm-end">{% if amount %}{{ amount|money }}{% else %}—{% endif %}</td>{% endfor %}<td class="crm-end"><strong>{{ row.total|money }}</strong></td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th>{% translate "Total" %}</th>{% for amount in totals %}<th class="crm-end">{{ amount|money }}</th>{% endfor %}</tr></tfoot>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><h3>{% translate "Nothing is open" %}</h3><p>{% translate "Every invoice that was sent is paid." %}</p></div>
+{% endif %}
+{% endblock %}

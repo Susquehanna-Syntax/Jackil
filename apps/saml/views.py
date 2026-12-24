@@ -139,9 +139,11 @@ def _consume(request):
 
     identity = SamlIdentity.objects.filter(name_id=name_id).select_related("user").first()
     if identity is None:
-        if not cfg.allow_new_users:
-            return fail(f"{name_id} is not a known identity and new users are not allowed")
-        user = _provision_user(cfg, name_id, attributes)
+        user = _synced_account(cfg, attributes)
+        if user is None:
+            if not cfg.allow_new_users:
+                return fail(f"{name_id} is not a known identity and new users are not allowed")
+            user = _provision_user(cfg, name_id, attributes)
         identity = SamlIdentity.objects.create(user=user, name_id=name_id)
     user = identity.user
     if not user.is_active:
@@ -222,6 +224,21 @@ def _settings_view(request):
 def _attribute(attributes: dict, key: str) -> str:
     values = attributes.get(key) or []
     return str(values[0]) if values else ""
+
+
+def _synced_account(cfg, attributes):
+    """The account the directory sync made for this person, unless somebody
+    has signed in to it already."""
+    from apps.imports.directory_sync import account_for
+
+    directory_id = _attribute(attributes, cfg.directory_id_attribute).strip()
+    if not cfg.link_synced_accounts or not directory_id:
+        return None
+    user = account_for(directory_id)
+    if user is None or SamlIdentity.objects.filter(user=user).exists():
+        return None
+    logger.info("linked synced user %s to its first SAML sign-in", user.pk)
+    return user
 
 
 def _provision_user(cfg, name_id: str, attributes: dict):

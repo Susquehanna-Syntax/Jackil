@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "New invoice" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-title">{% blocktranslate with name=company.name %}New invoice for {{ name }}{% endblocktranslate %}</div>
+<form method="post" class="crm-form">{% csrf_token %}
+  <div class="form-card">
+    <h2 class="form-card-title">{% translate "Everything there is to bill" %}</h2>
+    <p class="form-card-hint">{% translate "Contract months that are due, hours beyond a contract, billable time no contract covers, and the one-time lines of accepted quotes. You can change it before it is sent." %}</p>
+    <div class="crm-actions"><button name="open" value="1" class="btn btn-lav">{% translate "Fill it in" %}</button></div>
+  </div>
+  <div class="form-card">
+    <h2 class="form-card-title">{% translate "Something else" %}</h2>
+    <p class="form-card-hint">{% translate "Start with an empty invoice and write the lines yourself." %}</p>
+    <div class="crm-actions"><button class="btn btn-outline">{% translate "Start empty" %}</button></div>
+  </div>
+</form>
+{% endblock %}

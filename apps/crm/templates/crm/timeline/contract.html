@@ -1,0 +1,3 @@
+{% load i18n %}
+<div><span class="pill tc-mint">{% translate "Contract started" %}</span> <a href="{% url 'crm:contract_detail' row.pk %}">{{ row.number }} {{ row.title }}</a></div>
+<div class="crm-sub">{{ row.get_kind_display }}</div>

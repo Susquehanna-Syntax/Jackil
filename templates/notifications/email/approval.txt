@@ -1,0 +1,7 @@
+{% autoescape off %}[{{ ticket.display_key }}] Your approval is needed: {{ ticket.title }}
+
+Ticket {{ ticket.display_key }} waits for your approval: {{ ticket.title }}.
+
+Open the ticket to approve or reject it. An answer to this email does neither.
+{{ url }}
+{% endautoescape %}

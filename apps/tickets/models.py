@@ -18,7 +18,7 @@ def new_reply_token():
     return secrets.token_hex(8)
 
 
-STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"]
+STATUS_VALUES = ["open", "in_progress", "pending", "awaiting_approval", "resolved", "closed"]
 PRIORITY_VALUES = ["critical", "high", "medium", "low"]
 
 #: Shown wherever a ticket names someone whose account has been deleted.
@@ -69,12 +69,27 @@ class Ticket(models.Model):
         ("low", "Low"),
     ]
 
+    TYPE_CHOICES = [
+        ("incident", "Incident"),
+        ("request", "Request"),
+        ("change", "Change"),
+    ]
+
     STATUS_CHOICES = [
         ("open", "Open"),
         ("in_progress", "In Progress"),
         ("pending", "Pending"),
+        ("awaiting_approval", "Awaiting approval"),
         ("resolved", "Resolved"),
         ("closed", "Closed"),
+    ]
+
+    # A ticket waits for approval by asking for it (approvals.py), not by hand.
+    PICKABLE_STATUSES = [row for row in STATUS_CHOICES if row[0] != "awaiting_approval"]
+
+    APPROVAL_MODES = [
+        ("any", "One of them is enough"),
+        ("all", "Everybody has to approve"),
     ]
 
     organization = models.ForeignKey(
@@ -84,12 +99,20 @@ class Ticket(models.Model):
     description = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
+    ticket_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="incident")
     created_by = models.ForeignKey(
         "accounts.User",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="created_tickets",
+    )
+    logged_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="logged_tickets",
     )
     assigned_to = models.ForeignKey(
         "accounts.User",
@@ -101,12 +124,20 @@ class Ticket(models.Model):
     assigned_users = models.ManyToManyField(
         "accounts.User", blank=True, related_name="managed_tickets"
     )
+    watchers = models.ManyToManyField("accounts.User", blank=True, related_name="watched_tickets")
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
     tags = models.ManyToManyField(Tag, blank=True)
-    SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
+    SOURCE_CHOICES = [
+        ("web", "Web"),
+        ("email", "Email"),
+        ("api", "API"),
+        ("phone", "Phone"),
+        ("walk_in", "Walk in"),
+    ]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
+    approval_mode = models.CharField(max_length=3, choices=APPROVAL_MODES, default="any")
     requester_email = models.EmailField(blank=True, default="")
     # Who else gets the replies (#44); see recipients.py for the format.
     cc = models.TextField(blank=True, default="")
@@ -146,6 +177,21 @@ class Ticket(models.Model):
     # stay pk-based; people and email subjects see this. Allocated in save().
     # Each organization counts for itself, so two may have a TKT-1.
     key = models.CharField(max_length=32, blank=True, editable=False)
+
+    # Set through family.py, which refuses circles.
+    parent = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="children"
+    )
+    # Where the conversation went on (merge.py). Always a ticket that is not
+    # merged itself.
+    merged_into = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="merged_from",
+    )
 
     # Tenant scope (issue #16): .for_org() in views and widgets.
     objects = TenantManager()
@@ -216,6 +262,15 @@ class Ticket(models.Model):
         if self.created_by_id is None:
             return DELETED_USER_LABEL
         return self.created_by.get_full_name() or self.created_by.username
+
+    @property
+    def status_options(self):
+        """The statuses somebody can pick for it, with the one it has."""
+        if self.merged_into_id:
+            return [(self.status, self.get_status_display())]
+        if self.status == "awaiting_approval":
+            return self.STATUS_CHOICES
+        return self.PICKABLE_STATUSES
 
     @property
     def tag_list(self):
@@ -340,6 +395,7 @@ class TicketEvent(models.Model):
     KIND_CHOICES = [
         ("status", "Status"),
         ("priority", "Priority"),
+        ("type", "Type"),
         ("assignee", "Assignee"),
         ("assignees", "Assignees"),
         ("due", "Due date"),
@@ -401,6 +457,35 @@ class Attachment(OrganizationChild, models.Model):
             n /= 1024
 
 
+class Approval(models.Model):
+    """One person's answer to whether a ticket may go ahead; see approvals.py."""
+
+    STATUS_CHOICES = [
+        ("pending", "Waiting"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+        ("cancelled", "No longer needed"),
+    ]
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="approvals")
+    approver = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, related_name="approvals"
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "approver"], name="uniq_approval_approver")
+        ]
+
+    def __str__(self):
+        return f"{self.approver}: {self.get_status_display()}"
+
+
 class TicketRating(OrganizationChild, models.Model):
     """Customer satisfaction (CSAT) rating for a resolved ticket."""
 
@@ -417,6 +502,22 @@ class TicketRating(OrganizationChild, models.Model):
 
     def __str__(self):
         return f"{self.score}★ on #{self.ticket_id}"
+
+
+class TicketPresence(models.Model):
+    """Who has a ticket open right now (issue #52)."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="presence")
+    user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="+")
+    last_seen = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "user"], name="uniq_ticket_presence")
+        ]
+
+    def __str__(self):
+        return f"{self.user} on #{self.ticket_id}"
 
 
 class SavedView(models.Model):

@@ -96,7 +96,7 @@ to; Jackil verifies the licence itself.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-lock.txt -r requirements-dev.txt
 
 # .env (gitignored) — minimal local config
 cat > .env <<'ENV'
@@ -201,6 +201,10 @@ python manage.py process_outbox    # deliver queued replies, retrying failures
 python manage.py check_sla         # flag SLA breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
 python manage.py send_scheduled_reports  # queue the reports that are due
+python manage.py crm_reminders     # CRM: follow-ups that are due, old quotes, contracts
+python manage.py crm_generate_invoices # CRM: draft invoices that are due, remind of late ones
+python manage.py crm_accounting_sync # CRM: send invoices and payments to QuickBooks or Xero
+python manage.py sync_directory    # accounts from Entra ID or LDAP: docs/guides/directory-sync.md
 python manage.py deliver_webhooks  # POST queued webhooks, off the request
 ```
 
@@ -211,6 +215,25 @@ scheduled reports are checked every minute. Change the first three with
 `JACKIL_WEBHOOK_SECONDS`, or the command's `--inbox-seconds`, `--sla-seconds`
 and `--webhook-seconds` flags. Failed replies and webhooks are retried with a
 growing backoff.
+
+## Imports
+
+```bash
+python manage.py import_contacts --csv contacts.csv --organization acme --dry-run
+python manage.py import_items --csv laptops.csv --kind laptop --dry-run
+```
+
+Contacts need an `email` column and may have `first_name`, `last_name` and
+`phone`; an import fills in what is empty and never changes staff. Items need a
+`name` and may have `owner_email`, `department`, `vendor`, `warranty_end`
+(`YYYY-MM-DD`), `notes`, `attributes` (`Key: value` lines or JSON) and
+`vigil_host_id`; an import overwrites what the file has a value for. Leave out
+`--organization` for the default organization, and `--dry-run` to save. Rows
+with a mistake are listed and skipped, and running a file again adds nothing
+twice. Nobody is emailed.
+
+Accounts from Entra ID, Active Directory or another LDAP server:
+`docs/guides/directory-sync.md`.
 
 ## Backups
 

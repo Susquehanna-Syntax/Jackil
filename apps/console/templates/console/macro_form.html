@@ -11,6 +11,15 @@
       {% include "console/_check.html" with field=form.is_shared %}
     </div>
   </div>
+  <div class="form-card">
+    <div class="form-card-title">When it is sent, also change the ticket</div>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.set_status %}
+      {% include "console/_field.html" with field=form.set_priority %}
+      {% include "console/_field.html" with field=form.assign %}
+      {% include "console/_field.html" with field=form.add_tag %}
+    </div>
+  </div>
   <div class="inbox-form-actions">
     {% if macro %}<a href="{% url 'console:macro_delete' macro.pk %}" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</a>{% endif %}
     <a href="{% url 'console:automation_home' %}" class="btn btn-outline">Cancel</a>

@@ -5,9 +5,10 @@ ingestion, and are unit-testable in isolation.
 """
 
 from django.conf import settings
+from django.http import FileResponse, Http404
 from django.utils import timezone
 
-from .models import Attachment, Ticket, TicketEvent, TicketMessage
+from .models import Attachment, Ticket, TicketEvent, TicketMessage, TicketRating
 from .recipients import join_addresses
 
 # Statuses in which a ticket counts as finished; entering one stamps closed_at.
@@ -30,14 +31,15 @@ def attachment_max_size():
 
 def add_attachments(ticket, message, files, uploaded_by=None):
     """Attach uploaded files to a ticket/message. ``files`` is a list of
-    Django UploadedFile objects. Raises AttachmentTooLarge on oversize files."""
+    Django UploadedFile objects. Raises AttachmentTooLarge on oversize files,
+    before any of them is stored."""
     max_size = attachment_max_size()
-    created = []
+    files = [f for f in files if f]
     for f in files:
-        if not f:
-            continue
         if f.size and f.size > max_size:
             raise AttachmentTooLarge(f.name, f.size)
+    created = []
+    for f in files:
         created.append(
             Attachment.objects.create(
                 ticket=ticket,
@@ -100,6 +102,88 @@ def record_system_event(ticket, actor, text):
     )
 
 
+def set_assignees(ticket, people, actor):
+    """Make *people* (ids) the ticket's assignees, and tell those who are new."""
+    from apps.accounts.models import User
+    from apps.notifications.email import email_assigned
+    from apps.notifications.service import notify
+
+    before, after = set(ticket.assigned_users.values_list("pk", flat=True)), set(people)
+    if after == before:
+        return
+    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
+    old_usernames = ", ".join(usernames.all())
+    ticket.assigned_users.set(after)
+    record_event(
+        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
+    )
+    names = (
+        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
+    )
+    record_system_event(ticket, actor, f"Assignees set to {names}")
+    added = User.objects.filter(pk__in=after - before)
+    if added:
+        email_assigned(ticket, added, actor)
+        notify(added, f"You were assigned to “{ticket.title}”", actor=actor, ticket=ticket)
+
+
+def add_assignee(ticket, person, actor):
+    set_assignees(ticket, {person.pk, *ticket.assigned_users.values_list("pk", flat=True)}, actor)
+
+
+def assign_to(ticket, person, actor, *, tell=True):
+    """Make *person* the ticket's lead and only assignee."""
+    from apps.notifications.email import email_assigned
+    from apps.notifications.service import notify
+
+    previous = ticket.assigned_to
+    ticket.assigned_to = person
+    # An M2M write on an unsaved row is buffered and then dropped by
+    # save(), so the row has to exist before set().
+    ticket.save()
+    ticket.assigned_users.set([person])
+    if person != previous:
+        record_event(
+            ticket,
+            actor,
+            "assignee",
+            "assigned_to",
+            previous.username if previous else "",
+            person.username,
+        )
+    record_system_event(ticket, actor, f"Assigned to {person.get_full_name() or person.username}")
+    if tell:
+        email_assigned(ticket, [person], actor)
+        notify(person, f"You were assigned to “{ticket.title}”", actor=actor, ticket=ticket)
+
+
+def rate_ticket(ticket, score, **values):
+    """Store the requester's rating, over the one they gave before."""
+    from .events import ticket_rated
+
+    rating, _ = TicketRating.objects.update_or_create(
+        ticket=ticket, defaults={"score": score, "created_by": ticket.created_by, **values}
+    )
+    ticket_rated.send(sender=Ticket, ticket=ticket, rating=rating)
+    return rating
+
+
+def attachment_response(attachment):
+    """The file as a download; a 404 when it is gone from the disk."""
+    try:
+        return FileResponse(
+            attachment.file.open("rb"), as_attachment=True, filename=attachment.original_name
+        )
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+
+
+def record_type_change(ticket, actor, old_type):
+    """Note that the ticket used to be of *old_type*, if it was."""
+    if ticket.ticket_type != old_type:
+        record_event(ticket, actor, "type", "type", old_type, ticket.ticket_type)
+
+
 def record_event(ticket, actor, kind, field, old, new):
     """Store one structured change (who, what field, from, to).
 
@@ -141,6 +225,10 @@ def change_status_and_priority(
     if status and status != old_status:
         if status not in dict(Ticket.STATUS_CHOICES):
             raise ValueError(f"Invalid status: {status}")
+        if status == "awaiting_approval" and not ticket.approvals.filter(status="pending").exists():
+            raise ValueError("Nobody was asked to approve this ticket.")
+        if ticket.merged_into_id and status != "closed":
+            raise ValueError("A merged ticket stays closed.")
     if priority and priority != old_priority:
         if priority not in dict(Ticket.PRIORITY_CHOICES):
             raise ValueError(f"Invalid priority: {priority}")
@@ -184,6 +272,7 @@ def change_status_and_priority(
             actor=actor,
             old_priority=old_priority,
             new_priority=priority,
+            automated=automated,
         )
     if status_changed:
         from .events import ticket_status_changed

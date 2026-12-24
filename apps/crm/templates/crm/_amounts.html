@@ -1,0 +1,1 @@
+{% load i18n crm_tags %}{% if one_time or not monthly %}{{ one_time|money }}{% endif %}{% if one_time and monthly %} + {% endif %}{% if monthly %}{% blocktranslate with amount=monthly|money %}{{ amount }} a month{% endblocktranslate %}{% endif %}

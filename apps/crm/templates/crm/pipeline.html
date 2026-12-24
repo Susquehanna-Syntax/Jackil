@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}{% translate "Pipeline" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Pipeline" %}</div>
+    <div class="crm-sub">{% translate "Drag a deal to its next stage" %}</div>
+  </div>
+  <a href="{% url 'crm:deal_create' %}" class="btn btn-lav">{% translate "New deal" %}</a>
+</div>
+{% include "crm/_tabs.html" %}
+<form class="filter-bar fade-in d1" method="get">
+  {% if pipelines|length > 1 %}
+  <select name="pipeline" class="form-select" aria-label="{% translate 'Pipeline' %}">
+    {% for one in pipelines %}<option value="{{ one.pk }}"{% if one == shown %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <select name="owner" class="form-select" aria-label="{% translate 'Owner' %}">
+    <option value="">{% translate "Any owner" %}</option>
+    {% for person in owners %}<option value="{{ person.pk }}"{% if person.pk|stringformat:"d" == owner %} selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-outline">{% translate "Filter" %}</button>
+</form>
+<div id="crm-board" class="bd-columns fade-in d2">
+  {% for stage in stages %}
+  <section class="bd-col crm-col">
+    <div class="bd-col-head"><h2 class="bd-col-name">{{ stage.name }}</h2><span class="pill">{{ stage.cards|length }}</span></div>
+    <div class="crm-sub crm-sum">{% include "crm/_amounts.html" with one_time=stage.one_time monthly=stage.monthly %}</div>
+    <ul class="bd-list" data-stage="{{ stage.pk }}" data-kind="{{ stage.kind }}">
+      {% for deal in stage.cards %}
+      <li class="bd-card" draggable="true" data-move-url="{% url 'crm:deal_move' deal.pk %}">
+        <a class="bd-title" href="{% url 'crm:deal_detail' deal.pk %}">{{ deal.title }}</a>
+        <div class="crm-sub">{{ deal.organization.name }}</div>
+        <div class="crm-amount">{% include "crm/_amounts.html" with one_time=deal.amount_one_time monthly=deal.amount_monthly %}</div>
+        <div class="bd-card-foot">
+          <span class="crm-sub">{% if deal.expected_close %}{{ deal.expected_close|date:"j M Y" }}{% endif %}</span>
+          <a class="crm-move" href="{% url 'crm:deal_move' deal.pk %}" aria-label="{% blocktranslate with title=deal.title %}Move {{ title }}{% endblocktranslate %}">{% translate "Move" %}</a>
+          {% if deal.owner %}<span class="bd-avatar" style="background: var(--{{ deal.owner.avatar_color }})" title="{{ deal.owner.get_full_name|default:deal.owner.username }}">{{ deal.owner.avatar_initials }}</span>{% endif %}
+        </div>
+      </li>
+      {% empty %}<li class="bd-empty">{% translate "No deals" %}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+<p class="form-card-hint">{% blocktranslate %}Won and lost deals leave the board after {{ days }} days.{% endblocktranslate %}</p>
+{% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/crm-pipeline.js' %}"></script>{% endblock %}

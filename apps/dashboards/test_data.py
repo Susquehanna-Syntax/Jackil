@@ -256,12 +256,12 @@ class WidgetDataTests(TestCase):
     def test_by_status_includes_zero_statuses(self):
         data = self.data("tickets_by_status")
         self.assertEqual(data["kind"], "bar")
-        self.assertEqual(data["labels"], ["Open", "In Progress", "Pending", "Resolved", "Closed"])
+        self.assertEqual(data["labels"], [label for _, label in Ticket.STATUS_CHOICES])
         values = data["series"][0]["values"]
-        self.assertEqual(values, [3, 2, 1, 1, 0])  # Closed is the zero
+        self.assertEqual(values, [3, 2, 1, 0, 1, 0])  # Closed is the zero
         Ticket.objects.filter(pk=self.breached.pk).update(status="closed")
         zeroed = self.data("tickets_by_status")
-        self.assertEqual(zeroed["series"][0]["values"], [3, 1, 1, 1, 1])  # now In Progress is
+        self.assertEqual(zeroed["series"][0]["values"], [3, 1, 1, 0, 1, 1])  # now In Progress is
 
     def test_tickets_by_priority_counts_only_open(self):
         data = self.data("tickets_by_priority")

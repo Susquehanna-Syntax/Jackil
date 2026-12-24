@@ -3,14 +3,31 @@ from django.utils import timezone
 
 from apps.inbox.email_service import inbox_for, is_own_inbox
 from apps.inbox.models import OutboundEmail
+from apps.licensing import service as licensing
 from apps.tenancy.access import staff_of
+from apps.tenancy.addresses import mailed_url
 
 #: The notices staff can turn off in their profile (#45).
 EMAIL_EVENTS = {
     "assigned": "a ticket is assigned to me",
+    "approval": "a ticket waits for my approval",
     "customer_reply": "a customer answers on my ticket",
     "unassigned": "a new ticket in my department has nobody",
+    "follow_up": "a follow-up of mine is due",
+    "quote_answer": "a client answers a quote of mine",
+    "contract": "a contract runs low on hours or is about to end",
+    "invoice": "an invoice is ready to be checked",
 }
+
+
+def email_events():
+    """The notices this Jackil sends: some are only for the CRM."""
+    skipped = (
+        set()
+        if licensing.has_feature("crm")
+        else {"follow_up", "quote_answer", "contract", "invoice"}
+    )
+    return {event: label for event, label in EMAIL_EVENTS.items() if event not in skipped}
 
 
 def wants(user, event):
@@ -26,15 +43,29 @@ def send_event_email(event, ticket, recipient_email, context):
     Returns True if queued, False if skipped: no inbox, no recipient, or a
     recipient that is one of Jackil's own inboxes (its mail would come back in
     as a ticket reply, forever)."""
-    rendered = render_to_string(f"notifications/email/{event}.txt", {**context, "ticket": ticket})
+    subject, body = render_notice(event, {**context, "ticket": ticket})
+    return queue_notice(ticket, recipient_email, subject, body) is not None
+
+
+def render_notice(event, context):
+    """The subject and body of an event's template."""
+    rendered = render_to_string(f"notifications/email/{event}.txt", context)
     subject, _, body = rendered.strip("\n").partition("\n\n")
-    return queue_notice(ticket, recipient_email, subject, body.strip("\n")) is not None
+    return subject, body.strip("\n")
 
 
 def queue_notice(ticket, recipient_email, subject, body):
     """Queue an automatic email about a ticket. Returns the outbox row, or None
     if it was skipped (see send_event_email)."""
+    # Plus-address so an answer to the notice threads back onto the ticket.
     inbox = inbox_for(ticket)
+    reply_to = {"Reply-To": inbox.reply_to_address(ticket)} if inbox else {}
+    return queue_mail(inbox, recipient_email, subject, body, reply_to)
+
+
+def queue_mail(inbox, recipient_email, subject, body, headers=None, **fields):
+    """Queue an automatic email from *inbox*, with any other *fields* of the row.
+    Returns the row, or None if it was skipped (see send_event_email)."""
     recipient = (recipient_email or "").strip()
     if inbox is None or not recipient or is_own_inbox(recipient):
         return None
@@ -44,13 +75,10 @@ def queue_notice(ticket, recipient_email, subject, body):
         # A title taken from an email can carry a line break, which no header may.
         subject=" ".join(subject.split())[:255],
         body=body,
-        headers={
-            # Plus-address so an answer to the notice threads back onto the ticket.
-            "Reply-To": inbox.reply_to_address(ticket),
-            # RFC 3834: tells autoresponders not to answer.
-            "Auto-Submitted": "auto-generated",
-        },
+        # RFC 3834: tells autoresponders not to answer.
+        headers={**(headers or {}), "Auto-Submitted": "auto-generated"},
         next_attempt_at=timezone.now(),
+        **fields,
     )
 
 
@@ -68,6 +96,12 @@ def _email_staff(event, ticket, people, context, *, actor=None):
 def email_assigned(ticket, people, actor=None):
     """Tell *people* the ticket is theirs now."""
     _email_staff("assigned", ticket, people, {}, actor=actor)
+
+
+def email_approval(ticket, people, actor=None):
+    """Ask *people* to approve the ticket."""
+    url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
+    _email_staff("approval", ticket, people, {"url": url}, actor=actor)
 
 
 def email_unassigned(ticket):

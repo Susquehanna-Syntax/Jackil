@@ -73,8 +73,11 @@ def ticket_time_delete(request, entry_pk):
     if not permissions.can_edit_entry(request.user, entry):
         raise PermissionDenied
     ticket_pk = entry.ticket_id
-    entry.delete()  # hard delete in this phase
-    messages.success(request, "Time entry deleted.")
+    if hasattr(entry, "crm_billed"):
+        messages.error(request, "This time is on an invoice or a contract already.")
+    else:
+        entry.delete()  # hard delete in this phase
+        messages.success(request, "Time entry deleted.")
     return redirect("tickets:ticket_detail", pk=ticket_pk)
 
 

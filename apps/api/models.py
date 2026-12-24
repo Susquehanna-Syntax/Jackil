@@ -59,17 +59,29 @@ class ApiKey(models.Model):
         return "sha256$" + hashlib.sha256(raw.encode()).hexdigest()
 
 
+def new_ticket_only():
+    return ["ticket.created"]
+
+
 class Webhook(models.Model):
     EVENT_CHOICES = [
+        ("*", "Every event, also ones added later"),
         ("ticket.created", "Ticket created"),
-        ("ticket.updated", "Ticket updated"),
+        ("ticket.replied", "Reply added"),
+        ("ticket.status_changed", "Status changed"),
+        ("ticket.priority_changed", "Priority changed"),
+        ("ticket.rated", "Ticket rated"),
+        ("sla.breached", "SLA target missed"),
+        # What ticket.status_changed was called first; still sent with it.
+        ("ticket.updated", "Status changed (old name)"),
     ]
     organization = models.ForeignKey(
         "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
     )
     name = models.CharField(max_length=120)
     url = models.URLField(max_length=500)
-    event = models.CharField(max_length=30, choices=EVENT_CHOICES, default="ticket.created")
+    #: Names from EVENT_CHOICES.
+    events = models.JSONField(default=new_ticket_only)
     # Issue #42: HMAC key for signed deliveries, encrypted at rest (issue #12).
     secret = EncryptedCharField(max_length=512, blank=True, default="")
     is_active = models.BooleanField(default=True)
@@ -90,6 +102,14 @@ class Webhook(models.Model):
         if not self.__dict__.get("secret", True):
             self.secret = secrets.token_urlsafe(32)
         super().save(*args, **kwargs)
+
+    def wants(self, event):
+        # The old name says nothing that ticket.status_changed does not.
+        return event in self.events or ("*" in self.events and event != "ticket.updated")
+
+    @property
+    def event_labels(self):
+        return [label for name, label in self.EVENT_CHOICES if name in self.events]
 
     @property
     def secret_hint(self):

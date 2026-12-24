@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Open child tickets" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="fade-in d1 ticket-group">
+  <div class="page-title">{% blocktranslate with number=ticket.display_key %}{{ number }} has open child tickets{% endblocktranslate %}</div>
+  <p class="group-lead">{% translate "Nothing was saved yet. Finish them together, or only this one?" %}</p>
+  <div class="form-card">
+    {% for child in children %}<div class="related-row">{% include "tickets/_related_link.html" with other=child %}</div>{% endfor %}
+  </div>
+  <form method="post" class="ticket-detail-actions">
+    {% csrf_token %}
+    {% for name, value in posted %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button type="submit" name="close_children" value="1" class="btn btn-lav">{% translate "This one and its children" %}</button>
+    <button type="submit" name="override" value="1" class="btn btn-outline">{% translate "Only this one" %}</button>
+    <a class="btn btn-ghost" href="{% url 'tickets:ticket_detail' ticket.pk %}">{% translate "Cancel" %}</a>
+  </form>
+</div>
+{% endblock %}

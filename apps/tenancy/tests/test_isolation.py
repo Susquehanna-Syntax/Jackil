@@ -13,15 +13,25 @@ from django.urls import get_resolver, reverse
 from django.urls.resolvers import URLResolver
 from django.utils import timezone
 
-from apps.accounts.models import Department
+from apps.accounts.models import Department, User
 from apps.api.models import ApiKey, Webhook
 from apps.automation.models import AssignmentGroup, AutomationRule, Macro
+from apps.crm.models import (
+    AccountingConnection,
+    Activity,
+    Contract,
+    Deal,
+    Invoice,
+    Payment,
+    Quote,
+    Stage,
+)
 from apps.customfields.models import CustomField, RequestForm
 from apps.links.service import add_link
 from apps.notifications.models import Notification
 from apps.portals.models import Portal
 from apps.reports.models import ReportSchedule
-from apps.sla.models import SLAPolicy
+from apps.sla.models import BusinessSchedule, SLAPolicy
 from apps.tickets.models import Attachment, TicketMessage
 from apps.timetracking.models import TimeEntry
 
@@ -34,6 +44,10 @@ ROWS = {
     "tickets:ticket_edit": lambda t: [t.theirs.pk],
     "tickets:ticket_assign": lambda t: [t.theirs.pk],
     "tickets:ticket_rate": lambda t: [t.theirs.pk],
+    "tickets:ticket_watch": lambda t: [t.theirs.pk],
+    "tickets:ticket_split": lambda t: [t.theirs.pk],
+    "tickets:ticket_parent": lambda t: [t.theirs.pk],
+    "tickets:ticket_presence": lambda t: [t.theirs.pk],
     "tickets:attachment_download": lambda t: [t.attachment.pk],
     "console:inbox_edit": lambda t: [t.inbox_b.pk],
     "console:inbox_delete": lambda t: [t.inbox_b.pk],
@@ -46,8 +60,54 @@ ROWS = {
     "console:sla_policy_edit": lambda t: [t.policy.pk],
     "console:sla_policy_delete": lambda t: [t.policy.pk],
     "console:sla_policy_targets": lambda t: [t.policy.pk],
+    "console:sla_schedule_edit": lambda t: [t.sla_schedule.pk],
+    "console:sla_schedule_delete": lambda t: [t.sla_schedule.pk],
     "console:macro_edit": lambda t: [t.macro.pk],
     "console:macro_delete": lambda t: [t.macro.pk],
+    "tickets:macro_render": lambda t: [],
+    "crm:company_detail": lambda t: [t.org_b.slug],
+    "crm:company_edit": lambda t: [t.org_b.slug],
+    "crm:company_timeline": lambda t: [t.org_b.slug],
+    "crm:activity_log": lambda t: [t.org_b.slug],
+    "crm:follow_up_create": lambda t: [t.org_b.slug],
+    "crm:company_deal_create": lambda t: [t.org_b.slug],
+    "crm:deal_detail": lambda t: [t.deal.pk],
+    "crm:deal_edit": lambda t: [t.deal.pk],
+    "crm:deal_move": lambda t: [t.deal.pk],
+    "crm:deal_delete": lambda t: [t.deal.pk],
+    "crm:invoice_create": lambda t: [t.org_b.slug],
+    "crm:invoice_detail": lambda t: [t.invoice.pk],
+    "crm:invoice_edit": lambda t: [t.invoice.pk],
+    "crm:invoice_file": lambda t: [t.invoice.pk],
+    "crm:invoice_send": lambda t: [t.invoice.pk],
+    "crm:invoice_issue": lambda t: [t.invoice.pk],
+    "crm:invoice_delete": lambda t: [t.invoice.pk],
+    "crm:invoice_void": lambda t: [t.invoice.pk],
+    "crm:accounting_settle": lambda t: [t.synced.pk],
+    "crm:invoice_credit": lambda t: [t.invoice.pk],
+    "crm:invoice_copy": lambda t: [t.invoice.pk],
+    "crm:payment_create": lambda t: [t.invoice.pk],
+    "crm:payment_delete": lambda t: [t.payment.pk],
+    "crm:contract_create": lambda t: [t.org_b.slug],
+    "crm:contract_detail": lambda t: [t.contract.pk],
+    "crm:contract_edit": lambda t: [t.contract.pk],
+    "crm:contract_activate": lambda t: [t.contract.pk],
+    "crm:contract_cancel": lambda t: [t.contract.pk],
+    "crm:quote_create": lambda t: [t.org_b.slug],
+    "crm:quote_detail": lambda t: [t.quote.pk],
+    "crm:quote_edit": lambda t: [t.quote.pk],
+    "crm:quote_file": lambda t: [t.quote.pk],
+    "crm:quote_send": lambda t: [t.quote.pk],
+    "crm:quote_answer": lambda t: [t.quote.pk],
+    "crm:quote_sent": lambda t: [t.quote.pk],
+    "crm:quote_revise": lambda t: [t.quote.pk],
+    "crm:quote_duplicate": lambda t: [t.quote.pk],
+    "crm:activity_edit": lambda t: [t.activity.pk],
+    "crm:activity_delete": lambda t: [t.activity.pk],
+    "crm:follow_up_done": lambda t: [t.activity.pk],
+    "crm:contact_create": lambda t: [t.org_b.slug],
+    "crm:contact_detail": lambda t: [t.theirs.created_by_id],
+    "crm:contact_edit": lambda t: [t.theirs.created_by_id],
     "console:rule_edit": lambda t: [t.rule.pk],
     "console:rule_delete": lambda t: [t.rule.pk],
     "console:group_edit": lambda t: [t.group.pk],
@@ -109,6 +169,12 @@ ROWS = {
     "projects:sprint_edit": lambda t: [t.project.key, t.sprint.pk],
     "api:ticket-detail": lambda t: [t.theirs.pk],
     "api:ticket-messages": lambda t: [t.theirs.pk],
+    "api:ticket-attachments": lambda t: [t.theirs.pk],
+    "api:attachment-detail": lambda t: [t.attachment.pk],
+    "api:department-detail": lambda t: [t.department.pk],
+    "api:user-detail": lambda t: [t.admin_b.pk],
+    "api:article-detail": lambda t: [t.page.pk],
+    "api:item-detail": lambda t: [t.item.pk],
     "reports:api_detail": lambda t: [t.report.pk],
     "reports:report_data": lambda t: [t.report.pk, 0],
     "reports:report_data_csv": lambda t: [t.report.pk, 0],
@@ -123,6 +189,12 @@ ROWS = {
 }
 
 
+#: Row URLs whose identifying rows are query parameters rather than path args.
+ROW_QUERIES = {
+    "tickets:macro_render": lambda t: f"?macro={t.macro.pk}&ticket={t.theirs.pk}",
+}
+
+
 def _none(t):
     return []
 
@@ -134,6 +206,7 @@ LISTS = {
     "tickets:ticket_list": (_none, ""),
     "tickets:ticket_create": (_none, ""),
     "tickets:user_search": (_none, "?q=b"),
+    "tickets:ticket_merge": (_none, "?ids={ticket}"),
     "tickets:ticket_export": (_none, ""),
     "tickets:activity_log": (_none, ""),
     "tickets:audit_log": (_none, ""),
@@ -147,6 +220,7 @@ LISTS = {
     "console:vigil_settings": (_none, ""),
     "console:sla_settings": (_none, ""),
     "console:sla_policy_list": (_none, ""),
+    "console:sla_schedule_list": (_none, ""),
     "console:sla_policy_create": (_none, ""),
     "console:automation_home": (_none, ""),
     "console:rule_create": (_none, ""),
@@ -180,9 +254,25 @@ LISTS = {
     "vigil_api:vigil-links": (_none, "?type=host&id=77"),
     "vigil_api:vigil-widget": (lambda t: ["needs_attention"], ""),
     "api:ticket-list": (_none, ""),
+    "api:department-list": (_none, ""),
+    "api:user-list": (_none, ""),
+    "api:article-list": (_none, ""),
+    "api:item-list": (_none, ""),
     "reports:reports_home": (_none, ""),
     "reports:api_index": (_none, ""),
     "timetracking:report": (_none, ""),
+    "crm:company_list": (_none, ""),
+    "crm:follow_ups": (_none, ""),
+    "crm:pipeline": (_none, ""),
+    "crm:quote_list": (_none, ""),
+    "crm:quote_new": (_none, ""),
+    "crm:contract_list": (_none, ""),
+    "crm:contract_new": (_none, ""),
+    "crm:invoice_list": (_none, ""),
+    "crm:invoice_new": (_none, ""),
+    "crm:receivables": (_none, ""),
+    "crm:forecast": (_none, ""),
+    "crm:deal_create": (_none, ""),
     "timetracking:report-csv": (_none, ""),
 }
 
@@ -208,6 +298,7 @@ SHARED = {
     "console:settings_home",
     "console:webhook_create",
     "console:saml_settings",
+    "console:sla_schedule_create",
     "dashboards:dashboard-catalog",
     "links:links-types",
     "wiki:template_list",
@@ -217,6 +308,8 @@ SHARED = {
     "wiki:space_create",
     "vigil_api:vigil-widgets",
     "api:api-root",
+    "api:schema",
+    "api:docs",
     "reports:api_widgets",
     # Only write, and what they write is tested in test_api_scoping,
     # test_config_scoping and test_urls.
@@ -227,12 +320,46 @@ SHARED = {
     "reports:report_create",
     "tenancy:switch_org",
     "tickets:saved_view_create",
+    "tickets:ticket_bulk",  # changes only; test_bulk.py
+    "tickets:ticket_duplicates",  # the requester's own; test_presence.py
     "wiki:preview",
+    "tickets:ticket_rate_link",  # a signed link from an email; test_csat_link.py
+    # For clients, by a token or as the quote's own contact; apps/crm/test_answers.py
+    "quotes:logo",
+    "quotes:quote",
+    "quotes:quote_file",
+    "quotes:billing",
+    "quotes:invoice",
+    "quotes:invoice_pay",
+    "quotes:my_invoice_pay",
+    "quotes:stripe_webhook",  # signed by Stripe; apps/crm/test_stripe.py
+    "quotes:invoice_file",
+    "quotes:my_invoice_file",
+    "quotes:my_quote",
+    "quotes:my_quote_file",
+    # The consultancy's own, for the default organization's admins; apps/crm/test_quotes.py
+    "crm:settings",
+    "crm:settings_logo",
+    "crm:stripe",
+    "crm:accounting",
+    "crm:accounting_connect",
+    "crm:accounting_callback",
+    "crm:accounting_off",
+    "crm:accounting_again",
+    "crm:accounting_log",  # rows of their own companies: apps/crm/test_accounting.py
+    "crm:tax_rate_create",
+    "crm:tax_rate_edit",
+    "crm:catalog",
+    "crm:catalog_create",
+    "crm:catalog_edit",
+    "crm:company_create",  # for the default organization's admins; apps/crm/tests.py
 }
 
 
 #: Lists whose page names no row even to its own organization's admin.
 SILENT = {
+    "crm:forecast",  # only sums; apps/crm/test_deals.py
+    "crm:receivables",  # only what was sent; apps/crm/test_invoices.py
     "console:sla_settings",  # only numbers
     "tickets:customer_tickets",  # only what the reader sent in; test_ticket_scoping
     "tickets:dashboard",  # its tiles come from dashboards:widget-data
@@ -265,7 +392,7 @@ class IsolationTests(OneOfEach):
         )
         type(self.inbox_b).objects.filter(pk=self.inbox_b.pk).update(name="Beta inbox")
         type(self.kind).objects.filter(pk=self.kind.pk).update(name="Beta kind")
-        Department.objects.create(organization=org, name="Beta department")
+        self.department = Department.objects.create(organization=org, name="Beta department")
         self.ref = (self.project.key, self.issue.number)
         self.sprint = self.project.sprints.create(name="Beta sprint")
         self.page.versions.create(number=1, title="Beta page", body="x")
@@ -278,6 +405,34 @@ class IsolationTests(OneOfEach):
             is_default=True,
         )
         self.policy = SLAPolicy.objects.create(organization=org, name="Beta SLA")
+        self.sla_schedule = BusinessSchedule.objects.create(organization=org, name="Beta schedule")
+        self.deal = Deal.objects.create(
+            organization=org, title="Beta deal", stage=Stage.objects.first()
+        )
+        self.invoice = Invoice.objects.create(organization=self.org_b, subtotal=5)
+        paid = Invoice.objects.create(organization=self.org_b, number="INV-1", status="paid")
+        self.payment = Payment.objects.create(invoice=paid, amount=1)
+        books = AccountingConnection.objects.create(provider="xero", remote_id="t")
+        self.synced = books.rows.create(
+            organization=self.org_b, kind="invoice", object_id=paid.pk, name="INV-1"
+        )
+        self.contract = Contract.objects.create(
+            organization=self.org_b,
+            title="Beta contract",
+            number="C-0001",
+            status="active",
+            start=timezone.localdate(),
+        )
+        self.quote = Quote.objects.create(
+            organization=org, number="Q-1", title="Beta quote", valid_until=timezone.localdate()
+        )
+        self.activity = Activity.objects.create(
+            organization=org,
+            kind="task",
+            subject="Beta follow-up",
+            due_at=timezone.now(),
+            owner=self.admin_b,
+        )
         self.macro = Macro.objects.create(organization=org, name="Beta macro", body="x")
         self.rule = AutomationRule.objects.create(
             organization=org, name="Beta rule", trigger="on_reply", actions=[]
@@ -285,7 +440,7 @@ class IsolationTests(OneOfEach):
         self.group = AssignmentGroup.objects.create(organization=org, name="Beta group")
         self.key = ApiKey.objects.create(organization=org, name="Beta key", user=self.admin_b)
         self.webhook = Webhook.objects.create(
-            organization=org, name="Beta hook", url="https://b.example", event="ticket.created"
+            organization=org, name="Beta hook", url="https://b.example", events=["ticket.created"]
         )
         self.field = CustomField.objects.create(organization=org, label="Beta field")
         self.form = RequestForm.objects.create(organization=org, name="Beta form")
@@ -320,6 +475,9 @@ class IsolationTests(OneOfEach):
     def ask(self, name):
         """Status by method for organization B's row; what a request changed is undone."""
         url, answers = reverse(name, args=ROWS[name](self)), {}
+        query = ROW_QUERIES.get(name)
+        if query:
+            url += query(self)
         body = {
             "projects:board_move": {"issue": self.issue.pk, "column": self.issue.column_id},
             "projects:backlog_rank": {"issue": self.issue.pk},
@@ -330,6 +488,17 @@ class IsolationTests(OneOfEach):
                 answers[method] = getattr(self.client, method)(url, data, **kind).status_code
                 transaction.set_rollback(True)
         return answers
+
+    def at_home(self, name):
+        """Who sees Beta's rows there. The CRM is for the consultancy's staff only."""
+        if not name.startswith("crm:"):
+            return self.admin_b
+        person = User.objects.filter(username="consultant").first()
+        if person is None:
+            person = self.person("consultant", "admin", self.org_a)
+            person.memberships.create(organization=self.org_b)
+            Activity.objects.filter(pk=self.activity.pk).update(owner=person)
+        return person
 
     def test_every_url_is_classified(self):
         tables = [set(ROWS), set(LISTS), SHARED]
@@ -346,7 +515,7 @@ class IsolationTests(OneOfEach):
                 self.assertIn(theirs["get"], (302, 400, 404, 405), theirs)
                 self.assertIn(theirs["post"], (404, 405), theirs)
                 self.assertNotIn(theirs["put"], (200, 201, 204), theirs)
-                self.client.force_login(self.admin_b)
+                self.client.force_login(self.at_home(name))
                 ours = self.ask(name)
                 self.assertLess(set(ours.values()) & {404, 500}, {404}, ours)
 
@@ -357,7 +526,7 @@ class IsolationTests(OneOfEach):
             with self.subTest(name=name):
                 self.client.force_login(self.admin_a)
                 self.assertNotIn("Beta", self.text(url))
-                self.client.force_login(self.admin_b)
+                self.client.force_login(self.at_home(name))
                 if "Beta" not in self.text(url):
                     silent.append(name)
         # A list that names nothing even at home would prove nothing here.

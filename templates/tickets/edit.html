@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% blocktranslate with number=ticket.display_key %}Edit {{ number }}{% endblocktranslate %} — Jackil{% endblock %}
 
@@ -29,6 +29,9 @@
 
     {% if user.role == "customer" %}
     {% else %}
+    {% translate "Keep the current requester" as nobody %}
+    {% include "tickets/_requester.html" with person=ticket.created_by %}
+
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
       <div class="form-group">
         <label class="form-label" for="id_priority">{% translate "Priority" %}</label>
@@ -43,13 +46,20 @@
       <div class="form-group">
         <label class="form-label" for="id_status">{% translate "Status" %}</label>
         <select name="status" id="id_status" class="form-select">
-          <option value="open" {% if ticket.status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
-          <option value="in_progress" {% if ticket.status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
-          <option value="pending" {% if ticket.status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
-          <option value="resolved" {% if ticket.status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
-          <option value="closed" {% if ticket.status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
+          {% for value, label in ticket.status_options %}
+          <option value="{{ value }}" {% if ticket.status == value %}selected{% endif %}>{% translate label %}</option>
+          {% endfor %}
         </select>
       </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_ticket_type">{% translate "Type" %}</label>
+      <select name="ticket_type" id="id_ticket_type" class="form-select">
+        <option value="incident" {% if ticket.ticket_type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+        <option value="request" {% if ticket.ticket_type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+        <option value="change" {% if ticket.ticket_type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
+      </select>
     </div>
 
     {% if departments %}
@@ -75,4 +85,5 @@
     </button>
   </form>
 </div>
+{% if user.role != "customer" %}<script src="{% static 'js/requester-picker.js' %}" defer></script>{% endif %}
 {% endblock %}

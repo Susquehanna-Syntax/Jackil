@@ -26,6 +26,11 @@ def create_project(user, key, name, method="scrum", **fields) -> Project:
     """Admin-only project creation, with the three default columns."""
     if not is_admin(user):
         raise PermissionDenied("Only admins can create projects.")
+    return add_project(key, name, method=method, **fields)
+
+
+def add_project(key, name, method="scrum", **fields) -> Project:
+    """A project with its columns, for callers that checked who asks."""
     project = Project(key=key, name=name, method=method, **fields)
     project.clean()
     project.save()

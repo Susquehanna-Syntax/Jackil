@@ -1,0 +1,8 @@
+{% autoescape off %}{{ company.name }} {{ quote.status }} quote {{ quote.name }}
+
+{{ quote.answer.name }} {{ quote.status }} {{ quote.name }}, {{ quote.title }}, for {{ company.name }}.
+{% if quote.answer.reason %}
+Their reason: {{ quote.answer.reason }}
+{% endif %}
+{{ url }}
+{% endautoescape %}
