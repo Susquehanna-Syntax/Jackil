@@ -105,7 +105,7 @@
   {% for m in messages_thread %}
     {% if m.kind == "system" %}
     <div class="msg-system">
-      <span>{{ m.body }} · {% local_time m.created_at "short" %}</span>
+      <span>{{ m.body }} · {% local_time m.created_at "short" %}</span>{% if m.email_status == "failed" %} <span class="msg-badge msg-badge-failed">{% translate "Delivery failed" %}</span>{% endif %}
     </div>
     {% else %}
     <div class="msg{% if m.kind == 'note' %} msg-note{% endif %}{% if m.is_email %} msg-email{% endif %} fade-in">

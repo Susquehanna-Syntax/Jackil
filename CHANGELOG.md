@@ -85,6 +85,10 @@
   POST (see the README). The full secret is shown once, when the webhook is
   created or its secret rotated; lists show its last 4 characters.
 
+- **Webhooks no longer follow redirects.** A redirect used to turn the POST into
+  a GET without the event. If a webhook's last status is `http 301` or similar,
+  enter the address it redirects to.
+
 ### Fixed
 
 - Editing a webhook, a custom field or a request form saves again. The Delete
@@ -98,6 +102,12 @@
 - `key` on tickets in the API. (#15)
 - `HSTS_SECONDS` and `HSTS_INCLUDE_SUBDOMAINS` (off by default), `LOG_LEVEL`
   and `DB_CONN_MAX_AGE`. Logs go to standard output. (#17)
+- Automation rules can send an email (`send_email`) and call another system
+  (`webhook`), with placeholders such as `{{ticket.key}}`. A rule's
+  webhook reaches this server's own network only with
+  `AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1`. (#51)
+- Microsoft 365 mailboxes: connect an inbox with a Microsoft sign-in from
+  Settings, Email. The setup is in `docs/guides/m365-oauth.md`. (#46)
 - Each inbox can set the department, priority and assignee of the tickets it
   opens. (#46)
 - A Content-Security-Policy: the browser runs no script that is not Jackil's

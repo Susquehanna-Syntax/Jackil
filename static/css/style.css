@@ -1463,9 +1463,11 @@ button.composer-attach { background: none; border: none; font-family: inherit; }
 
 /* ── Automation rule builder (M3 p04) ── */
 .rule-row { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 10px; margin-bottom: 10px; align-items: center; }
+.rule-row-action { grid-template-columns: 1fr 2.4fr auto; align-items: start; }
+.rule-row-action > div:not([hidden]) { display: grid; gap: 8px; }
 .rule-row-remove { background: var(--s2); border: none; color: var(--text-3); width: 34px; height: 34px; border-radius: var(--r-sm); cursor: pointer; font-size: 18px; transition: background 0.2s, color 0.2s; }
 .rule-row-remove:hover { background: rgba(var(--rgb-coral), var(--tint-a)); color: var(--coral-ink); }
-@media (max-width: 700px) { .rule-row { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .rule-row, .rule-row-action { grid-template-columns: 1fr; } }
 
 /* ── Composer macro picker (M3 p04) ── */
 .composer-macros { position: relative; }

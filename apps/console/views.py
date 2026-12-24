@@ -1,3 +1,5 @@
+import json
+from itertools import zip_longest
 from zoneinfo import available_timezones
 
 from django.contrib import messages
@@ -5,6 +7,8 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from apps.automation import outgoing
+from apps.inbox import oauth
 from apps.inbox.models import Inbox
 
 from .decorators import admin_required
@@ -53,7 +57,12 @@ def _inbox_form(request, inbox):
             return redirect("console:inbox_list")
     else:
         form = InboxForm(instance=inbox, organization=request.organization)
-    ctx = {"form": form, "inbox": inbox, "section": "email"}
+    ctx = {
+        "form": form,
+        "inbox": inbox,
+        "microsoft_available": bool(oauth.client_id()),
+        "section": "email",
+    }
     return render(request, "console/inbox_form.html", ctx)
 
 
@@ -304,17 +313,53 @@ def _parse_rule_post(request):
     for f, o, v in zip(fields, ops, values, strict=False):
         if f and v:
             conditions.append({"field": f, "op": o or "eq", "value": v})
+    return conditions, _parse_actions(request.POST)
+
+
+def _parse_actions(post):
+    """Each row posts every column, whatever its type uses."""
+    names = ("value", "to", "subject", "email_body", "url", "json")
+    columns = [post.getlist(f"act_{name}") for name in ("type", *names)]
     actions = []
-    atypes = request.POST.getlist("act_type")
-    avalues = request.POST.getlist("act_value")
-    for t, v in zip(atypes, avalues, strict=False):
-        if t and v != "":
-            actions.append({"type": t, "value": v})
-    return conditions, actions
+    for atype, *cells in zip_longest(*columns, fillvalue=""):
+        cell = {name: text.strip() for name, text in zip(names, cells, strict=True)}
+        if atype == outgoing.EMAIL:
+            value = {"to": cell["to"], "subject": cell["subject"], "body": cell["email_body"]}
+        elif atype == outgoing.WEBHOOK:
+            value = {"url": cell["url"], "body": _json_or_text(cell["json"] or "{}")}
+        else:
+            value = cells[0]
+        if atype and value != "":
+            actions.append({"type": atype, "value": value})
+    return actions
+
+
+def _json_or_text(text):
+    """JSON, or the text itself so that it can be shown again with the error."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def _action_rows(actions):
+    """The stored actions as the form shows them."""
+    rows = []
+    for action in actions:
+        row = {"type": action.get("type"), "value": action.get("value", "")}
+        value = row["value"]
+        if isinstance(value, dict):
+            body = value.get("body")
+            row.update(value, value="", email_body=body, json=body)
+            if not isinstance(body, str):
+                row["json"] = json.dumps(body, indent=2, ensure_ascii=False) if body else ""
+        rows.append(row)
+    return rows
 
 
 def _rule_form(request, rule):
     from apps.automation.engine import ACTION_TYPES, CONDITION_FIELDS
+    from apps.automation.macros import PLACEHOLDERS
     from apps.automation.models import AssignmentGroup, AutomationRule
 
     if request.method == "POST":
@@ -323,27 +368,38 @@ def _rule_form(request, rule):
         trigger = request.POST.get("trigger", "on_create")
         is_active = request.POST.get("is_active") == "on"
         order = request.POST.get("order", "0")
-        if name:
-            if rule is None:
-                rule = AutomationRule(organization=request.organization)
-            rule.name = name
-            rule.trigger = trigger
-            rule.is_active = is_active
-            rule.order = int(order) if order.isdigit() else 0
-            rule.conditions = conditions
-            rule.actions = actions
-            every = request.POST.get("repeat_every_hours", "").strip()
-            rule.repeat_every_hours = int(every) if every.isdigit() and int(every) > 0 else None
-            # Repeating needs an interval; without one the rule fires once.
-            rule.repeat = request.POST.get("repeat") == "on" and rule.repeat_every_hours is not None
+        if rule is None:
+            rule = AutomationRule(organization=request.organization)
+        rule.name = name
+        rule.trigger = trigger
+        rule.is_active = is_active
+        rule.order = int(order) if order.isdigit() else 0
+        rule.conditions = conditions
+        rule.actions = actions
+        every = request.POST.get("repeat_every_hours", "").strip()
+        rule.repeat_every_hours = int(every) if every.isdigit() and int(every) > 0 else None
+        # Repeating needs an interval; without one the rule fires once.
+        rule.repeat = request.POST.get("repeat") == "on" and rule.repeat_every_hours is not None
+        problems = [
+            f"{action['type']}: {problem}."
+            for action in actions
+            if action["type"] in outgoing.TYPES
+            and (problem := outgoing.problem_with(action["type"], action["value"]))
+        ]
+        if not name:
+            problems.insert(0, "Rule name is required.")
+        if not problems:
             rule.save()
             messages.success(request, f"Rule “{rule.name}” saved.")
             return redirect("console:automation_home")
-        messages.error(request, "Rule name is required.")
+        for problem in problems:
+            messages.error(request, problem)
     ctx = {
         "rule": rule,
         "condition_fields": CONDITION_FIELDS,
         "action_types": ACTION_TYPES,
+        "action_rows": _action_rows(rule.actions) if rule else [],
+        "placeholders": PLACEHOLDERS,
         "triggers": AutomationRule.TRIGGER_CHOICES,
         "groups": _own(request, AssignmentGroup),
         "section": "automation",

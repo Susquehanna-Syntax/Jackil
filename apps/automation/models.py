@@ -31,7 +31,8 @@ class AutomationRule(models.Model):
     """A trigger→conditions→actions rule applied to tickets on events.
 
     ``conditions`` is a JSON list of ``{"field", "op", "value"}`` (all must
-    match). ``actions`` is a JSON list of ``{"type", "value"}``.
+    match). ``actions`` is a JSON list of ``{"type", "value"}``;
+    the value is text, or a dict for the types in ``outgoing.py``.
     """
 
     TRIGGER_CHOICES = [

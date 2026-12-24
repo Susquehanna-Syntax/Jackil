@@ -5,6 +5,26 @@
 
 <div class="section-heading">{% if inbox %}Edit inbox{% else %}New inbox{% endif %}</div>
 
+{% if inbox and inbox.uses_microsoft %}
+<div class="form-card">
+  <div class="form-card-title">Microsoft 365</div>
+  <p class="form-card-hint">Connected as <strong>{{ inbox.oauth_account }}</strong>. The SMTP and IMAP servers below are not used.</p>
+  <form method="post" action="{% url 'inbox:oauth_disconnect' inbox.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline">Disconnect</button>
+  </form>
+</div>
+{% elif inbox and microsoft_available %}
+<div class="form-card">
+  <div class="form-card-title">Microsoft 365</div>
+  <p class="form-card-hint">Read and send this inbox's mail with a Microsoft sign-in instead of a password. Save your changes first.</p>
+  <form method="post" action="{% url 'inbox:oauth_connect' inbox.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline">Connect Microsoft 365</button>
+  </form>
+</div>
+{% endif %}
+
 <form method="post" class="inbox-form">
   {% csrf_token %}
 
