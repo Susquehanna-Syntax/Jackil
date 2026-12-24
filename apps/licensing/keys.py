@@ -12,7 +12,9 @@ can read it while settings are still being built.
 import os
 from pathlib import Path
 
-PRODUCTION_PUBLIC_KEY = ""
+# The public half of the key Mercantil, the license server, signs with. Vigil
+# has the same one. Changing it turns off every license already issued.
+PRODUCTION_PUBLIC_KEY = "KPChEq2TeSMYayugq9TSzSrO5DnN2JihGcGrDZlH7PI="
 DEV_PUBLIC_KEY = "HDIgm72yEkIopWgvsv0Q6Gp695l4ecOZMYnP2by7+IQ="
 RELEASE_MARKER = "RELEASE_BUILD"
 PUBLIC_KEY_ENV_VAR = "JACKIL_LICENSE_PUBLIC_KEY"
