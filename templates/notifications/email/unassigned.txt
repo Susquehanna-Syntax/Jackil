@@ -1,0 +1,6 @@
+{% autoescape off %}[{{ ticket.display_key }}] New unassigned ticket: {{ ticket.title }}
+
+Ticket {{ ticket.display_key }} was created without an assignee in {{ ticket.department.name }}: {{ ticket.title }}.
+
+Open the ticket in Jackil to assign it.
+{% endautoescape %}

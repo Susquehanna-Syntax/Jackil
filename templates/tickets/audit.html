@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load i18n local_time %}
+{% block title %}{% translate "Audit log" %} — Jackil{% endblock %}
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Audit log" %}</div>
+    <div class="hero-sub">{% translate "Ticket and project changes, newest first." %}</div>
+  </div>
+  <a href="?{{ csv_query }}" class="btn btn-outline">{% translate "Export CSV" %}</a>
+</div>
+
+<form method="get" class="filter-bar fade-in d2">
+  <label for="audit_from">{% translate "From" %}</label>
+  <input type="date" class="form-input" id="audit_from" name="from" value="{{ filters.from }}">
+  <label for="audit_to">{% translate "To" %}</label>
+  <input type="date" class="form-input" id="audit_to" name="to" value="{{ filters.to }}">
+  <input type="text" class="form-input" name="actor" value="{{ filters.actor }}" placeholder="{% translate 'Username, email or system' %}" aria-label="{% translate 'Changed by' %}">
+  <button type="submit" class="btn btn-outline">{% translate "Filter" %}</button>
+</form>
+
+{% if rows %}
+<div class="table-wrap fade-in d3">
+  <table class="rt-table">
+    <thead>
+      <tr><th>{% translate "Key" %}</th><th>{% translate "Title" %}</th><th>{% translate "Field" %}</th><th>{% translate "Old" %}</th><th>{% translate "New" %}</th><th>{% translate "Changed by" %}</th><th>{% translate "Time" %}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{% if row.ticket %}<a href="{% url 'tickets:ticket_detail' row.ticket.pk %}">{{ row.key }}</a>{% else %}{{ row.key }}{% endif %}</td>
+        <td>{{ row.title|truncatechars:60 }}</td>
+        <td>{{ row.field }}</td>
+        <td>{{ row.old }}</td>
+        <td>{{ row.new }}</td>
+        <td>{{ row.actor }}</td>
+        <td>{% local_time row.time %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div style="display: flex; gap: 8px; margin-top: 14px;">
+  {% if newer_query %}<a href="?{{ newer_query }}" class="btn btn-outline">{% translate "Newer" %}</a>{% endif %}
+  {% if older_query %}<a href="?{{ older_query }}" class="btn btn-outline">{% translate "Older" %}</a>{% endif %}
+</div>
+{% else %}
+<div class="empty-state fade-in d3"><h3>{% translate "No changes" %}</h3><p>{% translate "Nothing matches these filters." %}</p></div>
+{% endif %}
+{% endblock %}

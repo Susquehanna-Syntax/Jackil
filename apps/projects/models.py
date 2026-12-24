@@ -258,6 +258,8 @@ class IssueEvent(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+        # The audit log reads every project's events by time.
+        indexes = [models.Index(fields=["created_at"])]
 
     def __str__(self):
         return f"{self.kind} on {self.issue.key}"

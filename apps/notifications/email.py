@@ -3,6 +3,19 @@ from django.utils import timezone
 
 from apps.inbox.email_service import inbox_for, is_own_inbox
 from apps.inbox.models import OutboundEmail
+from apps.tenancy.access import staff_of
+
+#: The notices staff can turn off in their profile (#45).
+EMAIL_EVENTS = {
+    "assigned": "a ticket is assigned to me",
+    "customer_reply": "a customer answers on my ticket",
+    "unassigned": "a new ticket in my department has nobody",
+}
+
+
+def wants(user, event):
+    """Whether *user* wants these emails. They are on until turned off."""
+    return (user.preferences.get("email") or {}).get(event, True)
 
 
 def send_event_email(event, ticket, recipient_email, context):
@@ -41,15 +54,33 @@ def queue_notice(ticket, recipient_email, subject, body):
     )
 
 
-def email_assignees(ticket, author):
-    """Tell everyone assigned to the ticket that the customer answered, one
-    email per mailbox and never to the author."""
-    seen = {(author.email or "").strip().casefold()} if author else set()
-    name = (author.get_full_name() or author.username) if author else "The customer"
-    assignees = [ticket.assigned_to] if ticket.assigned_to_id else []
-    for user in [*assignees, *ticket.assigned_users.all()]:
+def _email_staff(event, ticket, people, context, *, actor=None):
+    """One email per mailbox, to those who want it and never to *actor*."""
+    seen = {(actor.email or "").strip().casefold()} if actor else set()
+    for user in people:
         address = (user.email or "").strip().casefold()
-        if not user.is_active or address in seen:
+        if not user.is_active or address in seen or not wants(user, event):
             continue
         seen.add(address)
-        send_event_email("customer_reply", ticket, user.email, {"author_name": name})
+        send_event_email(event, ticket, user.email, context)
+
+
+def email_assigned(ticket, people, actor=None):
+    """Tell *people* the ticket is theirs now."""
+    _email_staff("assigned", ticket, people, {}, actor=actor)
+
+
+def email_unassigned(ticket):
+    """Tell the department about a new ticket nobody has: its members, or every
+    agent when it has none."""
+    staff = staff_of(ticket.organization).filter(is_active=True)
+    members = staff.filter(departments=ticket.department)
+    _email_staff("unassigned", ticket, members or staff.filter(role="agent"), {})
+
+
+def email_assignees(ticket, author):
+    """Tell everyone assigned to the ticket that the customer answered."""
+    name = (author.get_full_name() or author.username) if author else "The customer"
+    assignees = [ticket.assigned_to] if ticket.assigned_to_id else []
+    people = [*assignees, *ticket.assigned_users.all()]
+    _email_staff("customer_reply", ticket, people, {"author_name": name}, actor=author)

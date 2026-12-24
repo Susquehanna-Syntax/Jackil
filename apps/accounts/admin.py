@@ -31,6 +31,7 @@ class UserAdmin(admin.ModelAdmin):
 class DepartmentAdmin(admin.ModelAdmin):
     list_display = ["name", "created_at"]
     search_fields = ["name"]
+    filter_horizontal = ["members"]
 
 
 @admin.register(LoginAttempt)

@@ -124,6 +124,8 @@
         </span>
         <span class="msg-time">{% local_time m.created_at %}</span>
       </div>
+      {% if m.cc %}<div class="msg-recipients">{% translate "CC" %}: {{ m.cc }}</div>{% endif %}
+      {% if m.bcc and can_post_internal %}<div class="msg-recipients">{% translate "BCC" %}: {{ m.bcc }}</div>{% endif %}
       <div class="msg-body">{{ m.body|linebreaks }}</div>
       {% with atts=m.attachments.all %}
       {% if atts %}
@@ -163,6 +165,16 @@
     <input type="hidden" name="message_kind" value="reply">
     {% endif %}
     <textarea name="body" class="form-textarea composer-input" rows="3" placeholder="Write a reply…"></textarea>
+    <div class="composer-recipients">
+      <label>{% translate "CC" %} <input type="email" multiple name="cc" class="form-input" value="{{ ticket.cc }}"></label>
+      {% if can_post_internal %}<label>{% translate "BCC" %} <input type="email" multiple name="bcc" class="form-input"></label>{% endif %}
+    </div>
+    {% if copied_only %}
+    <p class="msg-recipients" id="copied_only">
+      {% blocktranslate %}Copied on the email but not added: {{ copied_only }}. A sender can be forged, so add only people who should read the replies.{% endblocktranslate %}
+      <button type="button" class="btn btn-outline btn-sm" id="add_copied" data-addresses="{{ copied_only }}">{% translate "Add to CC" %}</button>
+    </p>
+    {% endif %}
     <div class="composer-footer">
       <label class="composer-attach">
         <svg viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>

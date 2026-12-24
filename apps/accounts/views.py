@@ -11,6 +11,8 @@ from django.views.decorators.http import require_POST
 
 from apps.mfa.totp import has_second_factor
 from apps.mfa.views import begin
+from apps.notifications.email import EMAIL_EVENTS, wants
+from apps.tenancy.access import STAFF_ROLES
 
 from .mfa_policy import required
 from .models import User
@@ -190,16 +192,22 @@ def profile(request):
         color = request.POST.get("avatar_color", user.avatar_color)
         if color in AVATAR_COLORS:
             user.avatar_color = color
+        if user.role in STAFF_ROLES:
+            chosen = {event: f"email_{event}" in request.POST for event in EMAIL_EVENTS}
+            user.preferences = {**user.preferences, "email": chosen}
         user.save()
         messages.success(request, "Profile updated.")
         return redirect("accounts:profile")
-    # Nothing reads the stored preferences any more: the profile form's only
-    # preference was the old fixed dashboard's "Needs Attention" toggle.
     return render(
         request,
         "accounts/profile.html",
         {
             "avatar_colors": AVATAR_COLORS,
+            "email_choices": [
+                (event, label, wants(user, event)) for event, label in EMAIL_EVENTS.items()
+            ]
+            if user.role in STAFF_ROLES
+            else [],
             "mfa_required": required(user),
             "mfa_set_up": has_second_factor(user),
         },

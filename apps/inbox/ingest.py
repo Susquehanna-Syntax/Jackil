@@ -2,7 +2,7 @@ import hashlib
 import re
 from email import message_from_bytes
 from email.policy import default as default_policy
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 from html.parser import HTMLParser
 
 from django.core.files.base import ContentFile
@@ -11,6 +11,12 @@ from django.utils import timezone
 
 from apps.tenancy.access import STAFF_ROLES, in_organization
 from apps.tenancy.models import Organization
+from apps.tickets.recipients import (
+    MAX_ADDRESSES,
+    is_address,
+    join_addresses,
+    split_addresses,
+)
 
 # Mail with no Message-ID header is deduped by a hash of its raw bytes, stored
 # in TicketMessage.message_id so the existing lookup covers both. A real
@@ -208,6 +214,7 @@ def parse_email(raw_bytes):
         "from_name": from_name,
         "from_addr": from_addr.lower(),
         "to_headers": to_headers,
+        "cc": [address.lower() for _name, address in getaddresses(msg.get_all("Cc", []))],
         "subject": msg.get("Subject", "") or "",
         "message_id": mid or HASH_PREFIX + hashlib.sha256(raw_bytes).hexdigest(),
         "in_reply_to": (msg.get("In-Reply-To", "") or "").strip(),
@@ -278,19 +285,18 @@ def _strip_subject_tokens(subject, inbox):
 
 
 def find_ticket(parsed, inbox=None):
-    """The ticket this email replies to, or None to open a new one.
+    """The ticket this email replies to, or None to open a new one: by what only
+    people who were sent the thread know, else by its number."""
+    return _by_secret(parsed) or _by_number(parsed, inbox)
 
-    In order of trust:
+
+def _by_secret(parsed):
+    """The ticket whose thread the sender was sent.
+
     1. The reply token in the address (support+t-<token>@). Unguessable, so
        whoever holds it was sent the thread: anyone on CC can reply.
     2. In-Reply-To / References naming a message Jackil sent. Message-IDs are
        random and only reach people who got the email.
-    3. The subject key ("[TKT-1042]") or the old pk formats (support+<id>@,
-       "[#<id>]" in the subject), honoured only when the sender is already on
-       that ticket. Keys and pks are sequential, so they get no more trust
-       than either alone: anyone else's mail opens a new ticket instead of
-       posting a public reply on someone else's. They only name tickets of the
-       organization whose *inbox* the mail came to.
     """
     from apps.tickets.models import Ticket, TicketMessage
 
@@ -299,7 +305,6 @@ def find_ticket(parsed, inbox=None):
         ticket = Ticket.objects.filter(reply_token=m.group(1).lower()).first()
         if ticket:
             return ticket
-
     ids = MESSAGE_ID_RE.findall(f"{parsed['in_reply_to']} {parsed.get('references', '')}")
     if ids:
         sent = (
@@ -311,7 +316,18 @@ def find_ticket(parsed, inbox=None):
         )
         if sent:
             return sent.ticket
+    return None
 
+
+def _by_number(parsed, inbox):
+    """The ticket the email names: by the subject key ("[TKT-1042]") or the old
+    pk formats (support+<id>@, "[#<id>]" in the subject).
+
+    Honoured only when the sender is already on that ticket. Keys and pks are
+    sequential, so they get no more trust than either alone: anyone else's mail
+    opens a new ticket instead of posting a public reply on someone else's.
+    They only name tickets of the organization whose *inbox* the mail came to.
+    """
     for _text, key in _subject_keys(parsed["subject"], inbox):
         ticket = _tickets(inbox).filter(key=key).first()
         if ticket and _is_participant(ticket, parsed["from_addr"]):
@@ -393,6 +409,23 @@ def _routing(inbox):
     }
 
 
+def _others(parsed, ticket):
+    """Whom else the email was copied to: real addresses, not ours or the
+    requester's."""
+    from .email_service import is_own_inbox, recipient_for
+
+    known = {parsed["from_addr"], recipient_for(ticket).lower()}
+    found = [a for a in dict.fromkeys(parsed["cc"]) if is_address(a) and a not in known]
+    return [a for a in found[:MAX_ADDRESSES] if not is_own_inbox(a)]
+
+
+def _add_cc(ticket, addresses):
+    merged = list(dict.fromkeys([*split_addresses(ticket.cc), *addresses]))[:MAX_ADDRESSES]
+    if join_addresses(merged) != ticket.cc:
+        ticket.cc = join_addresses(merged)
+        ticket.save(update_fields=["cc"])
+
+
 def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
     from apps.tickets.services import attachment_max_size, record_event
@@ -408,7 +441,9 @@ def ingest_email(raw_bytes, inbox=None):
         # has none.
         return {"status": "no_sender", "ticket": None, "message": None}
 
-    ticket = find_ticket(parsed, inbox)
+    ticket = _by_secret(parsed)
+    was_sent_the_thread = ticket is not None
+    ticket = ticket or _by_number(parsed, inbox)
     automatic = is_automatic_reply(parsed)
     if ticket is None and automatic:
         # Automatic mail that isn't answering a ticket of ours is dropped: no
@@ -442,6 +477,7 @@ def ingest_email(raw_bytes, inbox=None):
             created_ticket = True
             assignee = ticket.assigned_to if inbox else None
             if assignee is not None and assignee == inbox.default_assignee:
+                from apps.notifications.email import email_assigned
                 from apps.notifications.service import notify
 
                 # assigned_users is what the header and the ticket lists show.
@@ -449,6 +485,7 @@ def ingest_email(raw_bytes, inbox=None):
                 notify(
                     assignee, f"You were assigned to “{ticket.title}”", actor=None, ticket=ticket
                 )
+                email_assigned(ticket, [assignee])
         elif (
             inbox is not None
             and ticket.inbox_id is None
@@ -470,6 +507,12 @@ def ingest_email(raw_bytes, inbox=None):
             and in_organization(requester, ticket.organization_id)
             and parsed["from_addr"].strip().casefold() != recipient_for(ticket).strip().casefold()
         )
+        cc = _others(parsed, ticket)
+        # Whoever is on CC gets every reply from now on, and anyone can forge a
+        # From. So only someone who was sent the thread adds people themselves;
+        # the ticket page offers the others to staff (recipients.py, copied_only).
+        if was_sent_the_thread and not staff_note and not automatic:
+            _add_cc(ticket, cc)
         message = TicketMessage.objects.create(
             ticket=ticket,
             author=None if staff_note else requester,
@@ -478,6 +521,7 @@ def ingest_email(raw_bytes, inbox=None):
             body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
             is_public=not staff_note,
             from_email=parsed["from_addr"],
+            cc=join_addresses(cc),
             message_id=mid,
             in_reply_to=parsed["in_reply_to"],
             created_at=timezone.now(),

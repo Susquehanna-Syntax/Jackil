@@ -209,6 +209,16 @@
         });
       }
 
+      const addCopied = document.getElementById('add_copied');
+      if (addCopied) {
+        addCopied.addEventListener('click', function() {
+          const cc = addCopied.form.elements.cc;
+          cc.value = [cc.value, addCopied.dataset.addresses].filter(Boolean).join(', ');
+          document.getElementById('copied_only').remove();
+          cc.focus();
+        });
+      }
+
       // Macro picker
       const macroBtn = document.getElementById('macro_btn');
       const macroMenu = document.getElementById('macro_menu');

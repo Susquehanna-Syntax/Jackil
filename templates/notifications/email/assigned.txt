@@ -1,0 +1,6 @@
+{% autoescape off %}[{{ ticket.display_key }}] You were assigned: {{ ticket.title }}
+
+You were assigned to ticket {{ ticket.display_key }}: {{ ticket.title }}.
+
+Open the ticket in Jackil to view it.
+{% endautoescape %}

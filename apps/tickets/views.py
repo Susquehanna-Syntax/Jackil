@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
@@ -25,6 +25,7 @@ from . import permissions
 from .events import ticket_department_changed
 from .filters import filter_tickets, tag_matches
 from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
+from .recipients import clean_addresses, copied_only, join_addresses
 from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
@@ -242,6 +243,7 @@ def ticket_detail(request, pk):
         "can_manage": permissions.can_manage_ticket(request.user),
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
+        "copied_only": ", ".join(copied_only(ticket)) if permissions.is_staff(request.user) else "",
         "agents": agents,
         "orphaned_message_ids": _orphaned_message_ids(thread),
         "rating": rating,
@@ -289,12 +291,21 @@ def _handle_message(request, ticket):
         kind = "reply"
     if not body and not files:
         return
+    bcc = []
     try:
-        post_message(ticket, request.user, body, kind=kind, files=files)
+        if kind == "reply" and "cc" in request.POST:
+            # Before the message: the email goes to who is on the ticket then.
+            ticket.cc = join_addresses(clean_addresses(request.POST["cc"]))
+        if kind == "reply" and permissions.is_staff(request.user):
+            bcc = clean_addresses(request.POST.get("bcc", ""))
+        post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+    except ValidationError as exc:
+        messages.error(request, f"Reply not sent. {exc.messages[0]}")
+        return
     except AttachmentTooLarge as exc:
         messages.error(request, f"Attachment '{exc.name}' exceeds the size limit.")
         return
-    ticket.save(update_fields=["updated_at"])
+    ticket.save(update_fields=["cc", "updated_at"])
     if kind == "note":
         messages.success(request, "Internal note added.")
     else:
@@ -331,12 +342,14 @@ def _manage_assignees(request, ticket):
     )
     record_system_event(ticket, actor, f"Assignees set to {names}")
 
+    from apps.notifications.email import email_assigned
     from apps.notifications.service import notify
 
-    added = after - before
+    added = User.objects.filter(pk__in=after - before)
     if added:
+        email_assigned(ticket, added, actor)
         notify(
-            User.objects.filter(pk__in=added),
+            added,
             f"You were assigned to “{ticket.title}”",
             actor=actor,
             ticket=ticket,
@@ -615,8 +628,10 @@ def ticket_assign(request, pk):
                 request.user,
                 f"Assigned to {target.get_full_name() or target.username}",
             )
+            from apps.notifications.email import email_assigned
             from apps.notifications.service import notify
 
+            email_assigned(ticket, [target], request.user)
             notify(
                 target, f"You were assigned to “{ticket.title}”", actor=request.user, ticket=ticket
             )

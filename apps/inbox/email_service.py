@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.tickets.models import TicketMessage
+from apps.tickets.recipients import join_addresses, split_addresses
 
 from . import oauth
 from .models import SMTP_TIMEOUT, Inbox, OutboundEmail
@@ -78,6 +79,8 @@ def _build_message(message, inbox, to_addr):
         body=body,
         from_email=f"{inbox.name} <{inbox.email_address}>",
         to=[to_addr],
+        cc=[a for a in split_addresses(ticket.cc) if a != to_addr.lower() and not is_own_inbox(a)],
+        bcc=[a for a in split_addresses(message.bcc) if not is_own_inbox(a)],
         headers=headers,
     )
 
@@ -89,6 +92,8 @@ def _email_for_row(row):
         body=row.body,
         from_email=f"{row.inbox.name} <{row.inbox.email_address}>",
         to=[row.to_addr],
+        cc=row.cc,
+        bcc=row.bcc,
         headers=row.headers,
         connection=row.inbox.get_connection(),
     )
@@ -130,10 +135,15 @@ def _send_with_graph(inbox, email):
     if inbox.oauth_account and inbox.oauth_account.casefold() != inbox.mailbox.casefold():
         # A shared mailbox: "me" would send as the person who connected it.
         sender = f"users/{urllib.parse.quote(inbox.mailbox, safe='@')}"
+    mime = email.message()
+    if email.bcc:
+        # Django leaves these out, for SMTP names them beside the email. Graph
+        # has only the headers to go by, and Exchange removes this one.
+        mime["Bcc"] = ", ".join(email.bcc)
     status, payload = post_mime(
         f"{GRAPH_API}/{sender}/sendMail",
         oauth.access_token(inbox, oauth.GRAPH),
-        email.message().as_bytes(linesep="\r\n"),
+        mime.as_bytes(linesep="\r\n"),
     )
     if status >= 400:
         error = payload.get("error")
@@ -181,16 +191,19 @@ def send_ticket_reply(message):
     email = _build_message(message, inbox, to_addr)
     message.from_email = inbox.email_address
     message.to_email = to_addr
+    message.cc = join_addresses(email.cc)
     message.message_id = email.extra_headers["Message-ID"]
     message.email_status = "queued"
     # Both writes or neither: a message marked queued with no row would sit
     # unsent forever, since only outbox rows are ever delivered.
     with transaction.atomic():
-        message.save(update_fields=["from_email", "to_email", "message_id", "email_status"])
+        message.save(update_fields=["from_email", "to_email", "cc", "message_id", "email_status"])
         OutboundEmail.objects.create(
             message=message,
             inbox=inbox,
             to_addr=to_addr,
+            cc=email.cc,
+            bcc=email.bcc,
             subject=email.subject[:255],
             body=email.body,
             headers=email.extra_headers,

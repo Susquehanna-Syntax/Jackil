@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import audit, views
 
 app_name = "tickets"
 
@@ -18,6 +18,7 @@ urlpatterns = [
     path("attachment/<int:pk>/", views.attachment_download, name="attachment_download"),
     path("api/users/search/", views.user_search, name="user_search"),
     path("tickets/export.csv", views.ticket_export, name="ticket_export"),
+    path("audit/", audit.audit_log, name="audit_log"),
     path("activity/", views.activity_log, name="activity_log"),
     path("search/", views.global_search, name="global_search"),
     path("api/macros/", views.macro_list, name="macro_list"),

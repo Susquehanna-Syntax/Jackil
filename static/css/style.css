@@ -1316,6 +1316,9 @@ button.sidebar-signout { appearance: none; background: none; border: 0; font: in
 .composer-tab[data-kind="note"].active { color: var(--peach-ink); }
 
 .composer .composer-input { min-height: 84px; border-radius: var(--r-md); background: var(--bg); }
+.composer-recipients { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.composer-recipients label { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; font-size: 12px; color: var(--text-3); }
+.msg-recipients { font-size: 12px; color: var(--text-3); margin-bottom: 6px; overflow-wrap: anywhere; }
 .composer-footer { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .composer-attach {
   display: inline-flex;

@@ -107,7 +107,8 @@ class EmailActionTests(OutgoingCase):
 
     def test_the_assignee_is_the_one_the_same_rule_picked(self):
         self.apply(self.email("assignee"), {"type": "assign", "value": str(self.agent.pk)})
-        self.assertEqual(OutboundEmail.objects.get().to_addr, "ada@help.example")
+        row = OutboundEmail.objects.exclude(subject__contains="You were assigned").get()
+        self.assertEqual(row.to_addr, "ada@help.example")
 
     def test_send_email_to_an_address(self):
         self.apply(self.email("boss@help.example"))

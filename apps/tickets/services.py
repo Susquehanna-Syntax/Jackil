@@ -8,6 +8,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .models import Attachment, Ticket, TicketEvent, TicketMessage
+from .recipients import join_addresses
 
 # Statuses in which a ticket counts as finished; entering one stamps closed_at.
 CLOSED_STATUSES = ("resolved", "closed")
@@ -51,7 +52,7 @@ def add_attachments(ticket, message, files, uploaded_by=None):
     return created
 
 
-def post_message(ticket, author, body, kind="reply", files=None, is_public=None):
+def post_message(ticket, author, body, kind="reply", files=None, is_public=None, bcc=()):
     """Create a TicketMessage and attach any files.
 
     ``is_public`` defaults to True for replies/outgoing email and False for
@@ -65,6 +66,7 @@ def post_message(ticket, author, body, kind="reply", files=None, is_public=None)
         kind=kind,
         body=body or "",
         is_public=is_public,
+        bcc=join_addresses(bcc),
     )
     if files:
         add_attachments(ticket, message, files, uploaded_by=author)

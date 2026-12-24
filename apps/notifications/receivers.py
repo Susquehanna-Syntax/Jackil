@@ -2,11 +2,10 @@ from django.conf import settings
 from django.dispatch import receiver
 
 from apps.inbox.email_service import recipient_for, send_ticket_reply
-from apps.tickets.events import ticket_replied, ticket_status_changed
+from apps.tenancy.access import STAFF_ROLES
+from apps.tickets.events import ticket_created, ticket_replied, ticket_status_changed
 
-from .email import email_assignees, send_event_email
-
-STAFF_ROLES = ("admin", "agent")
+from .email import email_assignees, email_unassigned, send_event_email
 
 
 def _is_staff(user):
@@ -19,6 +18,14 @@ def _is_requester(ticket, user):
     tickets on a customer's behalf."""
     address = (user.email or "").strip().casefold()
     return bool(address) and address == recipient_for(ticket).strip().casefold()
+
+
+@receiver(ticket_created)
+def email_on_create(sender, ticket, **kwargs):
+    """Runs after the automation rules, whose app is loaded first: a ticket one
+    of them assigned is not unassigned."""
+    if ticket.department_id and not ticket.assigned_to_id and not ticket.assigned_users.exists():
+        email_unassigned(ticket)
 
 
 @receiver(ticket_status_changed)
