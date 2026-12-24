@@ -259,6 +259,9 @@ DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="support@jackil.local"
 # server's hierarchy separator) and admins are notified.
 MAIL_FAILURE_LIMIT = config("MAIL_FAILURE_LIMIT", default=5, cast=int)
 MAIL_FAILED_FOLDER = config("MAIL_FAILED_FOLDER", default="Jackil/Failed")
+# Off accepts any certificate from an inbox's own IMAP server, a forged one too.
+# Microsoft's and Google's are always checked.
+IMAP_VERIFY_CERTIFICATES = config("IMAP_VERIFY_CERTIFICATES", default=True, cast=bool)
 # A poll holds its inbox for at most this long; a poller that died mid-run
 # stops blocking the next one after it.
 MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int)

@@ -163,6 +163,7 @@ class ZammadTests(HelpdeskCase):
         self.assertEqual((ticket.status, ticket.priority), ("open", "medium"))
         self.assertEqual((ticket.source, ticket.department), ("email", sales))
         self.assertEqual((ticket.assigned_to, ticket.organization), (self.ann, self.home))
+        self.assertEqual(list(ticket.assigned_users.all()), [self.ann])
         cy = ticket.created_by
         self.assertEqual(
             (cy.email, cy.role, cy.phone), ("cy@client.example", "customer", "555 0100")

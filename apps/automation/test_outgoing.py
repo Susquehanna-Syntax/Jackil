@@ -15,7 +15,7 @@ from apps.api.models import Webhook, WebhookDelivery
 from apps.api.outbound import AddressRefused
 from apps.api.webhooks import deliver, deliver_due
 from apps.automation.engine import apply_actions, run_automation_timers, run_rules
-from apps.automation.macros import render_macro
+from apps.automation.macros import PLACEHOLDERS, _placeholders, render_macro
 from apps.automation.models import AutomationRule
 from apps.inbox.email_service import process_due
 from apps.inbox.models import Inbox, OutboundEmail
@@ -76,6 +76,9 @@ class PlaceholderTests(OutgoingCase):
         self.assertEqual(
             render_macro("{{ticket.title}}", self.ticket, None)[0], "{{requester.email}}"
         )
+
+    def test_the_form_lists_every_placeholder(self):
+        self.assertEqual(tuple(_placeholders(self.ticket, self.agent)), PLACEHOLDERS)
 
     def test_nobody_there_renders_empty(self):
         self.ticket.created_by = self.ticket.department = None

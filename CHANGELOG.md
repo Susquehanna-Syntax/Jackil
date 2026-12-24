@@ -20,6 +20,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   3. Uploads used to live in `./media` in the checkout. Copy them in:
      `docker compose cp ./media/. web:/app/media/`, then run the `chown`
      command below.
+- **The certificate of an IMAP server is now checked.** An inbox on a mail server
+  with a self-made or expired certificate stops being polled, and its last poll
+  status says so. Give the server a valid certificate, or set
+  `IMAP_VERIFY_CERTIFICATES=0`.
 - #10: **The image no longer runs as root.** It runs as UID 10001, so a media
   volume from an older version has to change owner once:
   `docker compose run --rm --no-deps -u root --entrypoint chown web -R 10001:10001 /app/media`.
@@ -102,6 +106,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are listed in it with a link to the ticket. The link starts with `SITE_URL`,
   so set that to the address your customers use.
 
+- #48: **Warnings before a missed SLA target start with the upgrade.** Each open ticket that
+  has already used 75% of its time gets one warning at the first SLA check. To avoid that,
+  start only the `web` service, set "Warn at" to 100 in your SLA policies, then start the rest.
+
 ### Fixed
 
 - A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
@@ -157,6 +165,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - #56: **More webhook events**: replies, status and priority changes, missed SLA targets
   and ratings. A webhook can listen for several, or for all of them. Payloads carry the
   ticket's key. `ticket.updated` still works; its new name is `ticket.status_changed`.
+- #56: The API also lists projects, their issues, and logged time (`/api/v1/projects/`,
+  `/api/v1/issues/`, `/api/v1/time/`). They are read only.
 - **API reference**: staff can read and try the API at `/api/v1/docs/`; its OpenAPI schema
   is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its
@@ -224,6 +234,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `AUTOMATION_WEBHOOK_ALLOW_PRIVATE=1`. (#51)
 - Microsoft 365 mailboxes: connect an inbox with a Microsoft sign-in from
   Settings, Email. The setup is in `docs/guides/m365-oauth.md`. (#46)
+- Gmail and Google Workspace mailboxes connect the same way, with a Google
+  sign-in. The setup is in `docs/guides/gmail-oauth.md`. (#46)
 - Each inbox can set the department, priority and assignee of the tickets it
   opens. (#46)
 - A Content-Security-Policy: the browser runs no script that is not Jackil's
@@ -238,6 +250,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a default policy for everything else. Existing targets become the default
   policy. Moving an open ticket to another department recalculates its
   deadlines. (#48)
+- The report card **Tickets by client** counts what each client company opened,
+  had solved and still has open. It comes with the CRM. (#55)
+- Dialogs have a header in the color of the page, and a red one when the main
+  button deletes something.
 - Reports by email, daily or weekly, with each card attached as CSV, and three
   new cards: agent performance, backlog age and department breakdown. From
   cron, add `python manage.py send_scheduled_reports`. (#55)

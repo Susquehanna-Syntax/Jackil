@@ -66,7 +66,7 @@ def _inbox_form(request, inbox):
     ctx = {
         "form": form,
         "inbox": inbox,
-        "microsoft_available": bool(oauth.client_id()),
+        "sign_in_with": [p for p in oauth.PROVIDERS.values() if p.client_id()],
         "section": "email",
     }
     return render(request, "console/inbox_form.html", ctx)
@@ -270,15 +270,19 @@ def sla_schedule_delete(request, pk):
     return redirect("console:sla_schedule_list")
 
 
-@admin_required
-def sla_settings(request, pk=None):
-    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLAPolicy
+def _sla_settings_policy(request, pk):
+    """The policy the page is about: the one in the address, or the default."""
+    from apps.sla.models import SLAPolicy
 
     if pk:
-        policy = get_object_or_404(_own(request, SLAPolicy), pk=pk)
-    else:
-        policy = SLAPolicy.default(request.organization)
-    targets = list(policy.targets.all())
+        return get_object_or_404(_own(request, SLAPolicy), pk=pk)
+    return SLAPolicy.default(request.organization)
+
+
+def _sla_settings_schedule(request, policy):
+    """The policy's schedule, or the organization's own; makes one if there is none."""
+    from apps.sla.models import BusinessSchedule
+
     schedule = policy.schedule or BusinessSchedule.active(request.organization)
     if schedule is not None and schedule.organization_id != request.organization.id:
         schedule = BusinessSchedule.active(request.organization)
@@ -286,37 +290,42 @@ def sla_settings(request, pk=None):
         schedule = BusinessSchedule.objects.create(
             name="Default schedule", organization=request.organization
         )
+    return schedule
 
-    if request.method == "POST":
-        for target in targets:
-            resp = request.POST.get(f"response_{target.priority}")
-            reso = request.POST.get(f"resolution_{target.priority}")
-            if resp and resp.isdigit():
-                target.response_minutes = int(resp)
-            if reso and reso.isdigit():
-                target.resolution_minutes = int(reso)
-            target.active = request.POST.get(f"active_{target.priority}") == "on"
-            target.save()
 
-        schedule.mode = request.POST.get("mode", schedule.mode)
-        schedule.workday_start = request.POST.get("workday_start") or schedule.workday_start
-        schedule.workday_end = request.POST.get("workday_end") or schedule.workday_end
-        selected_days = request.POST.getlist("workdays")
-        if selected_days:
-            schedule.workdays = ",".join(d for d in selected_days if d.isdigit())
-        zone = request.POST.get("timezone", "").strip()
-        if zone in available_timezones():
-            schedule.timezone = zone
-        elif zone:
-            messages.error(request, f"Unknown time zone {zone!r}; kept {schedule.timezone}.")
-        schedule.save()
+def _update_sla_targets(request, targets):
+    """Save the posted times of each priority."""
+    for target in targets:
+        resp = request.POST.get(f"response_{target.priority}")
+        reso = request.POST.get(f"resolution_{target.priority}")
+        if resp and resp.isdigit():
+            target.response_minutes = int(resp)
+        if reso and reso.isdigit():
+            target.resolution_minutes = int(reso)
+        target.active = request.POST.get(f"active_{target.priority}") == "on"
+        target.save()
 
-        messages.success(request, "SLA policies updated.")
-        if pk:
-            return redirect("console:sla_policy_targets", pk=policy.pk)
-        return redirect("console:sla_settings")
 
-    ctx = {
+def _update_sla_schedule(request, schedule):
+    """Save the posted working hours, days and time zone."""
+    schedule.mode = request.POST.get("mode", schedule.mode)
+    schedule.workday_start = request.POST.get("workday_start") or schedule.workday_start
+    schedule.workday_end = request.POST.get("workday_end") or schedule.workday_end
+    selected_days = request.POST.getlist("workdays")
+    if selected_days:
+        schedule.workdays = ",".join(d for d in selected_days if d.isdigit())
+    zone = request.POST.get("timezone", "").strip()
+    if zone in available_timezones():
+        schedule.timezone = zone
+    elif zone:
+        messages.error(request, f"Unknown time zone {zone!r}; kept {schedule.timezone}.")
+    schedule.save()
+
+
+def _sla_settings_context(policy, targets, schedule):
+    from apps.sla.models import WEEKDAYS, SlaCheckStatus
+
+    return {
         "policy": policy,
         "targets": targets,
         "schedule": schedule,
@@ -326,6 +335,23 @@ def sla_settings(request, pk=None):
         "timezones": sorted(available_timezones()),
         "section": "sla",
     }
+
+
+@admin_required
+def sla_settings(request, pk=None):
+    policy = _sla_settings_policy(request, pk)
+    targets = list(policy.targets.all())
+    schedule = _sla_settings_schedule(request, policy)
+
+    if request.method == "POST":
+        _update_sla_targets(request, targets)
+        _update_sla_schedule(request, schedule)
+        messages.success(request, "SLA policies updated.")
+        if pk:
+            return redirect("console:sla_policy_targets", pk=policy.pk)
+        return redirect("console:sla_settings")
+
+    ctx = _sla_settings_context(policy, targets, schedule)
     return render(request, "console/sla_settings.html", ctx)
 
 

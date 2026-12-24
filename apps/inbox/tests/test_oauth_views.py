@@ -77,7 +77,7 @@ class ConnectCase(MicrosoftCase):
         """Press Connect; returns the query of the link to Microsoft."""
         page = self.client.post(f"{prefix}/inbox/oauth/{(inbox or self.inbox).pk}/connect/")
         self.assertEqual(page.status_code, 200)
-        link = page.context["microsoft_url"]
+        link = page.context["sign_in_url"]
         query = {name: values[0] for name, values in parse_qs(urlsplit(link).query).items()}
         self.microsoft.challenge = query["code_challenge"]
         self.microsoft.redirect_uri = query["redirect_uri"]
@@ -98,7 +98,7 @@ class ConnectTests(ConnectCase):
         self.assertTrue(
             link.startswith("https://login.microsoftonline.com/contoso.example/oauth2/v2.0/auth")
         )
-        self.assertEqual(query["scope"].split(), oauth.CONSENT_SCOPES)
+        self.assertEqual(query["scope"].split(), oauth.MICROSOFT.consent_scopes())
         self.assertEqual(query["redirect_uri"], "https://testserver" + CALLBACK)
         self.assertEqual(query["code_challenge_method"], "S256")
         self.assertNotIn(self.client.session["oauth_connect"]["verifier"], link)

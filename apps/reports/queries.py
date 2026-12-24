@@ -205,6 +205,7 @@ def agent_load(tickets, start=None, end=None, *, staff):
         if pk in loads:
             loads[pk][1] += 1
     rows = [(name, count) for name, count in loads.values()]
+    # The highest count first, then by name.
     rows.sort(key=lambda row: (-row[1], row[0]))
     return rows
 
@@ -236,6 +237,7 @@ def agent_performance(tickets, start, end, *, staff):
                 "avg_csat": round(sum(scores) / len(scores), 1) if scores else None,
             }
         )
+    # The most resolved first, then by name.
     rows.sort(key=lambda row: (-row["resolved"], row["name"]))
     return rows
 
@@ -397,6 +399,7 @@ def cost_per_point(projects, start=None, end=None):
         for person in order
         if points[person.pk] > 0
     ]
+    # The most points first.
     rows.sort(key=lambda row: -row[1])
     return rows
 

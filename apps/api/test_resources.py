@@ -1,14 +1,23 @@
 import json
 import tempfile
+from datetime import date
+from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from apps.accounts.models import Department, User
 from apps.items.models import Item, ItemKind
+from apps.projects.models import Issue
+from apps.projects.service import add_project
 from apps.tenancy.models import Organization
 from apps.tickets.models import Attachment, Ticket
+from apps.timetracking.models import TimeEntry
 from apps.wiki.models import Page, Space
+
+#: Lists that nobody can write to, and that customers cannot read.
+READ_ONLY = ("departments/", "users/", "kb/articles/", "items/", "projects/", "issues/", "time/")
 
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
@@ -51,12 +60,12 @@ class ResourceTests(TestCase):
         Department.objects.create(name="Payroll")
         self.assertIn("Payroll", [row["name"] for row in self.rows("departments/")])
         self.client.force_login(self.customer)
-        for path in ("departments/", "users/", "kb/articles/", "items/"):
+        for path in READ_ONLY:
             self.assertEqual(self.client.get(f"/api/v1/{path}").status_code, 403)
 
     def test_the_lists_are_read_only(self):
         self.client.force_login(self.admin)
-        for path in ("departments/", "users/", "kb/articles/", "items/"):
+        for path in READ_ONLY:
             self.assertEqual(self.client.post(f"/api/v1/{path}", {}).status_code, 405)
 
     def test_kb_list_only_published(self):
@@ -74,6 +83,43 @@ class ResourceTests(TestCase):
             Item.objects.create(name=f"{name} 1", kind=ItemKind.objects.create(name=name))
         self.assertEqual(len(self.rows("items/")), 2)
         self.assertEqual([row["name"] for row in self.rows("items/?kind=van")], ["Van 1"])
+
+    def test_projects_and_their_issues(self):
+        project = add_project("WEB", "Website", lead=self.agent)
+        other = add_project("APP", "App")
+        done = project.columns.get(category="done")
+        first = Issue.objects.create(project=project, number=1, title="Logo", column=done)
+        Issue.objects.filter(pk=first.pk).update(frozen_cost=Decimal("750"))
+        Issue.objects.create(project=project, number=2, title="Later")
+        Issue.objects.create(project=other, number=1, title="Icon")
+        rows = self.rows("projects/")
+        self.assertEqual(
+            [(row["key"], row["lead"]) for row in rows], [("APP", None), ("WEB", "agent")]
+        )
+        found = self.rows("issues/?project=web")
+        self.assertEqual(
+            [(r["key"], r["status"]) for r in found], [("WEB-1", "done"), ("WEB-2", None)]
+        )
+        self.assertEqual([row["key"] for row in self.rows("issues/?status=done")], ["WEB-1"])
+        self.assertNotIn("750", str(found))
+
+    def test_time_is_listed_by_ticket_and_day_without_running_timers(self):
+        def entry(day, **more):
+            data = {"ticket": self.ticket, "user": self.agent, "minutes": 30, **more}
+            return TimeEntry.objects.create(entry_date=date(2026, 3, day), **data)
+
+        other = Ticket.objects.create(title="O", description="D", created_by=self.customer)
+        entry(1, hourly_rate=Decimal("80"))
+        entry(2, billable=False)
+        entry(3, ticket=other)
+        running = entry(4, minutes=0, started_at=timezone.now())
+        rows = self.rows("time/")
+        self.assertEqual([row["entry_date"][-2:] for row in rows], ["03", "02", "01"])
+        self.assertEqual((rows[2]["user"], rows[2]["amount"]), ("agent", "40.00"))
+        self.assertEqual(len(self.rows(f"time/?ticket={self.ticket.pk}")), 2)
+        self.assertEqual(len(self.rows("time/?start=2026-03-02&end=2026-03-02")), 1)
+        self.assertEqual(self.client.get("/api/v1/time/?start=soon").status_code, 400)
+        self.assertEqual(self.client.get(f"/api/v1/time/{running.pk}/").status_code, 404)
 
     def test_patch_status_emits_status_event(self):
         self.patch(status="resolved", title="New")

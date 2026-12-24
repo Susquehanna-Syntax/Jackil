@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -284,36 +285,8 @@ def _orphaned_message_ids(messages):
     )
 
 
-@login_required
-def ticket_detail(request, pk):
-    ticket = _ticket_or_404(request, pk)
-
-    if not permissions.can_view_ticket(request.user, ticket):
-        messages.error(request, "You do not have permission to view this ticket.")
-        return redirect("tickets:dashboard")
-
-    if request.method == "POST":
-        action = request.POST.get("action", "message")
-        if action == "manage" and permissions.can_manage_ticket(request.user):
-            question = _ask_about_children(request, ticket, _wanted_status(request))
-            if question:
-                return question
-            _handle_manage(request, ticket)
-            return redirect("tickets:ticket_detail", pk=pk)
-        if action == "approve":
-            _handle_decision(request, ticket)
-            return redirect("tickets:ticket_detail", pk=pk)
-        if action == "request_approval" and permissions.can_manage_ticket(request.user):
-            _handle_approval_request(request, ticket)
-            return redirect("tickets:ticket_detail", pk=pk)
-        # Default: post a message to the conversation.
-        if permissions.can_reply(request.user, ticket):
-            _handle_message(request, ticket)
-        else:
-            messages.error(request, "You can approve or reject this ticket, not reply to it.")
-        return redirect("tickets:ticket_detail", pk=pk)
-
-    thread = permissions.visible_messages(request.user, ticket).prefetch_related("attachments")
+def _ticket_detail_context(request, ticket, thread):
+    """What anyone who may see the ticket gets on its page."""
     agents = staff_of(request.organization)
     from .models import TicketRating
 
@@ -326,7 +299,7 @@ def ticket_detail(request, pk):
         if can_see_projects(request.user)
         else []
     )
-    ctx = {
+    return {
         "ticket": ticket,
         "messages_thread": thread,
         "can_edit": permissions.can_edit_ticket(request.user, ticket),
@@ -349,28 +322,72 @@ def ticket_detail(request, pk):
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
+
+
+def _staff_detail_context(request, ticket):
+    """What only staff get on the ticket page, on top of the rest."""
+    ctx = {
+        "children": ticket.children.select_related("organization"),
+        "merged_from": ticket.merged_from.all(),
+        "history": ticket.events.select_related("actor"),
+        "approvals": ticket.approvals.select_related("approver"),
+        "my_approval": approval_for(ticket, request.user),
+    }
+    if ticket.status not in CLOSED_STATUSES:
+        ctx["possible_approvers"] = possible_approvers(ticket)
+    if feature_enabled("timetracking"):
+        from apps.timetracking.views import ticket_time_context
+
+        ctx.update(ticket_time_context(request.user, ticket))
+    if feature_enabled("crm") and not ticket.organization.is_default:
+        from apps.crm.access import sees_crm
+        from apps.crm.models import CompanyProfile
+
+        if sees_crm(request.user):
+            ctx["crm_company"] = CompanyProfile.of(ticket.organization)
+    return ctx
+
+
+def _handle_ticket_post(request, ticket):
+    """Take one of the forms on the ticket page. A form that is not theirs to use
+    counts as a message, like anything unknown."""
+    action = request.POST.get("action", "message")
+    can_manage = permissions.can_manage_ticket(request.user)
+    if action == "manage" and can_manage:
+        question = _ask_about_children(request, ticket, _wanted_status(request))
+        if question:
+            return question
+        _handle_manage(request, ticket)
+    elif action == "approve":
+        _handle_decision(request, ticket)
+    elif action == "request_approval" and can_manage:
+        _handle_approval_request(request, ticket)
+    elif permissions.can_reply(request.user, ticket):
+        _handle_message(request, ticket)
+    else:
+        messages.error(request, "You can approve or reject this ticket, not reply to it.")
+    return redirect("tickets:ticket_detail", pk=ticket.pk)
+
+
+@login_required
+def ticket_detail(request, pk):
+    ticket = _ticket_or_404(request, pk)
+
+    if not permissions.can_view_ticket(request.user, ticket):
+        messages.error(request, "You do not have permission to view this ticket.")
+        return redirect("tickets:dashboard")
+
+    if request.method == "POST":
+        return _handle_ticket_post(request, ticket)
+
+    thread = permissions.visible_messages(request.user, ticket).prefetch_related("attachments")
+    ctx = _ticket_detail_context(request, ticket, thread)
     if not permissions.can_reply(request.user, ticket):
         # An approver among the customers: what they said, and nobody else's answer.
         ctx["approvals"] = ticket.approvals.filter(approver=request.user)
         ctx["my_approval"] = approval_for(ticket, request.user)
     if permissions.can_manage_ticket(request.user):
-        ctx["children"] = ticket.children.select_related("organization")
-        ctx["merged_from"] = ticket.merged_from.all()
-        ctx["history"] = ticket.events.select_related("actor")
-        ctx["approvals"] = ticket.approvals.select_related("approver")
-        ctx["my_approval"] = approval_for(ticket, request.user)
-        if ticket.status not in CLOSED_STATUSES:
-            ctx["possible_approvers"] = possible_approvers(ticket)
-        if feature_enabled("timetracking"):
-            from apps.timetracking.views import ticket_time_context
-
-            ctx.update(ticket_time_context(request.user, ticket))
-        if feature_enabled("crm") and not ticket.organization.is_default:
-            from apps.crm.access import sees_crm
-            from apps.crm.models import CompanyProfile
-
-            if sees_crm(request.user):
-                ctx["crm_company"] = CompanyProfile.of(ticket.organization)
+        ctx.update(_staff_detail_context(request, ticket))
     return render(request, "tickets/detail.html", ctx)
 
 
@@ -417,6 +434,26 @@ def _suggestions(ticket, user, request=None):
     return pages
 
 
+def _take_recipients(request, ticket, kind):
+    """Put the posted CC on the ticket, and return who gets a BCC."""
+    bcc = []
+    if kind == "reply" and "cc" in request.POST:
+        # Before the message: the email goes to who is on the ticket then.
+        ticket.cc = join_addresses(clean_addresses(request.POST["cc"]))
+    if kind == "reply" and permissions.is_staff(request.user):
+        bcc = clean_addresses(request.POST.get("bcc", ""))
+    return bcc
+
+
+def _write_message(request, ticket, body, files, kind, macros, bcc):
+    # The message and what its macros do: both or neither.
+    with transaction.atomic():
+        if body or files:
+            post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
+            ticket.save(update_fields=["cc", "updated_at"])
+        _apply_macros(macros, ticket, request.user)
+
+
 def _handle_message(request, ticket):
     """Create a reply or internal note from the composer form."""
     if ticket.merged_into_id:
@@ -431,19 +468,9 @@ def _handle_message(request, ticket):
     macros = _posted_macros(request)
     if not body and not files and not macros:
         return
-    bcc = []
     try:
-        if kind == "reply" and "cc" in request.POST:
-            # Before the message: the email goes to who is on the ticket then.
-            ticket.cc = join_addresses(clean_addresses(request.POST["cc"]))
-        if kind == "reply" and permissions.is_staff(request.user):
-            bcc = clean_addresses(request.POST.get("bcc", ""))
-        # The message and what its macros do: both or neither.
-        with transaction.atomic():
-            if body or files:
-                post_message(ticket, request.user, body, kind=kind, files=files, bcc=bcc)
-                ticket.save(update_fields=["cc", "updated_at"])
-            _apply_macros(macros, ticket, request.user)
+        bcc = _take_recipients(request, ticket, kind)
+        _write_message(request, ticket, body, files, kind, macros, bcc)
     except ValidationError as exc:
         messages.error(request, f"Reply not sent. {exc.messages[0]}")
         return
@@ -451,11 +478,10 @@ def _handle_message(request, ticket):
         messages.error(request, f"Attachment '{exc.name}' exceeds the size limit.")
         return
     if not body and not files:
-        messages.success(request, f"Ticket {ticket.display_key} updated.")
-    elif kind == "note":
-        messages.success(request, "Internal note added.")
+        notice = f"Ticket {ticket.display_key} updated."
     else:
-        messages.success(request, "Reply posted.")
+        notice = "Internal note added." if kind == "note" else "Reply posted."
+    messages.success(request, notice)
 
 
 def _macros_of(request):
@@ -576,23 +602,19 @@ def _ask_about_children(request, ticket, status):
     return render(request, "tickets/close_parent.html", ctx)
 
 
-def _handle_manage(request, ticket):
-    """Apply assignee / priority / status changes and log system events."""
-    actor = request.user
-    # The service treats a blank (or absent) value as "no change". Reject bad
-    # ones before anything is mutated, so the whole change — assignees and due
-    # date included — is a no-op.
+def _manage_values(request, ticket):
+    """The posted status and priority, and why they are refused (or None)."""
     new_status = _wanted_status(request)
     new_priority = request.POST.get("priority", "")
     if new_status and new_status not in dict(ticket.status_options):
-        messages.error(request, f"Invalid status: {new_status}")
-        return
+        return new_status, new_priority, f"Invalid status: {new_status}"
     if new_priority and new_priority not in dict(Ticket.PRIORITY_CHOICES):
-        messages.error(request, f"Invalid priority: {new_priority}")
-        return
+        return new_status, new_priority, f"Invalid priority: {new_priority}"
+    return new_status, new_priority, None
 
-    _manage_assignees(request, ticket)
 
+def _manage_due_date(request, ticket, actor):
+    """Set the due date. The caller saves the ticket."""
     due_raw = request.POST.get("due_at", "").strip()
     new_due = parse_datetime(due_raw) if due_raw else None
     if new_due is not None and timezone.is_naive(new_due):
@@ -611,6 +633,21 @@ def _handle_manage(request, ticket):
             old_due.isoformat() if old_due else "",
             new_due.isoformat() if new_due else "",
         )
+
+
+def _handle_manage(request, ticket):
+    """Apply assignee / priority / status changes and log system events."""
+    actor = request.user
+    # The service treats a blank (or absent) value as "no change". Reject bad
+    # ones before anything is mutated, so the whole change — assignees and due
+    # date included — is a no-op.
+    new_status, new_priority, error = _manage_values(request, ticket)
+    if error:
+        messages.error(request, error)
+        return
+
+    _manage_assignees(request, ticket)
+    _manage_due_date(request, ticket, actor)
 
     # The service saves the instance once, so the due-date change above goes
     # in with the status/priority change; it raises ValueError only for values
@@ -641,15 +678,36 @@ def attachment_download(request, pk):
     return attachment_response(attachment)
 
 
-@login_required
-def ticket_create(request):
+@dataclass
+class _CreatePage:
+    """The new-ticket page: what it offers, what was posted, what came of checking it."""
+
+    departments: object
+    forms: list
+    selected_form: object
+    ticket_type: str
+    title: str = ""
+    description: str = ""
+    department_id: int | None = None
+    requester: object = None
+    logged_by: object = None  # the member of staff, when it is for someone else
+    source: str = "web"
+    cleaned: dict = field(default_factory=dict)  # the form's own fields, checked
+    field_values: dict = field(default_factory=dict)  # the same, to show again
+    refused: bool = False  # and the person was told why
+
+    @property
+    def good_so_far(self):
+        return bool(self.title and self.description) and not self.refused
+
+
+def _read_create_page(request):
     from config.features import feature_enabled
 
-    customfields_on = feature_enabled("customfields")
     departments = Department.objects.filter(organization=request.organization)
     forms = []
     selected_form = None
-    if customfields_on:
+    if feature_enabled("customfields"):
         from apps.customfields.service import active_forms, get_form
 
         forms = list(active_forms(request.organization))
@@ -661,106 +719,100 @@ def ticket_create(request):
         posted_type = request.POST.get("ticket_type")
         if posted_type in dict(Ticket.TYPE_CHOICES):
             ticket_type = posted_type
+    return _CreatePage(departments, forms, selected_form, ticket_type)
 
-    status = 200
-    field_values = {}
-    if request.method == "POST":
-        title = request.POST.get("title", "").strip()
-        description = request.POST.get("description", "").strip()
-        department_id = None
+
+def _check_create_page(request, page):
+    """Take what was posted. Nothing is created unless ``page.good_so_far`` after it."""
+    page.title = request.POST.get("title", "").strip()
+    page.description = request.POST.get("description", "").strip()
+    page.requester = request.user
+    try:
+        page.department_id = _posted_department(request, page.departments)
+    except ValueError:
+        messages.error(request, "Pick a department from the list.")
+        page.refused = True
+    if page.good_so_far and page.selected_form is not None:
+        _take_form_fields(request, page)
+    # Last, because it can create a contact.
+    if page.good_so_far and permissions.is_staff(request.user):
         try:
-            department_id = _posted_department(request, departments)
-        except ValueError:
-            messages.error(request, "Pick a department from the list.")
-            status = 400
+            _take_requester(request, page)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            page.refused = True
 
-        cleaned = {}
-        if title and description and status == 200 and selected_form is not None:
-            from apps.customfields.service import clean_field_values
 
-            cleaned, errors = clean_field_values(selected_form, request.POST)
-            for label, message in errors.items():
-                messages.error(request, f"{label}: {message}")
-            if errors:
-                # Nothing is created; re-render the page with what was posted.
-                status = 400
-                field_values = cleaned
+def _take_form_fields(request, page):
+    from apps.customfields.service import clean_field_values
 
-        created_by = request.user
-        logged_by = None
-        source = "web"
-        if title and description and status == 200:
-            try:
-                if permissions.is_staff(request.user):
-                    requester = _posted_requester(request, request.organization)
-                    if requester is None and (
-                        request.POST.get("new_contact_name", "").strip()
-                        or request.POST.get("new_contact_email", "").strip()
-                    ):
-                        requester = _new_contact_requester(request, request.organization)
-                    if requester is None:
-                        requester = request.user
-                    created_by = requester
-                    if requester.pk != request.user.pk:
-                        logged_by = request.user
-                    source = request.POST.get("source", "web")
-                    if source not in {"web", "phone", "walk_in"}:
-                        source = "web"
-            except ValueError as exc:
-                messages.error(request, str(exc))
-                status = 400
+    page.cleaned, errors = clean_field_values(page.selected_form, request.POST)
+    for label, message in errors.items():
+        messages.error(request, f"{label}: {message}")
+    if errors:
+        page.refused = True
+        page.field_values = page.cleaned
 
-        if title and description and status == 200:
-            if selected_form is not None and selected_form.department_id:
-                department_id = selected_form.department_id
-            from .signals import deferred_ticket_created
 
-            priority = request.POST.get("priority")
-            if permissions.is_customer(request.user) or priority not in dict(
-                Ticket.PRIORITY_CHOICES
-            ):
-                priority = "medium"
+def _take_requester(request, page):
+    """Whom staff open the ticket for: a person picked, a new contact, or themselves.
+    Raises ValueError when that person cannot be used."""
+    requester = _posted_requester(request, request.organization)
+    if requester is None and (
+        request.POST.get("new_contact_name", "").strip()
+        or request.POST.get("new_contact_email", "").strip()
+    ):
+        requester = _new_contact_requester(request, request.organization)
+    page.requester = requester or request.user
+    if page.requester.pk != request.user.pk:
+        page.logged_by = request.user
+    source = request.POST.get("source", "web")
+    page.source = source if source in {"web", "phone", "walk_in"} else "web"
 
-            with transaction.atomic():
-                with deferred_ticket_created():
-                    ticket = Ticket.objects.create(
-                        title=title,
-                        description=description,
-                        priority=priority,
-                        ticket_type=ticket_type,
-                        created_by=created_by,
-                        logged_by=logged_by,
-                        source=source,
-                        department_id=department_id,
-                        organization=request.organization or Organization.default(),
-                    )
-                    if permissions.is_staff(request.user):
-                        ticket.tags.set(Tag.from_text(request.POST.get("tags")))
-                    if selected_form is not None:
-                        from apps.customfields.service import save_cleaned_values
 
-                        save_cleaned_values(ticket, cleaned)
-                # After the rules for a new ticket, which may ask people too.
-                if selected_form is not None and selected_form.approval_required:
-                    request_approval(
-                        ticket,
-                        selected_form.approvers.all(),
-                        request.user,
-                        mode=selected_form.approval_mode,
-                    )
-            messages.success(request, f"Ticket {ticket.display_key} created successfully.")
-            return redirect("tickets:ticket_detail", pk=ticket.pk)
-        else:
-            if status == 200:
-                messages.error(request, "Title and description are required.")
+def _make_ticket(request, page):
+    """Create the ticket, its form's fields and its approval request: all or nothing."""
+    from .signals import deferred_ticket_created
 
+    form = page.selected_form
+    priority = request.POST.get("priority")
+    if permissions.is_customer(request.user) or priority not in dict(Ticket.PRIORITY_CHOICES):
+        priority = "medium"
+
+    with transaction.atomic():
+        with deferred_ticket_created():
+            ticket = Ticket.objects.create(
+                title=page.title,
+                description=page.description,
+                priority=priority,
+                ticket_type=page.ticket_type,
+                created_by=page.requester,
+                logged_by=page.logged_by,
+                source=page.source,
+                department_id=(form and form.department_id) or page.department_id,
+                organization=request.organization or Organization.default(),
+            )
+            if permissions.is_staff(request.user):
+                ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+            if form is not None:
+                from apps.customfields.service import save_cleaned_values
+
+                save_cleaned_values(ticket, page.cleaned)
+        # After the rules for a new ticket, which may ask people too.
+        if form is not None and form.approval_required:
+            request_approval(ticket, form.approvers.all(), request.user, mode=form.approval_mode)
+    return ticket
+
+
+def _render_create_page(request, page):
+    form = page.selected_form
     ctx = {
-        "departments": departments,
-        "request_forms": forms,
-        "selected_form": selected_form,
-        "selected_type": ticket_type,
-        "form_fields": selected_form.ordered_fields() if selected_form else [],
-        "field_values": field_values,
+        "departments": page.departments,
+        "request_forms": page.forms,
+        "selected_form": form,
+        "selected_type": page.ticket_type,
+        "form_fields": form.ordered_fields() if form else [],
+        "field_values": page.field_values,
         "chosen_requester": _chosen_requester(request)
         if permissions.is_staff(request.user)
         else None,
@@ -771,7 +823,100 @@ def ticket_create(request):
         "prefill_title": (request.POST.get("title") or request.GET.get("title") or "")[:200],
         "prefill_description": request.POST.get("description", ""),
     }
-    return render(request, "tickets/create.html", ctx, status=status)
+    return render(request, "tickets/create.html", ctx, status=400 if page.refused else 200)
+
+
+@login_required
+def ticket_create(request):
+    page = _read_create_page(request)
+    if request.method == "POST":
+        _check_create_page(request, page)
+        if page.good_so_far:
+            ticket = _make_ticket(request, page)
+            messages.success(request, f"Ticket {ticket.display_key} created successfully.")
+            return redirect("tickets:ticket_detail", pk=ticket.pk)
+        if not page.refused:
+            messages.error(request, "Title and description are required.")
+    return _render_create_page(request, page)
+
+
+@dataclass
+class _StaffEdit:
+    """What staff changed on the edit page, once every value was checked."""
+
+    status: str
+    priority: str
+    ticket_type: str
+    department_id: int | None
+    new_requester: object  # None when it stays who it was
+
+
+def _edit_error(request, ticket, departments, message):
+    messages.error(request, message)
+    return _render_edit_page(ticket, departments, request, status=400)
+
+
+def _read_staff_edit(request, ticket, departments):
+    """The edit, or else the page to answer with: ``(edit, None)`` or ``(None, page)``.
+    The ticket is not touched."""
+    status = request.POST.get("status", ticket.status)
+    priority = request.POST.get("priority", ticket.priority)
+    ticket_type = request.POST.get("ticket_type", ticket.ticket_type)
+    if status not in dict(ticket.status_options):
+        return None, _edit_error(request, ticket, departments, f"Invalid status: {status}")
+    question = _ask_about_children(request, ticket, status)
+    if question:
+        return None, question
+    if priority not in dict(Ticket.PRIORITY_CHOICES):
+        return None, _edit_error(request, ticket, departments, f"Invalid priority: {priority}")
+    if ticket_type not in dict(Ticket.TYPE_CHOICES):
+        return None, _edit_error(
+            request, ticket, departments, f"Invalid ticket type: {ticket_type}"
+        )
+    try:
+        department_id = _posted_department(request, departments)
+    except ValueError:
+        return None, _edit_error(request, ticket, departments, "Pick a department from the list.")
+    new_requester = None
+    # The current one may have left since, which is no reason to refuse the edit.
+    if request.POST.get("requester") != str(ticket.created_by_id):
+        try:
+            new_requester = _posted_requester(request, request.organization)
+        except ValueError as exc:
+            return None, _edit_error(request, ticket, departments, str(exc))
+    return _StaffEdit(status, priority, ticket_type, department_id, new_requester), None
+
+
+def _apply_staff_edit(request, ticket, title, desc, edit):
+    """Write the edit, with its history. Who hears of it is up to the signals."""
+    old_requester = ticket.created_by
+    old_type = ticket.ticket_type
+    old_department = ticket.department_id
+    ticket.title = title
+    ticket.description = desc
+    ticket.ticket_type = edit.ticket_type
+    ticket.department_id = edit.department_id
+    if edit.new_requester:
+        ticket.created_by = edit.new_requester
+        # The address the ticket came from is the old requester's: replies went there.
+        ticket.requester_email = ""
+    # Before the save below, whose signals run rules that read the tags.
+    ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+
+    # Saves the instance (so the assignments above go in too), records
+    # the change events and sends the status/priority signals.
+    change_status_and_priority(ticket, request.user, status=edit.status, priority=edit.priority)
+    record_type_change(ticket, request.user, old_type)
+    if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
+        close_children(ticket, request.user)
+    if edit.new_requester:
+        record_system_event(
+            ticket,
+            request.user,
+            f"Requester changed from {old_requester} to {edit.new_requester}",
+        )
+    if ticket.department_id != old_department:
+        ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
 
 
 @login_required
@@ -787,64 +932,11 @@ def ticket_edit(request, pk):
     if request.method == "POST":
         title = request.POST.get("title", ticket.title)
         desc = request.POST.get("description", ticket.description)
-
         if permissions.is_staff(request.user):
-            status = request.POST.get("status", ticket.status)
-            priority = request.POST.get("priority", ticket.priority)
-            ticket_type = request.POST.get("ticket_type", ticket.ticket_type)
-            if status not in dict(ticket.status_options):
-                messages.error(request, f"Invalid status: {status}")
-                return _render_edit_page(ticket, departments, request, status=400)
-            question = _ask_about_children(request, ticket, status)
-            if question:
-                return question
-            if priority not in dict(Ticket.PRIORITY_CHOICES):
-                messages.error(request, f"Invalid priority: {priority}")
-                return _render_edit_page(ticket, departments, request, status=400)
-            if ticket_type not in dict(Ticket.TYPE_CHOICES):
-                messages.error(request, f"Invalid ticket type: {ticket_type}")
-                return _render_edit_page(ticket, departments, request, status=400)
-            try:
-                department_id = _posted_department(request, departments)
-            except ValueError:
-                messages.error(request, "Pick a department from the list.")
-                return _render_edit_page(ticket, departments, request, status=400)
-            old_requester = ticket.created_by
-            new_requester = None
-            # The current one may have left since, which is no reason to refuse the edit.
-            if request.POST.get("requester") != str(ticket.created_by_id):
-                try:
-                    new_requester = _posted_requester(request, request.organization)
-                except ValueError as exc:
-                    messages.error(request, str(exc))
-                    return _render_edit_page(ticket, departments, request, status=400)
-
-            ticket.title = title
-            ticket.description = desc
-            if new_requester:
-                ticket.created_by = new_requester
-                # The address the ticket came from is the old requester's: replies went there.
-                ticket.requester_email = ""
-            old_type, ticket.ticket_type = ticket.ticket_type, ticket_type
-            # Before the save below, whose signals run rules that read the tags.
-            ticket.tags.set(Tag.from_text(request.POST.get("tags")))
-            old_department = ticket.department_id
-            ticket.department_id = department_id
-
-            # Saves the instance (so the assignments above go in too), records
-            # the change events and sends the status/priority signals.
-            change_status_and_priority(ticket, request.user, status=status, priority=priority)
-            record_type_change(ticket, request.user, old_type)
-            if request.POST.get("close_children") and ticket.status in CLOSED_STATUSES:
-                close_children(ticket, request.user)
-            if new_requester:
-                record_system_event(
-                    ticket,
-                    request.user,
-                    f"Requester changed from {old_requester} to {new_requester}",
-                )
-            if ticket.department_id != old_department:
-                ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
+            edit, answer = _read_staff_edit(request, ticket, departments)
+            if edit is None:
+                return answer
+            _apply_staff_edit(request, ticket, title, desc, edit)
         else:
             ticket.title = title
             ticket.description = desc

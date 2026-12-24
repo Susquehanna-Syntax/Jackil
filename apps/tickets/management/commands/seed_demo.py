@@ -919,6 +919,8 @@ class Command(BaseCommand):
                 assigned_to=random.choice(agents) if status != "open" else None,
                 department=random.choice(dept_list),
             )
+            if ticket.assigned_to:
+                ticket.assigned_users.add(ticket.assigned_to)
             tags = random.choice(["", "vpn", "access", "hardware", "urgent,network"])
             ticket.tags.set(Tag.from_text(tags))
             if status in ("resolved", "closed"):

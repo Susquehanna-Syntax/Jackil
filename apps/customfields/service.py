@@ -13,6 +13,33 @@ def get_form(slug, organization):
     return RequestForm.objects.for_org(organization).filter(slug=slug, is_active=True).first()
 
 
+def _clean_field_raw(field, raw):
+    """The posted text of one field; a checkbox is 'on' or empty."""
+    if field.field_type == "checkbox":
+        return "on" if raw else ""
+    return (raw or "").strip()
+
+
+def _clean_typed_field(field, cleaned):
+    """Check a filled-in value by its field's type. Returns it with an error, or None."""
+    if field.field_type == "number":
+        try:
+            finite = Decimal(cleaned).is_finite()  # "NaN" and "Infinity" parse too
+        except InvalidOperation:
+            finite = False
+        if not finite:
+            return cleaned, "Enter a number."
+    elif field.field_type == "dropdown":
+        if cleaned not in field.choice_list:
+            return cleaned, "Pick one of the listed options."
+    elif field.field_type == "date":
+        try:
+            cleaned = datetime.date.fromisoformat(cleaned).isoformat()
+        except ValueError:
+            return cleaned, "Enter a date as YYYY-MM-DD."
+    return cleaned, None
+
+
 def clean_field_values(form, post_data):
     """Validate the submitted ``cf_<key>`` values of a request form.
 
@@ -25,33 +52,16 @@ def clean_field_values(form, post_data):
     errors = {}
     for field in form.ordered_fields():
         raw = post_data.get(f"cf_{field.key}", "")
-        if field.field_type == "checkbox":
-            cleaned = "on" if raw else ""
-        else:
-            cleaned = (raw or "").strip()
-
+        cleaned = _clean_field_raw(field, raw)
         if not cleaned:
             if field.required:
                 errors[field.label] = "This field is required."
             values[field] = cleaned
             continue
 
-        if field.field_type == "number":
-            try:
-                finite = Decimal(cleaned).is_finite()  # "NaN" and "Infinity" parse too
-            except InvalidOperation:
-                finite = False
-            if not finite:
-                errors[field.label] = "Enter a number."
-        elif field.field_type == "dropdown":
-            if cleaned not in field.choice_list:
-                errors[field.label] = "Pick one of the listed options."
-        elif field.field_type == "date":
-            try:
-                cleaned = datetime.date.fromisoformat(cleaned).isoformat()
-            except ValueError:
-                errors[field.label] = "Enter a date as YYYY-MM-DD."
-
+        cleaned, error = _clean_typed_field(field, cleaned)
+        if error is not None:
+            errors[field.label] = error
         values[field] = cleaned
     return values, errors
 

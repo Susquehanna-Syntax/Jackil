@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import Department, User
 from apps.items.models import Item
+from apps.projects.models import Issue, Project
 from apps.tenancy.addresses import customer_url
 from apps.tickets.family import NotAParent, check_parent
 from apps.tickets.models import Attachment, Tag, Ticket, TicketMessage
@@ -183,4 +184,61 @@ class ItemSerializer(serializers.ModelSerializer):
             "vigil_host_id",
             "created_at",
             "updated_at",
+        ]
+
+
+class ProjectSerializer(serializers.ModelSerializer):
+    lead = serializers.StringRelatedField(read_only=True)
+    department = serializers.StringRelatedField(read_only=True)
+
+    class Meta:
+        model = Project
+        fields = [
+            "id",
+            "key",
+            "name",
+            "description",
+            "method",
+            "lead",
+            "department",
+            "is_archived",
+            "created_at",
+        ]
+
+
+class IssueSerializer(serializers.ModelSerializer):
+    key = serializers.CharField(read_only=True, help_text="For example WEB-12.")
+    project = serializers.CharField(source="project.key", read_only=True)
+    column = serializers.CharField(source="column.name", default=None, read_only=True)
+    status = serializers.CharField(
+        source="column.category",
+        default=None,
+        read_only=True,
+        help_text="todo, in_progress or done; null in the backlog.",
+    )
+    sprint = serializers.CharField(source="sprint.name", default=None, read_only=True)
+    assignee = serializers.StringRelatedField(read_only=True)
+    reporter = serializers.StringRelatedField(read_only=True)
+
+    class Meta:
+        model = Issue
+        fields = [
+            "id",
+            "key",
+            "project",
+            "type",
+            "title",
+            "description",
+            "status",
+            "column",
+            "sprint",
+            "priority",
+            "labels",
+            "story_points",
+            "parent",
+            "assignee",
+            "reporter",
+            "created_at",
+            "updated_at",
+            "completed_at",
         ]

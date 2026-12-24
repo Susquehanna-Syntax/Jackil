@@ -393,6 +393,7 @@ docker compose -f docker-compose.dev.yml exec web python manage.py seed_demo <sp
             <tr><td><code>MFA_PUBLIC_URL</code></td><td><em>empty</em></td><td>The https address people open Jackil at. Security keys and passkeys are bound to it and work only when it is set; TOTP codes work without it.</td></tr>
             <tr><td><code>MAIL_FAILURE_LIMIT</code></td><td><code>5</code></td><td>Polls an inbound message may fail on before <code>poll_inbox</code> moves it to <code>MAIL_FAILED_FOLDER</code> and notifies admins. Other messages keep importing meanwhile.</td></tr>
             <tr><td><code>MAIL_FAILED_FOLDER</code></td><td><code>Jackil/Failed</code></td><td>IMAP folder for mail that could not be imported; created if missing.</td></tr>
+            <tr><td><code>IMAP_VERIFY_CERTIFICATES</code></td><td><code>1</code></td><td>Check the certificate of an inbox's own IMAP server. <code>0</code> accepts any, for a server whose certificate nobody trusts; its password can then be stolen on the way.</td></tr>
             <tr><td><code>MAIL_POLL_LOCK_SECONDS</code></td><td><code>1800</code></td><td>How long one poll holds an inbox, so overlapping cron runs never fetch the same mail. A poll that died stops blocking after this.</td></tr>
             <tr><td><code>MAX_ATTACHMENT_SIZE</code></td><td><code>26214400</code></td><td>Largest ticket attachment in bytes (25 MB). Your reverse proxy's body limit must be at least this.</td></tr>
             <tr><td><code>OUTBOUND_ATTACHMENT_BUDGET</code></td><td><code>20971520</code></td><td>Most bytes of files on one email to a customer (20 MB). Files past it are linked in the email. Microsoft 365 inboxes carry 2 MB at most.</td></tr>
@@ -710,7 +711,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
         </ol>
         <p>A match appends the message to that ticket; anything else opens a new ticket titled with the subject (the token removed), with the sender as requester, creating a customer account for an address Jackil has not seen. Attachments are stored with the message. Your mail server must deliver plus-addressed mail to the inbox (most do; on Microsoft 365 plus addressing has to be switched on).</p>
         <h3>What polling does</h3>
-        <p>Microsoft 365 refuses passwords over IMAP. Connect those mailboxes with a Microsoft sign-in instead: <code>docs/guides/m365-oauth.md</code>.</p>
+        <p>Microsoft 365 refuses passwords over IMAP. Connect those mailboxes with a Microsoft sign-in instead: <code>docs/guides/m365-oauth.md</code>. Gmail mailboxes connect with a Google sign-in: <code>docs/guides/gmail-oauth.md</code>.</p>
         <p>Each run logs in over IMAP (SSL on port 993 by default), searches the configured folder (<code>INBOX</code> by default) for <code>UNSEEN</code> messages, and ingests them. Each message is flagged <code>\Seen</code> once it has been taken, so it is ingested once. Another client reading the mailbox first marks the message seen too, and Jackil then skips it: give the inbox to Jackil alone. Each inbox records its last poll time and status, shown on its settings page.</p>
         <h3>Outbound</h3>
         <p>Replies leave through the ticket's inbox's SMTP server (STARTTLS on 587 by default) from that inbox's address, with its signature. An inbox without an SMTP host falls back to the system <code>EMAIL_*</code> settings.</p>
@@ -810,6 +811,9 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
             <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/departments/</code>, <code>/api/v1/users/</code></td><td>Departments and active accounts. Only admins get email addresses.</td></tr>
             <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/kb/articles/</code></td><td>Published help center articles.</td></tr>
             <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/items/</code></td><td>Items; <code>?kind=</code> takes the slug of a kind.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/projects/</code></td><td>Projects.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/issues/</code></td><td>The issues of projects; <code>?project=</code> takes a key and <code>?status=</code> is <code>todo</code>, <code>in_progress</code> or <code>done</code>.</td></tr>
+            <tr><td><span class="api-method m-get">GET</span></td><td><code>/api/v1/time/</code></td><td>Logged time; narrow it with <code>?ticket=</code>, <code>?start=</code> and <code>?end=</code>.</td></tr>
           </tbody>
         </table>
       </div>

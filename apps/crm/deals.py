@@ -52,6 +52,7 @@ def forecast(deals, today):
 
     One row per month from this one on, then what falls outside them, then the
     total of the rows above it."""
+    # month (or "late", "later", "none") -> [deals, one-time amount, monthly amount]
     sums = defaultdict(lambda: [0, Decimal(0), Decimal(0)])
     for deal in deals.filter(stage__kind=Stage.OPEN).select_related("stage"):
         row = sums[_bucket(deal.expected_close, today)]

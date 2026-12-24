@@ -145,6 +145,24 @@ def _check_gauge(data: dict) -> None:
             raise ValueError(f"{where}: unknown key {key!r}")
 
 
+def _check_series_point(point: dict, index: int, label_count: int) -> None:
+    """One line of the chart: its name and one value for each label."""
+    where = f"series: series {index}"
+    if not isinstance(point, dict):
+        raise ValueError(f"{where} must be an object")
+    _require_str(point, "name", where)
+    if "values" not in point:
+        raise ValueError(f"{where}: 'values' is required")
+    values = point["values"]
+    if not isinstance(values, list) or not all(_is_point(value) for value in values):
+        raise ValueError(f"{where}: 'values' must be a list of numbers")
+    if len(values) != label_count:
+        raise ValueError(f"{where}: {len(values)} values for {label_count} labels")
+    for key in point:
+        if key not in ("name", "values"):
+            raise ValueError(f"{where}: unknown key {key!r}")
+
+
 def _check_series(data: dict) -> None:
     where = "series"
     if "kind" not in data:
@@ -162,21 +180,8 @@ def _check_series(data: dict) -> None:
     series = data["series"]
     if not isinstance(series, list):
         raise ValueError(f"{where}: 'series' must be a list")
-    for i, s in enumerate(series):
-        point = f"{where}: series {i}"
-        if not isinstance(s, dict):
-            raise ValueError(f"{point} must be an object")
-        _require_str(s, "name", point)
-        if "values" not in s:
-            raise ValueError(f"{point}: 'values' is required")
-        values = s["values"]
-        if not isinstance(values, list) or not all(_is_point(v) for v in values):
-            raise ValueError(f"{point}: 'values' must be a list of numbers")
-        if len(values) != len(labels):
-            raise ValueError(f"{point}: {len(values)} values for {len(labels)} labels")
-        for key in s:
-            if key not in ("name", "values"):
-                raise ValueError(f"{point}: unknown key {key!r}")
+    for index, point in enumerate(series):
+        _check_series_point(point, index, len(labels))
     for key in data:
         if key not in ("kind", "labels", "series"):
             raise ValueError(f"{where}: unknown key {key!r}")

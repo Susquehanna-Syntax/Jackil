@@ -12,6 +12,7 @@ with BODY.PEEK[] and flagged \\Seen only once imported.
 import hashlib
 import imaplib
 import re
+import ssl
 import uuid
 from datetime import timedelta
 
@@ -21,7 +22,7 @@ from django.utils import timezone
 
 from apps.inbox import oauth
 from apps.inbox.ingest import ingest_email
-from apps.inbox.models import MICROSOFT_IMAP, InboundFailure, Inbox
+from apps.inbox.models import InboundFailure, Inbox
 
 # Failure records for mail that has since vanished (deleted by hand, say).
 FAILURE_RETENTION = timedelta(days=30)
@@ -31,7 +32,7 @@ _LIST_DELIMITER_RE = re.compile(rb'\([^)]*\)\s+"((?:[^"\\]|\\.)*)"')
 def poll_inboxes(out=None, inbox_id=None, force=False):
     """Poll every active inbox with IMAP set up. Returns how many messages were imported."""
     inboxes = Inbox.objects.filter(active=True).filter(
-        ~Q(imap_host="") | Q(auth_method=Inbox.AUTH_OAUTH_MICROSOFT)
+        ~Q(imap_host="") | Q(auth_method__in=oauth.PROVIDERS)
     )
     if inbox_id:
         inboxes = inboxes.filter(pk=inbox_id)
@@ -64,10 +65,17 @@ def poll_one(inbox, out=None, force=False):
 
 
 def connect(inbox):
-    if inbox.uses_microsoft:
-        return imaplib.IMAP4_SSL(*MICROSOFT_IMAP)
-    cls = imaplib.IMAP4_SSL if inbox.imap_use_ssl else imaplib.IMAP4
-    return cls(inbox.imap_host, inbox.imap_port)
+    # Without a context of ours, imaplib takes any certificate from anybody.
+    if inbox.oauth_provider:
+        trusted = ssl.create_default_context()
+        return imaplib.IMAP4_SSL(*inbox.oauth_provider.imap_server, ssl_context=trusted)
+    if not inbox.imap_use_ssl:
+        return imaplib.IMAP4(inbox.imap_host, inbox.imap_port)
+    context = ssl.create_default_context()
+    if not settings.IMAP_VERIFY_CERTIFICATES:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return imaplib.IMAP4_SSL(inbox.imap_host, inbox.imap_port, ssl_context=context)
 
 
 def _sign_in(conn, inbox, token):
@@ -85,7 +93,7 @@ def _sign_in(conn, inbox, token):
 
 def _poll(inbox):
     # Fetched before connecting, so a dead token leaves no connection open.
-    token = oauth.access_token(inbox, oauth.IMAP) if inbox.uses_microsoft else None
+    token = oauth.access_token(inbox, oauth.IMAP) if inbox.oauth_provider else None
     conn = connect(inbox)
     try:
         _sign_in(conn, inbox, token)

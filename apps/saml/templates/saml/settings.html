@@ -81,7 +81,8 @@
     <div style="font-size:13px; word-break:break-all;">{{ acs_url }}</div>
 
     <p style="margin:18px 0 0;">
-      <a class="btn btn-outline" href="{{ metadata_url }}">Metadata XML</a>
+      {% if metadata_ready %}<a class="btn btn-outline" href="{{ metadata_url }}">Metadata XML</a>
+      {% else %}<span class="form-card-hint">Metadata XML is available once SAML is on and the fields above are filled in.</span>{% endif %}
     </p>
   </div>
 </div>

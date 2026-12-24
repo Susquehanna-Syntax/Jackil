@@ -9,11 +9,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.tenancy.models import Organization
+from apps.tickets.models import Ticket
+from apps.tickets.services import CLOSED_STATUSES
 from apps.timetracking.reports import entries_between
 
 from .access import companies_of
@@ -43,6 +45,7 @@ def _paid_by_client(user, start, end):
     """``[(company name, amount)]``, the largest first."""
     rows = _payments(user, start, end).order_by().values_list("invoice__organization__name")
     paid = rows.annotate(sum=Sum("amount"))
+    # Rows are (client, sum): the biggest sum first, then by name.
     return sorted(paid, key=lambda row: (-row[1], row[0].casefold()))
 
 
@@ -135,6 +138,7 @@ def utilization(user):
     """Work for the consultancy itself counts as logged, and is rarely billable."""
     today = timezone.localdate()
     organizations = [Organization.default(), *companies_of(user)]
+    # person -> [minutes, billable minutes]
     logged = defaultdict(lambda: [0, 0])
     for entry in entries_between(month_of(today), today, organizations):
         minutes = logged[entry.user]
@@ -149,6 +153,7 @@ def utilization(user):
         ]
         for person, (total, billable) in logged.items()
     ]
+    # The most billable hours first, then by name.
     rows.sort(key=lambda row: (-row[2], row[0].casefold()))
     return {"columns": ["Person", "Hours", "Billable", "Share"], "rows": rows}
 
@@ -181,14 +186,40 @@ def revenue_by_month(user, start, end):
     ]
 
 
+def tickets_by_client(user, start, end):
+    """Tickets each client opened and had closed in the window, and has open now.
+
+    The busiest first; a client with none of the three is left out."""
+    count = {
+        "created": Q(created_at__date__range=(start, end)),
+        "resolved": Q(status__in=CLOSED_STATUSES, closed_at__date__range=(start, end)),
+        "open_now": ~Q(status__in=CLOSED_STATUSES),
+    }
+    clients = (
+        _of(user, Ticket)
+        .order_by()
+        .values("organization__name")
+        .annotate(**{name: Count("pk", filter=which) for name, which in count.items()})
+    )
+    rows = [row for row in clients if any(row[name] for name in count)]
+    # The most new tickets first, then by name.
+    rows.sort(key=lambda row: (-row["created"], row["organization__name"].casefold()))
+    return [row["organization__name"] for row in rows], [
+        ("Created", [row["created"] for row in rows]),
+        ("Resolved", [row["resolved"] for row in rows]),
+        ("Open now", [row["open_now"] for row in rows]),
+    ]
+
+
 def revenue_by_client(user, start, end):
     return [(name, float(amount)) for name, amount in _paid_by_client(user, start, end)]
 
 
 def deals_by_source(user, start, end):
+    # source -> [won, lost]
     counts = defaultdict(lambda: [0, 0])
     for source, kind in _closed(user, start, end).values_list("source", "stage__kind"):
-        counts[source][kind != Stage.WON] += 1
+        counts[source][0 if kind == Stage.WON else 1] += 1
     names = [(value, label) for value, label in Deal.SOURCE_CHOICES if value in counts]
     return [label for _, label in names], [
         ("Won", [counts[value][0] for value, _ in names]),

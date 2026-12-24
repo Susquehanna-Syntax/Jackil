@@ -6,14 +6,13 @@ from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 from config.crypto import EncryptedCharField
 
+from . import oauth
+
 # Seconds before a mail server that stops answering is given up on; without it
 # one hung connection would hold up every reply queued behind it.
 SMTP_TIMEOUT = 30
 
 
-# Microsoft 365 answers IMAP here. Fixed, so a bearer token never goes to a
-# server left over from the inbox's password days.
-MICROSOFT_IMAP = ("outlook.office365.com", 993)
 # Encrypted tokens: Microsoft's grow with the account's group memberships.
 TOKEN_LENGTH = 16384
 
@@ -27,10 +26,12 @@ def _ticket_priority_choices():
 
 class Inbox(models.Model):
     AUTH_PASSWORD = "password"
-    AUTH_OAUTH_MICROSOFT = "oauth_microsoft"
+    AUTH_OAUTH_MICROSOFT = oauth.MICROSOFT.key
+    AUTH_OAUTH_GOOGLE = oauth.GOOGLE.key
     AUTH_METHOD_CHOICES = [
         (AUTH_PASSWORD, "Password (SMTP/IMAP)"),
         (AUTH_OAUTH_MICROSOFT, "Microsoft 365 (OAuth2)"),
+        (AUTH_OAUTH_GOOGLE, "Gmail (OAuth2)"),
     ]
 
     organization = models.ForeignKey(
@@ -79,8 +80,9 @@ class Inbox(models.Model):
     imap_use_ssl = models.BooleanField(default=True)
     imap_folder = models.CharField(max_length=120, default="INBOX")
 
-    # Microsoft 365 (#46): the account that signed in, its refresh token, and
-    # one access token per service, because Microsoft issues them separately.
+    # Microsoft 365 and Gmail (#46): the account that signed in, its refresh token,
+    # and one access token per service, because Microsoft issues them separately.
+    # Gmail needs only the first.
     oauth_account = models.EmailField(blank=True, default="")
     oauth_refresh_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
     oauth_imap_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
@@ -108,8 +110,17 @@ class Inbox(models.Model):
         return f"{self.name} <{self.email_address}>"
 
     @property
+    def oauth_provider(self):
+        """Where this inbox signs in with a token; None when it uses a password."""
+        return oauth.PROVIDERS.get(self.auth_method)
+
+    @property
     def uses_microsoft(self):
         return self.auth_method == self.AUTH_OAUTH_MICROSOFT
+
+    @property
+    def uses_google(self):
+        return self.auth_method == self.AUTH_OAUTH_GOOGLE
 
     @property
     def mailbox(self):
@@ -130,6 +141,13 @@ class Inbox(models.Model):
     def get_connection(self):
         """SMTP connection for this inbox, or the default backend (console in
         dev) when no SMTP host is configured."""
+        if self.uses_google:
+            return get_connection(
+                backend="apps.inbox.gmail.GmailBackend",
+                username=self.mailbox,
+                password=oauth.access_token(self, oauth.IMAP),
+                timeout=SMTP_TIMEOUT,
+            )
         if self.smtp_host:
             return get_connection(
                 backend="django.core.mail.backends.smtp.EmailBackend",
