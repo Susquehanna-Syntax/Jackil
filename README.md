@@ -1,8 +1,8 @@
 # Jackil
 
-Free and open-source service desk and work tracker for one organization with
-departments: tickets, projects, a wiki and an inventory of items, all linked
-to each other. Built with Django, on the SQSY design language shared with
+Free and open-source service desk and work tracker for one team or many
+clients: tickets, projects, a wiki and an inventory of items, all linked to
+each other. Built with Django, on the SQSY design language shared with
 Vigil.
 
 **Full documentation:** open [`docs/wiki.html`](docs/wiki.html) in a browser
@@ -14,8 +14,8 @@ for a single-page guide covering setup, day-to-day use, and the API.
 - **Database:** PostgreSQL (production) / SQLite (zero-dependency local dev)
 - **Front end:** server-rendered templates and plain JavaScript, no build step
 - **Static:** WhiteNoise
-- **Background work:** management commands (`poll_inbox`, `check_sla`) via cron,
-  with no Celery or Redis dependency
+- **Background work:** a `scheduler` service (or cron) that runs management
+  commands, with no Celery or Redis dependency
 - **Containerization:** Docker + Docker Compose (amd64 and arm64 images)
 
 ## Features
