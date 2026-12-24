@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
-from .models import BusinessSchedule, SLATarget
+from .models import BusinessSchedule, SLAPolicy
 
 
 def add_working_minutes(start, minutes, schedule):
@@ -88,8 +89,33 @@ def working_minutes_between(start, end, schedule):
 PAUSED_STATUSES = {"pending"}
 
 
+def applicable_policy(ticket):
+    """The active policy for the ticket: one naming both its organization and
+    its department, else its organization, else its department, else the
+    default. None when there is no active default either."""
+    active = SLAPolicy.objects.filter(active=True)
+    scoped = active.filter(
+        Q(organization=ticket.organization_id) | Q(organization=None),
+        Q(department=ticket.department_id) | Q(department=None),
+    ).exclude(organization=None, department=None)
+
+    def closeness(policy):
+        return (policy.organization_id is not None, policy.department_id is not None, -policy.pk)
+
+    return max(scoped, key=closeness, default=None) or active.filter(is_default=True).first()
+
+
 def applicable_target(ticket):
-    return SLATarget.objects.filter(active=True, priority=ticket.priority).first()
+    policy = applicable_policy(ticket)
+    if policy is None:
+        return None
+    return policy.targets.filter(active=True, priority=ticket.priority).first()
+
+
+def applicable_schedule(ticket):
+    """The schedule of the ticket's policy, else the active one."""
+    policy = applicable_policy(ticket)
+    return (policy and policy.schedule) or BusinessSchedule.active()
 
 
 def apply_sla(ticket, save=True):
@@ -99,11 +125,11 @@ def apply_sla(ticket, save=True):
     Any working time already banked in ``sla_paused_seconds`` is added back as
     working minutes so that a priority change recomputes the targets without
     discarding earned pause credit. Called on ticket creation and on every
-    priority change."""
+    priority or department change."""
     target = applicable_target(ticket)
     if target is None:
         return False
-    schedule = BusinessSchedule.active()
+    schedule = applicable_schedule(ticket)
     base = ticket.created_at or timezone.now()
     paused_minutes = (ticket.sla_paused_seconds or 0) / 60.0
     ticket.first_response_due = add_working_minutes(
@@ -144,7 +170,7 @@ def resume_sla(ticket, when=None):
     if ticket.sla_paused_at is None:
         return False
     now = when or timezone.now()
-    schedule = BusinessSchedule.active()
+    schedule = applicable_schedule(ticket)
     # The pause only consumes the working minutes inside it; wall-clock spans
     # (a weekend, overnight) must not extend the due dates. The clamp keeps a
     # resume timestamp at or before the pause instant from moving due dates.
@@ -217,11 +243,12 @@ def check_and_flag_breaches(ticket, now=None):
 def escalate(ticket, kinds):
     """Record a system event for each newly-breached SLA kind. On a resolution
     breach, bump priority one level (low→medium→high→critical)."""
-    from apps.tickets.services import record_system_event
+    from apps.tickets.services import record_event, record_system_event
 
     order = ["low", "medium", "high", "critical"]
     for kind in kinds:
-        record_system_event(ticket, None, f"SLA {kind} target breached.")
+        record_system_event(ticket, None, f"SLA {kind} target breached")
+        record_event(ticket, None, "sla", kind, "", "breached")
     if "resolution" in kinds and ticket.priority in order and ticket.priority != "critical":
         new_priority = order[order.index(ticket.priority) + 1]
         record_system_event(
@@ -229,5 +256,6 @@ def escalate(ticket, kinds):
             None,
             f"Auto-escalated priority {ticket.priority} → {new_priority} (SLA breach).",
         )
+        record_event(ticket, None, "priority", "priority", ticket.priority, new_priority)
         ticket.priority = new_priority
         ticket.save(update_fields=["priority"])

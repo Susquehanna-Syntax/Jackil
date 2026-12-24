@@ -19,3 +19,9 @@ xmlsec==1.3.18
 lxml==6.1.3
 qrcode>=8.0,<9
 webauthn>=3.0,<4
+# config/crypto.py imports Fernet directly. The package used to arrive only
+# via PyJWT[crypto]; pinned explicitly (the version that resolves today) so
+# the stored ciphertext format can never drift silently.
+cryptography==50.0.2
+# S3 copy for manage.py backup; imported only when BACKUP_S3_BUCKET is set.
+boto3==1.44.13

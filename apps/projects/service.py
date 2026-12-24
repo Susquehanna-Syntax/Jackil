@@ -239,6 +239,20 @@ def _apply_sprint(issue, user, sprint):
         _record(issue, "sprint_added", user, {"sprint": sprint.id})
 
 
+def follow_parent_sprint(user, issue) -> Issue | None:
+    """Put a sub-task in its parent's sprint. Returns the row only when it moved."""
+    if not is_staff(user):
+        raise PermissionDenied("Only agents and admins can change sprints.")
+    if issue.type != "subtask":
+        return None
+    # A parent is never itself a sub-task, so one hop reaches the sprint to follow.
+    parent_sprint = issue.parent.sprint if issue.parent_id is not None else None
+    if issue.sprint_id == (parent_sprint.pk if parent_sprint else None):
+        return None
+    _apply_sprint(issue, user, parent_sprint)
+    return issue
+
+
 def set_points(user, issue, points) -> Issue:
     """Set story points. Sub-tasks carry none — they roll up into their parent."""
     if not is_staff(user):
@@ -253,39 +267,51 @@ def set_points(user, issue, points) -> Issue:
 
 
 def start_sprint(user, sprint, start_date, end_date) -> Sprint:
-    """Start a sprint. One active sprint per project."""
+    """Start a sprint. Only planned sprints start; one active sprint per project."""
     if not is_staff(user):
         raise PermissionDenied("Only agents and admins can start sprints.")
-    active = Sprint.objects.filter(project=sprint.project, state="active").exclude(pk=sprint.pk)
-    if active.exists():
-        raise ValidationError("This project already has an active sprint.")
-    if sprint.state == "closed":
-        raise ValidationError("A closed sprint cannot be started.")
-    sprint.state = "active"
-    sprint.start_date = start_date
-    sprint.end_date = end_date
-    sprint.started_at = timezone.now()
-    sprint.save(update_fields=["state", "start_date", "end_date", "started_at"])
-    return sprint
+    with transaction.atomic():
+        locked = Sprint.objects.select_for_update().get(pk=sprint.pk)
+        if locked.state == "closed":
+            raise ValidationError("A closed sprint cannot be started.")
+        if locked.state != "planned":
+            raise ValidationError("Only a planned sprint can be started.")
+        active = Sprint.objects.filter(project=locked.project, state="active").exclude(pk=locked.pk)
+        if active.exists():
+            raise ValidationError("This project already has an active sprint.")
+        locked.state = "active"
+        locked.start_date = start_date
+        locked.end_date = end_date
+        locked.started_at = timezone.now()
+        locked.save(update_fields=["state", "start_date", "end_date", "started_at"])
+    return locked
 
 
 def complete_sprint(user, sprint, move_open_to=None) -> Sprint:
-    """Close a sprint; open work goes to `move_open_to` or back to the backlog."""
+    """Close an active sprint; open work goes to `move_open_to` or back to the backlog."""
     if not is_staff(user):
         raise PermissionDenied("Only agents and admins can complete sprints.")
-    if move_open_to is not None:
-        if move_open_to.project_id != sprint.project_id:
-            raise ValidationError("The next sprint belongs to another project.")
-        if move_open_to.state == "closed":
-            raise ValidationError("Open work cannot move into a closed sprint.")
-    open_issues = list(sprint.issues.exclude(column__category="done"))
-    now = timezone.now()
-    sprint.state = "closed"
-    sprint.closed_at = now
-    sprint.save(update_fields=["state", "closed_at"])
-    for issue in open_issues:
-        _apply_sprint(issue, user, move_open_to)
-    return sprint
+    with transaction.atomic():
+        locked = Sprint.objects.select_for_update().get(pk=sprint.pk)
+        if locked.state == "planned":
+            raise ValidationError("A sprint that has not started cannot be completed.")
+        if locked.state == "closed":
+            raise ValidationError("This sprint is already complete.")
+        if move_open_to is not None:
+            if move_open_to.project_id != locked.project_id:
+                raise ValidationError("The next sprint belongs to another project.")
+            if move_open_to.pk == locked.pk:
+                raise ValidationError("Open work cannot move into the sprint being completed.")
+            if move_open_to.state == "closed":
+                raise ValidationError("Open work cannot move into a closed sprint.")
+        open_issues = list(locked.issues.exclude(column__category="done"))
+        now = timezone.now()
+        locked.state = "closed"
+        locked.closed_at = now
+        locked.save(update_fields=["state", "closed_at"])
+        for issue in open_issues:
+            _apply_sprint(issue, user, move_open_to)
+    return locked
 
 
 def record_event(user, issue, kind, data) -> None:

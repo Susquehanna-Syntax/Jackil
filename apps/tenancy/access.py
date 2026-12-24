@@ -1,0 +1,33 @@
+"""Which organizations a person can work in (issue #16)."""
+
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+
+from .models import Organization
+
+STAFF_ROLES = ("agent", "admin")
+
+
+def organizations_for(user):
+    """A customer's one home; for staff, their home and every membership."""
+    home = Q(pk=user.organization_id)
+    if user.role not in STAFF_ROLES:
+        return Organization.objects.filter(home)
+    return Organization.objects.filter(home | Q(memberships__user=user)).distinct()
+
+
+def in_organization(user, organization_id):
+    """May this person see rows of that organization at all?
+
+    The ids are read once per user object, so a list of links does not ask the
+    database again for every row.
+    """
+    if not hasattr(user, "_organization_ids"):
+        user._organization_ids = set(organizations_for(user).values_list("pk", flat=True))
+    return organization_id in user._organization_ids
+
+
+def staff_of(organization):
+    """Agents and admins who work in *organization*: who a ticket there can go to."""
+    member = Q(organization=organization) | Q(memberships__organization=organization)
+    return get_user_model().objects.filter(member, role__in=STAFF_ROLES).distinct()

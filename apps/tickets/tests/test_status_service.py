@@ -29,7 +29,7 @@ class StatusServiceTest(TestCase):
         self.assertIsNotNone(self.ticket.closed_at)
         self.assertTrue(
             self.ticket.messages.filter(
-                kind="system", body="Status changed from Open to Closed."
+                kind="system", body="Status changed from Open to Closed"
             ).exists()
         )
 
@@ -106,7 +106,7 @@ class StatusServiceTest(TestCase):
         apply_sla.assert_called_once()
         self.assertTrue(
             self.ticket.messages.filter(
-                kind="system", body="Priority changed from Critical to Low."
+                kind="system", body="Priority changed from Critical to Low"
             ).exists()
         )
 
@@ -149,7 +149,7 @@ class EditTicketViewStatusTest(TestCase):
         self.assertIsNotNone(self.ticket.sla_paused_at)
         self.assertTrue(
             self.ticket.messages.filter(
-                kind="system", body="Status changed from Open to Pending."
+                kind="system", body="Status changed from Open to Pending"
             ).exists()
         )
 
@@ -205,7 +205,7 @@ class TicketApiStatusTest(TestCase):
             f"/api/v1/tickets/{self.ticket.id}/",
             data=json.dumps(payload),
             content_type="application/json",
-            HTTP_AUTHORIZATION=f"Api-Key {self.key.key}",
+            HTTP_AUTHORIZATION=f"Api-Key {self.key.raw_key}",
         )
 
     def test_api_status_change_pauses_the_sla_clock(self):
@@ -217,7 +217,7 @@ class TicketApiStatusTest(TestCase):
         self.assertIsNotNone(self.ticket.sla_paused_at)
         self.assertTrue(
             self.ticket.messages.filter(
-                kind="system", body="Status changed from Open to Pending."
+                kind="system", body="Status changed from Open to Pending"
             ).exists()
         )
 
@@ -231,7 +231,7 @@ class TicketApiStatusTest(TestCase):
         apply_sla.assert_called_once()
         self.assertTrue(
             self.ticket.messages.filter(
-                kind="system", body="Priority changed from Medium to Critical."
+                kind="system", body="Priority changed from Medium to Critical"
             ).exists()
         )
 

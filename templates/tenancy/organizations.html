@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Organizations" %} — Jackil{% endblock %}
+{% block content %}
+<div class="fade-in d1">
+  <div class="hero-title">{% translate "Your" %} <span>{% translate "organizations" %}</span></div>
+  <div class="hero-sub">{% translate "You see one organization's tickets at a time. Pick the one to work in." %}</div>
+</div>
+<div class="card org-list fade-in d2">
+  {% for org in request.organizations %}
+  <form method="post" action="{% url 'tenancy:switch_org' %}" class="org-row">
+    {% csrf_token %}
+    <input type="hidden" name="org_id" value="{{ org.pk }}">
+    <span class="org-name">{{ org.name }}</span>
+    {% if org == request.organization %}
+    <span class="org-current">{% translate "Working here" %}</span>
+    {% else %}
+    <button type="submit" class="btn btn-outline" aria-label="{% blocktranslate with name=org.name %}Switch to {{ name }}{% endblocktranslate %}">{% translate "Switch" %}</button>
+    {% endif %}
+  </form>
+  {% endfor %}
+</div>
+{% endblock %}

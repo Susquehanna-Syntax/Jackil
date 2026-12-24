@@ -39,6 +39,10 @@ class CachedCivilKey(models.Model):
     """
 
     public_key_pem = models.TextField()
+    #: Civil's ML-DSA-65 key (standard base64), when Civil publishes one. Once
+    #: stored, every sign-in token must also carry a valid post-quantum
+    #: signature.
+    pq_public_key = models.TextField(blank=True, default="")
     fetched_from = models.URLField()
     fetched_at = models.DateTimeField(auto_now=True)
 
@@ -51,9 +55,14 @@ class CachedCivilKey(models.Model):
         return row.public_key_pem if row else ""
 
     @classmethod
-    def store(cls, pem: str, source: str) -> None:
+    def current_pq(cls) -> str:
+        row = cls.objects.order_by("-fetched_at").first()
+        return row.pq_public_key if row else ""
+
+    @classmethod
+    def store(cls, pem: str, source: str, pq_public_key: str = "") -> None:
         cls.objects.all().delete()
-        cls.objects.create(public_key_pem=pem, fetched_from=source)
+        cls.objects.create(public_key_pem=pem, fetched_from=source, pq_public_key=pq_public_key)
 
 
 class UsedCivilToken(models.Model):

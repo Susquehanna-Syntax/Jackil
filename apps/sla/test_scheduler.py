@@ -17,7 +17,18 @@ class RunSchedulerTests(TestCase):
         with patch("apps.sla.management.commands.run_scheduler.call_command") as mocked:
             call_command("run_scheduler", "--once")
         jobs = [c.args[0] for c in mocked.call_args_list]
-        self.assertEqual(jobs, ["poll_inbox", "check_sla", "deliver_webhooks"], f"jobs run: {jobs}")
+        self.assertEqual(
+            jobs,
+            [
+                "poll_inbox",
+                "process_outbox",
+                "check_sla",
+                "run_automation_timers",
+                "send_scheduled_reports",
+                "deliver_webhooks",
+            ],
+            f"jobs run: {jobs}",
+        )
 
     def test_a_failing_job_does_not_stop_the_other(self):
         def side_effect(name, *args, **kwargs):
@@ -29,7 +40,18 @@ class RunSchedulerTests(TestCase):
         ) as mocked:
             call_command("run_scheduler", "--once")
         jobs = [c.args[0] for c in mocked.call_args_list]
-        self.assertEqual(jobs, ["poll_inbox", "check_sla", "deliver_webhooks"], f"jobs run: {jobs}")
+        self.assertEqual(
+            jobs,
+            [
+                "poll_inbox",
+                "process_outbox",
+                "check_sla",
+                "run_automation_timers",
+                "send_scheduled_reports",
+                "deliver_webhooks",
+            ],
+            f"jobs run: {jobs}",
+        )
 
     def test_a_hung_webhook_job_does_not_hold_up_mail_or_sla(self):
         """Webhooks run on their own thread, so a receiver that never answers
@@ -56,6 +78,32 @@ class RunSchedulerTests(TestCase):
         release.set()
         self.assertEqual(ran.count("deliver_webhooks"), 1)
         self.assertGreaterEqual(ran.count("check_sla"), 2)
+
+    def test_a_hung_mail_server_does_not_hold_up_polling_or_sla(self):
+        """A batch of replies to a server that never answers takes minutes to
+        time out; mail polling and SLA checks go on meanwhile."""
+        from apps.sla.management.commands.run_scheduler import Command
+
+        cmd = Command()
+        release = threading.Event()
+        ran = []
+
+        def job(name, *args, **kwargs):
+            ran.append(name)
+            if name == "process_outbox":
+                release.wait(5)
+            elif ran.count("check_sla") >= 2:
+                cmd.stopped = True
+                release.set()
+
+        with (
+            patch("apps.sla.management.commands.run_scheduler.call_command", side_effect=job),
+            patch("apps.sla.management.commands.run_scheduler.signal.signal"),
+        ):
+            cmd.handle(inbox_seconds=0, sla_seconds=0, webhook_seconds=0, once=False)
+        release.set()
+        self.assertEqual(ran.count("process_outbox"), 1)
+        self.assertGreaterEqual(ran.count("poll_inbox"), 2)
 
 
 class SlaCheckStatusTests(TestCase):

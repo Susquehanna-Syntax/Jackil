@@ -18,7 +18,7 @@
         Email Inboxes
       </a>
       {% if 'sla' in enabled_features %}
-      <a href="{% url 'console:sla_settings' %}" class="settings-nav-item tc-peach{% if section == 'sla' %} active{% endif %}">
+      <a href="{% url 'console:sla_policy_list' %}" class="settings-nav-item tc-peach{% if section == 'sla' %} active{% endif %}">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         SLA Policies
       </a>

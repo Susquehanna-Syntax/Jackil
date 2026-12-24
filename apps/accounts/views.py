@@ -14,6 +14,7 @@ from apps.mfa.views import begin
 
 from .mfa_policy import required
 from .models import User
+from .throttle import begin_attempt, clear_username_failures, client_ip
 
 
 class RegisterForm(forms.ModelForm):
@@ -83,27 +84,40 @@ def user_login(request):
     if request.method == "POST":
         form = LoginForm(request.POST)
         if form.is_valid():
-            user = authenticate(
-                request,
-                username=form.cleaned_data["username"],
-                password=form.cleaned_data["password"],
-            )
-            if user:
-                # A staff password only starts the sign-in; the second factor
-                # finishes it in apps.mfa. Customers sign in as before.
-                if required(user):
-                    return begin(
-                        request,
-                        user,
-                        request.POST.get("next")
-                        or request.GET.get("next")
-                        or reverse("tickets:dashboard"),
-                        user.backend,
+            username = form.cleaned_data["username"]
+            ip = client_ip(request)
+            # A locked account is answered exactly like a wrong password, and
+            # without touching authenticate(): the guess is refused on the
+            # count alone. A locked attempt also writes no row of its own, so
+            # the lock-out always expires.
+            blocked, _attempt = begin_attempt(username, ip)
+            if blocked:
+                messages.error(request, "Invalid username or password.")
+            else:
+                user = authenticate(
+                    request, username=username, password=form.cleaned_data["password"]
+                )
+                if user:
+                    # The password is right, so this account's counter starts
+                    # over before the second factor is asked for.
+                    clear_username_failures(username)
+                    # A staff password only starts the sign-in; the second factor
+                    # finishes it in apps.mfa. Customers sign in as before.
+                    if required(user):
+                        return begin(
+                            request,
+                            user,
+                            request.POST.get("next")
+                            or request.GET.get("next")
+                            or reverse("tickets:dashboard"),
+                            user.backend,
+                        )
+                    login(request, user)
+                    messages.success(
+                        request, f"Welcome back, {user.get_full_name() or user.username}!"
                     )
-                login(request, user)
-                messages.success(request, f"Welcome back, {user.get_full_name() or user.username}!")
-                return redirect("tickets:dashboard")
-            messages.error(request, "Invalid username or password.")
+                    return redirect("tickets:dashboard")
+                messages.error(request, "Invalid username or password.")
     else:
         form = LoginForm()
     return render(

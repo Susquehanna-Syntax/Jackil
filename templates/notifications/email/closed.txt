@@ -1,0 +1,10 @@
+{% autoescape off %}[{{ ticket.display_key }}] Your ticket has been closed
+
+Hello,
+
+Your ticket "{{ ticket.title }}" has been closed. If you need anything else,
+reply to this email and we will pick the conversation back up.
+
+Thank you,
+Support
+{% endautoescape %}

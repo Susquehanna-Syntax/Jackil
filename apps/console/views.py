@@ -1,7 +1,9 @@
 from zoneinfo import available_timezones
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from apps.inbox.models import Inbox
 
@@ -70,10 +72,71 @@ def _enforce_single_default(inbox):
 
 
 @admin_required
-def sla_settings(request):
-    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLATarget
+def sla_policy_list(request):
+    from apps.sla.models import SLAPolicy
 
-    targets = list(SLATarget.objects.all())
+    ctx = {
+        "policies": SLAPolicy.objects.select_related("organization", "department"),
+        "section": "sla",
+    }
+    return render(request, "console/sla_policy_list.html", ctx)
+
+
+@admin_required
+def sla_policy_create(request):
+    return _sla_policy_form(request, None)
+
+
+@admin_required
+def sla_policy_edit(request, pk):
+    from apps.sla.models import SLAPolicy
+
+    return _sla_policy_form(request, get_object_or_404(SLAPolicy, pk=pk))
+
+
+@admin_required
+@require_POST
+def sla_policy_delete(request, pk):
+    from apps.sla.models import SLAPolicy
+
+    policy = get_object_or_404(SLAPolicy, pk=pk)
+    if policy.is_default:
+        messages.error(request, "The default policy cannot be deleted.")
+    else:
+        policy.delete()
+        messages.success(request, f"Policy “{policy.name}” deleted.")
+    return redirect("console:sla_policy_list")
+
+
+def _sla_policy_form(request, policy):
+    from apps.sla.models import SLAPolicy
+
+    from .forms import sla_policy_form_class
+
+    form_class = sla_policy_form_class()
+    if request.method == "POST":
+        form = form_class(request.POST, instance=policy)
+        if form.is_valid():
+            # Read first: saving a new default takes the old one's place.
+            default = SLAPolicy.default()
+            with transaction.atomic():
+                obj = form.save()
+                if policy is None:
+                    obj.copy_targets_from(default)
+            messages.success(request, f"Policy “{obj.name}” saved.")
+            return redirect("console:sla_policy_list")
+    else:
+        form = form_class(instance=policy)
+    ctx = {"form": form, "policy": policy, "section": "sla"}
+    return render(request, "console/sla_policy_form.html", ctx)
+
+
+@admin_required
+def sla_settings(request, pk=None):
+    from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLAPolicy
+
+    policy = get_object_or_404(SLAPolicy, pk=pk) if pk else SLAPolicy.default()
+    targets = list(policy.targets.all())
     schedule = BusinessSchedule.active()
     if schedule is None:
         schedule = BusinessSchedule.objects.create(name="Default schedule")
@@ -103,9 +166,12 @@ def sla_settings(request):
         schedule.save()
 
         messages.success(request, "SLA policies updated.")
+        if pk:
+            return redirect("console:sla_policy_targets", pk=policy.pk)
         return redirect("console:sla_settings")
 
     ctx = {
+        "policy": policy,
         "targets": targets,
         "schedule": schedule,
         "sla_check_status": SlaCheckStatus.get_solo(),
@@ -122,14 +188,43 @@ def sla_settings(request):
 
 @admin_required
 def automation_home(request):
-    from apps.automation.models import AutomationRule, Macro
+    from apps.automation.models import AssignmentGroup, AutomationRule, Macro
 
     ctx = {
         "rules": AutomationRule.objects.all(),
+        "groups": AssignmentGroup.objects.all(),
         "macros": Macro.objects.all(),
         "section": "automation",
     }
     return render(request, "console/automation_home.html", ctx)
+
+
+@admin_required
+def group_create(request):
+    return _group_form(request, None)
+
+
+@admin_required
+def group_edit(request, pk):
+    from apps.automation.models import AssignmentGroup
+
+    return _group_form(request, get_object_or_404(AssignmentGroup, pk=pk))
+
+
+def _group_form(request, group):
+    from .forms import assignment_group_form_class
+
+    GroupForm = assignment_group_form_class()
+    if request.method == "POST":
+        form = GroupForm(request.POST, instance=group)
+        if form.is_valid():
+            obj = form.save()
+            messages.success(request, f"Assignment group “{obj.name}” saved.")
+            return redirect("console:automation_home")
+    else:
+        form = GroupForm(instance=group)
+    ctx = {"form": form, "group": group, "section": "automation"}
+    return render(request, "console/group_form.html", ctx)
 
 
 @admin_required
@@ -209,7 +304,7 @@ def _parse_rule_post(request):
 
 def _rule_form(request, rule):
     from apps.automation.engine import ACTION_TYPES, CONDITION_FIELDS
-    from apps.automation.models import AutomationRule
+    from apps.automation.models import AssignmentGroup, AutomationRule
 
     if request.method == "POST":
         conditions, actions = _parse_rule_post(request)
@@ -226,6 +321,10 @@ def _rule_form(request, rule):
             rule.order = int(order) if order.isdigit() else 0
             rule.conditions = conditions
             rule.actions = actions
+            every = request.POST.get("repeat_every_hours", "").strip()
+            rule.repeat_every_hours = int(every) if every.isdigit() and int(every) > 0 else None
+            # Repeating needs an interval; without one the rule fires once.
+            rule.repeat = request.POST.get("repeat") == "on" and rule.repeat_every_hours is not None
             rule.save()
             messages.success(request, f"Rule “{rule.name}” saved.")
             return redirect("console:automation_home")
@@ -235,6 +334,7 @@ def _rule_form(request, rule):
         "condition_fields": CONDITION_FIELDS,
         "action_types": ACTION_TYPES,
         "triggers": AutomationRule.TRIGGER_CHOICES,
+        "groups": AssignmentGroup.objects.all(),
         "section": "automation",
     }
     return render(request, "console/rule_form.html", ctx)
@@ -263,8 +363,9 @@ def api_home(request):
 
     ctx = {
         "keys": ApiKey.objects.select_related("user"),
-        "webhooks": Webhook.objects.all(),
+        "webhooks": Webhook.objects.defer("secret"),
         "new_key": request.session.pop("new_api_key", None),
+        "new_secret": request.session.pop("new_webhook_secret", None),
         "section": "api",
     }
     return render(request, "console/api_home.html", ctx)
@@ -277,7 +378,7 @@ def key_create(request):
     if request.method == "POST":
         name = request.POST.get("name", "").strip() or "API key"
         key = ApiKey.objects.create(name=name, user=request.user)
-        request.session["new_api_key"] = key.key
+        request.session["new_api_key"] = key.raw_key
         messages.success(request, "API key created — copy it now, it won't be shown in full again.")
     return redirect("console:api_home")
 
@@ -301,7 +402,7 @@ def webhook_create(request):
 def webhook_edit(request, pk):
     from apps.api.models import Webhook
 
-    webhook = get_object_or_404(Webhook, pk=pk)
+    webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
     return _webhook_form(request, webhook)
 
 
@@ -312,14 +413,36 @@ def _webhook_form(request, webhook):
     if request.method == "POST":
         form = WebhookForm(request.POST, instance=webhook)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Webhook saved.")
+            created = form.instance.pk is None
+            saved = form.save()
+            if created:
+                # Issue #42: the signing secret is shown once, like an API key.
+                request.session["new_webhook_secret"] = saved.secret
+                messages.success(
+                    request, "Webhook created — copy the signing secret now, it is shown once."
+                )
+            else:
+                messages.success(request, "Webhook saved.")
             return redirect("console:api_home")
     else:
         form = WebhookForm(instance=webhook)
     return render(
         request, "console/webhook_form.html", {"form": form, "webhook": webhook, "section": "api"}
     )
+
+
+@admin_required
+def webhook_rotate_secret(request, pk):
+    """Replace the signing secret and show the new one once (issue #42)."""
+    from apps.api.models import Webhook
+
+    if request.method == "POST":
+        webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
+        webhook.secret = ""  # Webhook.save() mints the replacement token_urlsafe(32)
+        webhook.save()
+        request.session["new_webhook_secret"] = webhook.secret
+        messages.success(request, "Signing secret rotated — copy it now, it is shown once.")
+    return redirect("console:api_home")
 
 
 @admin_required
@@ -378,11 +501,18 @@ def _field_form(request, field):
 
 @admin_required
 def field_delete(request, pk):
-    from apps.customfields.models import CustomField
+    from apps.customfields.models import CustomField, TicketFieldValue
 
     if request.method == "POST":
-        CustomField.objects.filter(pk=pk).delete()
-        messages.success(request, "Custom field deleted.")
+        field = get_object_or_404(CustomField, pk=pk)
+        if TicketFieldValue.objects.filter(field=field).exists():
+            # Deleting the field would take every ticket's answer with it.
+            field.is_active = False
+            field.save(update_fields=["is_active"])
+            messages.success(request, "Custom field retired: tickets keep their answers.")
+        else:
+            field.delete()
+            messages.success(request, "Custom field deleted.")
     return redirect("console:field_list")
 
 

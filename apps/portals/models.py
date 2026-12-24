@@ -3,6 +3,8 @@
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from apps.tenancy.models import default_organization_id
+
 ACCENTS = [
     ("lavender", "Lavender"),
     ("sky", "Sky"),
@@ -17,6 +19,9 @@ RESERVED_SLUGS = ["new", "admin", "api", "static"]
 
 
 class Portal(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=60, unique=True)
     intro = models.TextField(blank=True, default="")

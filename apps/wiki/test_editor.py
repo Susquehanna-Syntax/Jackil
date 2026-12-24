@@ -292,3 +292,13 @@ class EditorScriptTests(SimpleTestCase):
                 self.assertEqual(body.count("|"), 1, f"{label}: {spec!r} is ambiguous")
             elif "|" in spec and "\\n" not in spec:
                 self.fail(f"{label}: a bare | in {spec!r} would be read as a wrap split")
+
+
+class WikiHomeScriptTests(TestCase):
+    """The "/" shortcut moved from wiki/home.html to a static file (issue #28)."""
+
+    def test_home_loads_its_script_file(self):
+        agent = User.objects.create_user("agent5", password="x", role="agent")
+        self.client.force_login(agent)
+        resp = self.client.get(reverse("wiki:home"))
+        self.assertContains(resp, "js/wiki-home.js")

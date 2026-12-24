@@ -13,7 +13,13 @@ from apps.links.models import DynamicLink
 from apps.tickets.models import Ticket
 from apps.ui.live import render_live
 from apps.vigil import client as vigil_client
-from apps.vigil.client import VigilRejected, VigilUnavailable, get_client, vigil_capabilities
+from apps.vigil.client import (
+    DOWN_SECONDS,
+    VigilRejected,
+    VigilUnavailable,
+    get_client,
+    vigil_capabilities,
+)
 from apps.vigil.devices import can_write_devices, device_payload
 from apps.vigil.errors import error_lines
 from apps.vigil.hosts import host_for, suggest_host
@@ -65,7 +71,9 @@ def _vigil_tab(slug: str) -> dict | None:
     """The Hosts/Devices tab definition, or None when this Vigil lacks it."""
     if get_client() is None:
         return None
-    if slug == "vigil-device" and "devices" not in vigil_capabilities():
+    # While Vigil is down the tab stays, showing it as unavailable, rather
+    # than reading a failed capability ping as "this Vigil has no devices".
+    if slug == "vigil-device" and "devices" not in vigil_capabilities() and not cache.get(DOWN_KEY):
         return None
     tab = VIGIL_TABS[slug]
     return {
@@ -87,9 +95,12 @@ def _vigil_rows(slug: str, q: str):
     tab = VIGIL_TABS[slug]
     if len(q) < 2:
         return [], tab["hint"]
+    if cache.get(DOWN_KEY):
+        return [], "Vigil unavailable"
     try:
         found = client.search(q, type=tab["type"])
-    except VigilUnavailable:
+    except VigilUnavailable as exc:
+        cache.set(DOWN_KEY, str(exc), DOWN_SECONDS)
         return [], "Vigil unavailable"
     rows = []
     for item in found:

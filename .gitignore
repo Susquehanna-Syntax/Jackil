@@ -37,3 +37,6 @@ rexymcp.toml
 .rexymcp/
 docs/dev/
 docs/superpowers/
+
+# Encryption key and backups
+/data/

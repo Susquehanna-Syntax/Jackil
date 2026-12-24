@@ -24,6 +24,11 @@ IMAGE_DIR = "/app"
 OPERATOR_KEY = "HDIgZGVtby1rZXktaXMtbm90LXRoZS1zcXN5LW9uZQ=="
 
 
+#: A key the settings import in ``trusted_key_for_tree`` accepts with DEBUG off
+#: (config/secrets.py refuses anything shorter). Not a secret; CI values only.
+TEST_SECRET_KEY = "test-" + "k" * 50
+
+
 def trusted_key_for_tree(base_dir: Path, env: dict[str, str]) -> str:
     """``settings.JACKIL_LICENSE_PUBLIC_KEY``, as a fresh process would build it.
 
@@ -69,8 +74,8 @@ def image_tree(*, release_build: bool) -> tuple[Path, tempfile.TemporaryDirector
 
 
 def compose_environment() -> dict[str, str]:
-    """The variables the bundled compose file sets for the container."""
-    web = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8").split("  db:")[0]
+    """The variables the development compose file sets for the container."""
+    web = (REPO_ROOT / "docker-compose.dev.yml").read_text(encoding="utf-8").split("  db:")[0]
     block = web.split("environment:")[1].split("depends_on:")[0]
     entries = [
         line.strip()[2:]
@@ -139,30 +144,30 @@ class PublishedImageTests(SimpleTestCase):
         self.assertLess(instructions.index("COPY . ."), instructions.index(marker))
 
     def test_the_image_reports_itself_a_release_build_to_its_environment(self):
-        env = {"SECRET_KEY": "test", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.marked, env), keys.PRODUCTION_PUBLIC_KEY)
 
     def test_an_image_without_the_marker_takes_the_key_it_is_handed(self):
         # What the published image did before it carried the marker.
-        env = {"SECRET_KEY": "test", "DEBUG": "0", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, "DEBUG": "0", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.unmarked, env), OPERATOR_KEY)
 
     def test_the_marker_outranks_a_debug_build(self):
         # So compose's DEBUG=1 cannot reopen the environment key in an image.
-        env = {"SECRET_KEY": "test", "DEBUG": "1", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
+        env = {"SECRET_KEY": TEST_SECRET_KEY, "DEBUG": "1", keys.PUBLIC_KEY_ENV_VAR: OPERATOR_KEY}
 
         self.assertEqual(trusted_key_for_tree(self.marked, env), keys.PRODUCTION_PUBLIC_KEY)
 
 
 class BundledComposeTests(SimpleTestCase):
-    """The compose file published with the repo must not hand out a signing key."""
+    """The compose files published with the repo must not hand out a signing key."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        # A checkout: the bundled file mounts the source tree over /app, so no
+        # A checkout: the development file mounts the source tree over /app, so no
         # marker is in play here.
         self.base = Path(self.tmp.name)
         # DEV_PUBLIC_KEY is what a debug checkout with no key would fall back
@@ -174,16 +179,21 @@ class BundledComposeTests(SimpleTestCase):
     def test_the_compose_file_sets_no_signing_key_for_the_container(self):
         env = compose_environment()
 
-        self.assertIn("DEBUG", env)
+        self.assertIn("JACKIL_DEBUG", env)
         self.assertNotIn(keys.PUBLIC_KEY_ENV_VAR, env)
 
+    def test_the_production_files_name_no_signing_key(self):
+        for name in ("docker-compose.yml", ".env.example"):
+            text = (REPO_ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn(keys.PUBLIC_KEY_ENV_VAR, text, name)
+
     def test_the_compose_environment_names_nothing_a_checkout_would_trust(self):
-        # The bundled file mounts this source tree over /app, so no marker is
+        # The development file mounts this source tree over /app, so no marker is
         # in play; whatever else it sets, a checkout gets no key from it — not
         # even the development one a debug build would otherwise fall back to.
         env = compose_environment()
 
         self.assertEqual(
-            keys.trusted_public_key(self.base, debug=bool(env["DEBUG"]), environ=env),
+            keys.trusted_public_key(self.base, debug=bool(env["JACKIL_DEBUG"]), environ=env),
             "",
         )

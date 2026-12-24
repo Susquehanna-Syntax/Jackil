@@ -40,7 +40,7 @@ class Command(BaseCommand):
                 if not options["dry_run"]:
                     escalate(ticket, newly)
                 self.stdout.write(
-                    f"#{ticket.id} {ticket.title[:40]} — breached: {', '.join(newly)}"
+                    f"{ticket.display_key} {ticket.title[:40]} — breached: {', '.join(newly)}"
                 )
         checked = qs.count()
         self.stdout.write(f"Checked {checked} tickets, {breached} newly breached.")

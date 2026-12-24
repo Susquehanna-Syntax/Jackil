@@ -41,6 +41,65 @@
     </div>
     {% endfor %}
   </div>
+
+  {% if report.owner_id == request.user.id %}
+  <div class="form-card" style="margin-top: 28px;">
+    <div class="form-card-title">Schedule email</div>
+    <div class="form-card-hint">Email this report every day or week, each card attached as CSV. It is sent from the default inbox.</div>
+
+    {% if schedules %}
+    <ul class="rl-schedules" style="margin: 12px 0; padding-left: 18px;">
+      {% for schedule in schedules %}
+      <li>
+        {% if schedule.cadence == 'weekly' %}Weekly{% if schedule.weekday_name %} on {{ schedule.weekday_name }}{% endif %}{% else %}Daily{% endif %}
+        at {{ schedule.hour|stringformat:"02d" }}:00 UTC
+        &middot; to {{ schedule.recipients }}
+        {% if not schedule.active %}<span class="pill off upper">Paused</span>{% endif %}
+        <form method="post" action="{% url 'reports:report_schedule_delete' report.id schedule.id %}" style="display:inline;" data-confirm="Stop sending this report?">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-ghost btn-sm">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="{% url 'reports:report_schedule' report.id %}">
+      {% csrf_token %}
+      <label style="display:block; font-size:13px; margin-bottom:4px;">Recipients (comma-separated)</label>
+      <input class="input" type="text" name="recipients" placeholder="someone@x.com, team@x.com" required>
+
+      <div style="display:flex; gap:16px; flex-wrap:wrap; margin-top:12px;">
+        <div>
+          <label style="display:block; font-size:13px; margin-bottom:4px;">Cadence</label>
+          <select class="input" name="cadence">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:13px; margin-bottom:4px;">Weekday (weekly)</label>
+          <select class="input" name="weekday">
+            <option value="">Not used</option>
+            <option value="0">Monday</option>
+            <option value="1">Tuesday</option>
+            <option value="2">Wednesday</option>
+            <option value="3">Thursday</option>
+            <option value="4">Friday</option>
+            <option value="5">Saturday</option>
+            <option value="6">Sunday</option>
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:13px; margin-bottom:4px;">Hour (0&ndash;23, UTC)</label>
+          <input class="input" type="number" name="hour" min="0" max="23" value="7" style="width:80px;">
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-lav" style="margin-top:16px;">Add schedule</button>
+    </form>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
 

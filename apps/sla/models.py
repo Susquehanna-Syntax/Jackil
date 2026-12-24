@@ -1,8 +1,11 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django.utils import timezone
+
+from apps.tenancy.models import default_organization_id
 
 WEEKDAYS = [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")]
 
@@ -14,6 +17,9 @@ def default_timezone():
 
 class BusinessSchedule(models.Model):
     MODE_CHOICES = [("24_7", "24 / 7"), ("business", "Business hours")]
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, default="Default schedule")
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default="24_7")
     workday_start = models.TimeField(default="09:00")
@@ -49,6 +55,95 @@ class BusinessSchedule(models.Model):
             return ZoneInfo(default_timezone())
 
 
+class SLAPolicy(models.Model):
+    """A named set of SLA targets for an organization and/or a department.
+
+    The most specific active policy wins (organization + department, then
+    organization, then department); the one default covers everything else."""
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", null=True, blank=True, on_delete=models.PROTECT
+    )
+    department = models.ForeignKey(
+        "accounts.Department", null=True, blank=True, on_delete=models.PROTECT
+    )
+    name = models.CharField(max_length=100)
+    is_default = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    #: Null means "whatever schedule is active right now".
+    schedule = models.ForeignKey(BusinessSchedule, null=True, blank=True, on_delete=models.SET_NULL)
+    #: For the warnings before a breach (#48, part 3).
+    warn_at_percent = models.PositiveIntegerField(default=75)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=models.Q(is_default=True),
+                name="uniq_one_default_sla_policy",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        # A new default takes over from the old one, or neither changes.
+        with transaction.atomic():
+            if self.is_default:
+                SLAPolicy.objects.filter(is_default=True).exclude(pk=self.pk).update(
+                    is_default=False
+                )
+            super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        others = SLAPolicy.objects.exclude(pk=self.pk)
+        if (
+            self.organization_id
+            and self.department_id
+            and self.department.organization_id != self.organization_id
+        ):
+            errors["department"] = "Choose a department that belongs to the selected organization."
+        elif (
+            self.active
+            and (self.organization_id or self.department_id)
+            and others.filter(
+                active=True, organization=self.organization_id, department=self.department_id
+            ).exists()
+        ):
+            errors["name"] = (
+                "Another active policy already covers this organization and department."
+            )
+        if self.is_default and not self.active:
+            errors["active"] = "The default policy must stay active: it covers every other ticket."
+        if not self.is_default and SLAPolicy.objects.filter(pk=self.pk, is_default=True).exists():
+            errors["is_default"] = "Make another policy the default instead of clearing this one."
+        if errors:
+            raise ValidationError(errors)
+
+    @classmethod
+    def default(cls):
+        """The fallback policy, created on first use."""
+        return cls.objects.get_or_create(is_default=True, defaults={"name": "Default"})[0]
+
+    def copy_targets_from(self, source):
+        SLATarget.objects.bulk_create(
+            SLATarget(
+                policy=self,
+                organization_id=target.organization_id,
+                name=target.name,
+                priority=target.priority,
+                response_minutes=target.response_minutes,
+                resolution_minutes=target.resolution_minutes,
+                active=target.active,
+            )
+            for target in source.targets.all()
+        )
+
+
 class SLATarget(models.Model):
     PRIORITY_CHOICES = [
         ("critical", "Critical"),
@@ -56,14 +151,23 @@ class SLATarget(models.Model):
         ("medium", "Medium"),
         ("low", "Low"),
     ]
+    policy = models.ForeignKey(SLAPolicy, on_delete=models.CASCADE, related_name="targets")
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, blank=True, default="")
-    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, unique=True)
+    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES)
     response_minutes = models.PositiveIntegerField(default=240)
     resolution_minutes = models.PositiveIntegerField(default=1440)
     active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["priority"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["policy", "priority"], name="uniq_sla_target_policy_priority"
+            )
+        ]
 
     def __str__(self):
         return f"SLA[{self.priority}] {self.response_minutes}/{self.resolution_minutes}m"

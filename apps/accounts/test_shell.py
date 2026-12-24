@@ -136,7 +136,7 @@ class ShellTests(TestCase):
         html = res.content.decode()
         self.assertIn("sqsy-theme", html)
         self.assertIn("jackil-sidebar", html)
-        self.assertIn("IBM+Plex+Mono", html)
+        self.assertIn("css/fonts.css", html)
 
 
 class CsrfTokenTagTests(TestCase):

@@ -8,6 +8,10 @@ from .registry import LinkTarget, Resolver, register_type
 
 #: A path ending /tickets/<digits>/, with or without a scheme and host.
 _TICKET_URL = re.compile(r"(?:^|/)tickets/(\d+)/$")
+#: A typed ticket key, "TKT-1042".
+_KEY_TERM = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
+#: Digits that can still fit a pk column; longer numbers name nothing.
+_MAX_PK_DIGITS = 18
 
 VIGIL_KINDS = ("host", "task", "playbook", "run", "automation")
 
@@ -41,13 +45,11 @@ class TicketResolver(Resolver):
         if not term:
             return []
         ordered = list(Ticket.objects.filter(title__icontains=term).order_by("-created_at"))
-        digits = term[1:] if term.startswith("#") else term
-        if digits.isdigit():
-            exact = Ticket.objects.filter(pk=int(digits)).first()
-            # The number the user typed is a better answer than a title that
-            # happens to contain the same digits.
-            if exact is not None:
-                ordered = [exact] + [t for t in ordered if t.pk != exact.pk]
+        exact = _named_ticket(term)
+        # The key or number the user typed is a better answer than a title that
+        # happens to contain the same digits.
+        if exact is not None:
+            ordered = [exact] + [t for t in ordered if t.pk != exact.pk]
         return [_target(t) for t in ordered if _visible(t, user)][:limit]
 
     def recent(self, user, limit: int) -> list[LinkTarget]:
@@ -83,11 +85,24 @@ def _visible(ticket, user) -> bool:
     return can_view_ticket(user, ticket)
 
 
+def _named_ticket(term: str):
+    """The ticket a typed term names exactly: its key ("TKT-42", any case) or
+    its number ("42", "#42"). None when the term names no ticket."""
+    from apps.tickets.models import Ticket
+
+    if _KEY_TERM.fullmatch(term.upper()):
+        return Ticket.objects.filter(key=term.upper()).first()
+    digits = term[1:] if term.startswith("#") else term
+    if digits.isdigit() and len(digits.lstrip("0")) <= _MAX_PK_DIGITS:
+        return Ticket.objects.filter(pk=int(digits)).first()
+    return None
+
+
 def _target(ticket) -> LinkTarget:
     return LinkTarget(
         type="ticket",
         id=str(ticket.pk),
-        label=f"#{ticket.pk} {ticket.title}",
+        label=f"{ticket.display_key} {ticket.title}",
         url=reverse("tickets:ticket_detail", args=[ticket.pk]),
         status=ticket.get_status_display(),
         tone="ok" if ticket.status in ("resolved", "closed") else "info",

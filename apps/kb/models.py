@@ -1,6 +1,8 @@
 from django.db import models
 from django.utils.text import slugify
 
+from apps.tenancy.models import default_organization_id
+
 
 class KBCategory(models.Model):
     name = models.CharField(max_length=120)
@@ -24,6 +26,9 @@ class KBCategory(models.Model):
 
 
 class KBArticle(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     category = models.ForeignKey(
         KBCategory, on_delete=models.SET_NULL, null=True, blank=True, related_name="articles"
     )

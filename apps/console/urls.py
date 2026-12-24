@@ -35,6 +35,15 @@ urlpatterns = [
 if feature_enabled("sla"):
     urlpatterns += [
         path("sla/", views.sla_settings, name="sla_settings"),
+        path("sla/policies/", views.sla_policy_list, name="sla_policy_list"),
+        path("sla/policies/new/", views.sla_policy_create, name="sla_policy_create"),
+        path("sla/policies/<int:pk>/", views.sla_policy_edit, name="sla_policy_edit"),
+        path("sla/policies/<int:pk>/delete/", views.sla_policy_delete, name="sla_policy_delete"),
+        path(
+            "sla/policies/<int:pk>/targets/",
+            views.sla_settings,
+            name="sla_policy_targets",
+        ),
     ]
 
 if feature_enabled("automation"):
@@ -46,6 +55,8 @@ if feature_enabled("automation"):
         path("automation/rules/new/", views.rule_create, name="rule_create"),
         path("automation/rules/<int:pk>/", views.rule_edit, name="rule_edit"),
         path("automation/rules/<int:pk>/delete/", views.rule_delete, name="rule_delete"),
+        path("automation/groups/new/", views.group_create, name="group_create"),
+        path("automation/groups/<int:pk>/", views.group_edit, name="group_edit"),
     ]
 
 if feature_enabled("api"):
@@ -55,6 +66,11 @@ if feature_enabled("api"):
         path("api/keys/<int:pk>/delete/", views.key_delete, name="key_delete"),
         path("api/webhooks/new/", views.webhook_create, name="webhook_create"),
         path("api/webhooks/<int:pk>/", views.webhook_edit, name="webhook_edit"),
+        path(
+            "api/webhooks/<int:pk>/rotate-secret/",
+            views.webhook_rotate_secret,
+            name="webhook_rotate_secret",
+        ),
         path("api/webhooks/<int:pk>/delete/", views.webhook_delete, name="webhook_delete"),
     ]
 

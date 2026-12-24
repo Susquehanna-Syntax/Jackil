@@ -174,6 +174,7 @@ class BurndownTests(MetricsTest):
         self.joined_on(done, self.kickoff, START)
         service.move_issue(self.admin, done, self.done)
         self.on_day(done, "moved", date(2026, 3, 3))
+        Sprint.objects.filter(pk=self.kickoff.pk).update(state="active")
         service.complete_sprint(self.admin, self.kickoff, move_open_to=self.sprint("Next"))
         self.closed_on(self.kickoff, date(2026, 3, 4))
 
@@ -183,6 +184,7 @@ class BurndownTests(MetricsTest):
         self.assertEqual(self.values(payload)["Remaining"], [13, 8, 8])
 
     def test_burndown_of_a_closed_sprint_returned_to_backlog(self):
+        Sprint.objects.filter(pk=self.kickoff.pk).update(state="active")
         service.complete_sprint(self.admin, self.kickoff)
         self.closed_on(self.kickoff, END)
         self.assertEqual(
@@ -192,6 +194,7 @@ class BurndownTests(MetricsTest):
     def test_burndown_of_a_fully_done_sprint_closes_at_zero(self):
         service.move_issue(self.admin, self.story, self.done)
         self.on_day(self.story, "moved", date(2026, 3, 5))
+        Sprint.objects.filter(pk=self.kickoff.pk).update(state="active")
         service.complete_sprint(self.admin, self.kickoff)
         self.closed_on(self.kickoff, date(2026, 3, 5))
         self.assertEqual(self.remaining(metrics.burndown(self.kickoff, today=TODAY)), [8, 8, 8, 0])

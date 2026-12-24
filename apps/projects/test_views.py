@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.messages import get_messages
 from django.test import TestCase
@@ -697,6 +698,110 @@ class WikiChipTests(ViewTest):
     def test_customer_sees_only_the_words(self):
         self.issue(title=TITLE, type="story")
         self.assertNotIn("/projects/NET-1/", render_markdown("[[card:NET-1]]", user=self.customer))
+
+
+class IssueTypeChangeTests(ViewTest):
+    def setUp(self):
+        super().setUp()
+        self.first = Sprint.objects.create(project=self.project, name="Sprint A", state="active")
+        self.second = Sprint.objects.create(project=self.project, name="Sprint B", state="planned")
+
+    def edit(self, issue, **overrides):
+        """Post the whole edit form with only `overrides` changed."""
+        issue.refresh_from_db()
+        payload = {
+            "type": issue.type,
+            "title": issue.title,
+            "description": issue.description,
+            "priority": issue.priority,
+            "labels": "",
+            "parent": issue.parent_id or "",
+            "story_points": "" if issue.story_points is None else issue.story_points,
+            "sprint": issue.sprint_id or "",
+        }
+        payload.update(overrides)
+        self.login(self.admin)
+        return self.client.post(
+            reverse("projects:issue_edit", args=[("NET", issue.number)]), payload
+        )
+
+    def test_pointed_story_to_subtask_clears_points_and_follows_parent(self):
+        parent = self.issue(title="Roll out the switches", type="task", sprint=self.second)
+        story = self.issue(title=TITLE, type="story", story_points=5, sprint=self.first)
+        response = self.edit(story, type="subtask", parent=parent.pk, story_points="", sprint="")
+        self.assertEqual(response.status_code, 302)
+        story.refresh_from_db()
+        self.assertEqual(story.type, "subtask")
+        self.assertIsNone(story.story_points, "a sub-task must not keep the story's points")
+        self.assertEqual(story.sprint_id, self.second.pk, "the sub-task must follow its parent")
+        events = [event.data for event in story.events.filter(kind="points")]
+        self.assertEqual(events, [{"from": 5, "to": None}])
+
+    def test_epic_with_stories_cannot_become_a_task(self):
+        epic = self.issue(title="Roll out the switches", type="epic")
+        child = self.issue(title=TITLE, type="story", parent=epic)
+        response = self.edit(epic, type="task")
+        self.assertEqual(response.status_code, 200)
+        form = response.context["form"]
+        self.assertEqual(
+            [str(e) for e in form.errors["type"]],
+            ["A task can only hold sub-tasks; move its child issues first."],
+        )
+        epic.refresh_from_db()
+        self.assertEqual(epic.type, "epic")
+        child.refresh_from_db()
+        self.assertEqual(child.parent_id, epic.pk)
+
+    def test_story_with_subtasks_cannot_become_an_epic(self):
+        story = self.issue(title=TITLE, type="story", story_points=3)
+        subtask = self.issue(title="Crimp the lead", type="subtask", parent=story)
+        response = self.edit(story, type="epic")
+        self.assertEqual(response.status_code, 200)
+        form = response.context["form"]
+        self.assertEqual(
+            [str(e) for e in form.errors["type"]],
+            ["An epic can hold stories, tasks or bugs; move its child issues first."],
+        )
+        story.refresh_from_db()
+        self.assertEqual(story.type, "story")
+        self.assertEqual(story.story_points, 3)
+        subtask.refresh_from_db()
+        self.assertEqual(subtask.parent_id, story.pk)
+
+    def test_subtask_moving_parent_follows_the_new_parents_sprint(self):
+        first_parent = self.issue(title="Roll out the switches", type="task", sprint=self.first)
+        second_parent = self.issue(title="Rewire the depot", type="task", sprint=self.second)
+        subtask = self.issue(
+            title="Crimp the lead", type="subtask", parent=first_parent, sprint=self.first
+        )
+        response = self.edit(subtask, parent=second_parent.pk)
+        self.assertEqual(response.status_code, 302)
+        subtask.refresh_from_db()
+        self.assertEqual(subtask.parent_id, second_parent.pk)
+        self.assertEqual(subtask.sprint_id, self.second.pk)
+
+    def test_subtask_under_a_backlog_parent_leaves_the_sprint(self):
+        parent = self.issue(title="Roll out the switches", type="task")
+        sprinted = self.issue(title="Replace the edge switch", type="story", sprint=self.first)
+        subtask = self.issue(
+            title="Crimp the lead", type="subtask", parent=sprinted, sprint=self.first
+        )
+        response = self.edit(subtask, parent=parent.pk)
+        self.assertEqual(response.status_code, 302)
+        subtask.refresh_from_db()
+        self.assertIsNone(subtask.sprint_id)
+
+    def test_failed_save_leaves_nothing_half_written(self):
+        story = self.issue(title=TITLE, type="story", story_points=3, sprint=self.first)
+        with mock.patch.object(
+            service, "set_sprint", side_effect=RuntimeError("sprint write blew up")
+        ):
+            with self.assertRaises(RuntimeError):
+                self.edit(story, type="task", story_points=8, sprint=self.second.pk)
+        story.refresh_from_db()
+        self.assertEqual(story.type, "story", "the half-written type survived a rolled-back edit")
+        self.assertEqual(story.story_points, 3)
+        self.assertEqual(story.sprint_id, self.first.pk)
 
 
 class EventLineTests(ViewTest):

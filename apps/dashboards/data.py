@@ -63,7 +63,7 @@ def _open_tickets():
 
 def _ticket_item(ticket, meta, tone=None, badge=None):
     item = {
-        "title": f"#{ticket.pk} {ticket.title}",
+        "title": f"{ticket.display_key} {ticket.title}",
         "href": reverse("tickets:ticket_detail", args=[ticket.pk]),
         "meta": meta,
     }

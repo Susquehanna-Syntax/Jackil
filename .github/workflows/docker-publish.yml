@@ -23,10 +23,11 @@ jobs:
     env:
       # CI runs on SQLite — no Postgres service needed (background jobs are
       # management commands, not Celery/Redis). Values here are CI-only.
-      SECRET_KEY: ci-test-secret-key
-      DEBUG: "false"
+      # DEBUG is off, so the key must be one a server would accept.
+      JACKIL_SECRET_KEY: ci-test-secret-key-ci-test-secret-key-ci-test-secret-key-0123456789
+      JACKIL_DEBUG: "false"
       USE_SQLITE: "1"
-      ALLOWED_HOSTS: localhost,127.0.0.1
+      JACKIL_ALLOWED_HOSTS: localhost,127.0.0.1
 
     steps:
       - uses: actions/checkout@v4
@@ -94,6 +95,21 @@ jobs:
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
             type=raw,value=rc-latest,enable=${{ contains(github.ref_name, '-rc') }}
             type=raw,value=ex-latest,enable=${{ contains(github.ref_name, '-ex') }}
+
+      # Nothing is pushed unless the image is non-root and has no compiler.
+      - name: Build the image to check
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: jackil:check
+          cache-from: type=gha
+
+      - name: Image is non-root and compiler-free
+        run: |
+          docker run --rm --entrypoint sh jackil:check \
+            -c 'test "$(id -u)" -eq 10001 && ! command -v gcc'
 
       - name: Build and push
         uses: docker/build-push-action@v5

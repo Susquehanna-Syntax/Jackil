@@ -1,0 +1,23 @@
+{% extends "console/settings_base.html" %}
+{% block settings_content %}
+<a href="{% url 'console:automation_home' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Back to automation</a>
+<div class="section-heading">{% if group %}Edit assignment group{% else %}New assignment group{% endif %}</div>
+<form method="post">
+  {% csrf_token %}
+  <div class="form-card">
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.name %}
+      {% include "console/_field.html" with field=form.strategy %}
+    </div>
+    <div style="margin-top: 14px;">{% include "console/_field.html" with field=form.members %}</div>
+    <p class="form-card-hint" style="margin-top: 10px;">
+      Round robin walks the members in turn; least loaded picks whoever has the fewest
+      open, in progress or pending tickets.
+    </p>
+  </div>
+  <div class="inbox-form-actions">
+    <a href="{% url 'console:automation_home' %}" class="btn btn-outline">Cancel</a>
+    <button type="submit" class="btn btn-mint">Save group</button>
+  </div>
+</form>
+{% endblock %}

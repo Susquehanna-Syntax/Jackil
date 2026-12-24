@@ -27,9 +27,16 @@
     {% endfor %}
   </div>
   <div class="inbox-form-actions">
-    {% if reqform %}<form method="post" action="{% url 'console:reqform_delete' reqform.pk %}" style="display:inline;" onsubmit="return confirm('Delete form?');">{% csrf_token %}<button class="btn btn-ghost" style="color:var(--coral-ink);">Delete</button></form>{% endif %}
+    {% if reqform %}
+    <button type="submit" form="delete-form" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</button>
+    {% endif %}
     <a href="{% url 'console:field_list' %}" class="btn btn-outline">Cancel</a>
     <button type="submit" class="btn btn-mint">Save form</button>
   </div>
 </form>
+{% if reqform %}
+{% comment %}Outside the form above: HTML has no nested forms, and a browser would end
+   it early, leaving Save outside any form.{% endcomment %}
+<form method="post" id="delete-form" action="{% url 'console:reqform_delete' reqform.pk %}" data-confirm="Delete form?">{% csrf_token %}</form>
+{% endif %}
 {% endblock %}

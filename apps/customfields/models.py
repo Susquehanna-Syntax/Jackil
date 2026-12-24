@@ -1,6 +1,8 @@
 from django.db import models
 from django.utils.text import slugify
 
+from apps.tenancy.models import default_organization_id
+
 
 class CustomField(models.Model):
     FIELD_TYPES = [
@@ -12,6 +14,9 @@ class CustomField(models.Model):
         ("date", "Date"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     label = models.CharField(max_length=120)
     key = models.SlugField(max_length=140, unique=True, blank=True)
     field_type = models.CharField(max_length=20, choices=FIELD_TYPES, default="text")
@@ -47,6 +52,9 @@ class CustomField(models.Model):
 
 
 class RequestForm(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=140, unique=True, blank=True)
     description = models.CharField(max_length=255, blank=True, default="")
@@ -97,7 +105,7 @@ class TicketFieldValue(models.Model):
     ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.CASCADE, related_name="field_values"
     )
-    field = models.ForeignKey(CustomField, on_delete=models.CASCADE)
+    field = models.ForeignKey(CustomField, on_delete=models.PROTECT)
     value = models.TextField(blank=True, default="")
 
     class Meta:

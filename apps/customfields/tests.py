@@ -1,8 +1,12 @@
-from django.test import TestCase
+import datetime
 
-from apps.accounts.models import User
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.accounts.models import Department, User
 from apps.customfields.models import CustomField, RequestForm, RequestFormField, TicketFieldValue
-from apps.customfields.service import save_field_values
+from apps.customfields.service import clean_field_values, save_field_values
+from apps.tickets.events import ticket_created
 from apps.tickets.models import Ticket
 
 
@@ -37,14 +41,238 @@ class RequestFormTests(TestCase):
     def test_ordered_fields(self):
         self.assertEqual([f.label for f in self.form.ordered_fields()], ["Asset", "Notes"])
 
-    def test_save_values_and_required(self):
-        ticket = Ticket.objects.create(title="T", description="d", created_by=self.user)
-        missing = save_field_values(ticket, self.form, {"cf_asset": "", "cf_notes": "hi"})
-        self.assertIn("Asset", missing)
-        self.assertEqual(TicketFieldValue.objects.get(ticket=ticket, field=self.f2).value, "hi")
-
     def test_save_values_ok(self):
         ticket = Ticket.objects.create(title="T", description="d", created_by=self.user)
-        missing = save_field_values(ticket, self.form, {"cf_asset": "LT-42", "cf_notes": ""})
-        self.assertEqual(missing, [])
+        values = save_field_values(ticket, self.form, {"cf_asset": "LT-42", "cf_notes": ""})
+        self.assertEqual(values[self.f1], "LT-42")
         self.assertEqual(TicketFieldValue.objects.get(ticket=ticket, field=self.f1).value, "LT-42")
+
+    def test_save_values_refuses_a_missing_required_field(self):
+        ticket = Ticket.objects.create(title="T", description="d", created_by=self.user)
+        with self.assertRaises(ValueError) as ctx:
+            save_field_values(ticket, self.form, {"cf_asset": "", "cf_notes": "hi"})
+        self.assertIn("Asset: This field is required.", str(ctx.exception))
+        self.assertFalse(TicketFieldValue.objects.filter(ticket=ticket).exists())
+
+
+class CleanFieldValuesTests(TestCase):
+    def setUp(self):
+        self.form = RequestForm.objects.create(name="Typed")
+        self.text = CustomField.objects.create(label="Name", required=True)
+        self.number = CustomField.objects.create(label="Seats", field_type="number")
+        self.dropdown = CustomField.objects.create(
+            label="OS", field_type="dropdown", choices="macOS\nWindows"
+        )
+        self.date = CustomField.objects.create(label="When", field_type="date")
+        self.box = CustomField.objects.create(label="Urgent", field_type="checkbox")
+        for order, field in enumerate([self.text, self.number, self.dropdown, self.date, self.box]):
+            RequestFormField.objects.create(form=self.form, field=field, order=order)
+
+    def test_every_type_is_cleaned(self):
+        values, errors = clean_field_values(
+            self.form,
+            {
+                "cf_name": "  Ada  ",
+                "cf_seats": "3",
+                "cf_os": "macOS",
+                "cf_when": "2026-12-01",
+                "cf_urgent": "on",
+            },
+        )
+        self.assertEqual(errors, {})
+        self.assertEqual(values[self.text], "Ada")
+        self.assertEqual(values[self.number], "3")
+        self.assertEqual(values[self.dropdown], "macOS")
+        self.assertEqual(values[self.date], "2026-12-01")
+        self.assertEqual(values[self.box], "on")
+
+    def test_bad_typed_values_are_refused(self):
+        values, errors = clean_field_values(
+            self.form,
+            {
+                "cf_name": "Ada",
+                "cf_seats": "not-a-number",
+                "cf_os": "Haiku",
+                "cf_when": "31/31/2026",
+            },
+        )
+        self.assertEqual(
+            errors,
+            {
+                "Seats": "Enter a number.",
+                "OS": "Pick one of the listed options.",
+                "When": "Enter a date as YYYY-MM-DD.",
+            },
+        )
+
+    def test_empty_optional_fields_are_not_typed(self):
+        values, errors = clean_field_values(self.form, {"cf_name": "Ada"})
+        self.assertEqual(errors, {})
+        self.assertEqual(values[self.number], "")
+        self.assertEqual(values[self.box], "")
+
+    def test_required_checkbox_must_be_ticked(self):
+        self.box.required = True
+        self.box.save()
+        _, errors = clean_field_values(self.form, {"cf_name": "Ada"})
+        self.assertEqual(errors, {"Urgent": "This field is required."})
+
+        _, errors = clean_field_values(self.form, {"cf_name": "Ada", "cf_urgent": "on"})
+        self.assertEqual(errors, {})
+
+
+class CreateTicketViewTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user("agent", "agent@x.com", "p", role="admin")
+        self.client.force_login(self.agent)
+        self.url = reverse("tickets:ticket_create")
+        self.hardware = RequestForm.objects.get(slug="hardware-device-issue")
+        self.os_field = CustomField.objects.get(key="operating-system")
+
+    def post(self, **fields):
+        data = {
+            "title": "Laptop won't start",
+            "description": "It is dead",
+            "form_slug": self.hardware.slug,
+        }
+        data.update(fields)
+        return self.client.post(self.url, data)
+
+    def test_missing_required_field_is_refused(self):
+        res = self.post(**{"cf_asset-tag": "LT-1", "cf_operating-system": ""})
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertContains(res, "Operating system: This field is required.", status_code=400)
+
+    def test_posted_answers_survive_a_refused_submission(self):
+        res = self.post(**{"cf_asset-tag": "LT-9", "cf_operating-system": ""})
+        self.assertEqual(res.status_code, 400)
+        self.assertContains(res, 'value="LT-9"', status_code=400)
+        self.assertContains(res, "Laptop won&#x27;t start", status_code=400)
+
+    def test_valid_answers_are_saved_with_the_ticket(self):
+        res = self.post(**{"cf_asset-tag": "LT-1", "cf_operating-system": "macOS"})
+        self.assertEqual(res.status_code, 302)
+        ticket = Ticket.objects.get()
+        self.assertEqual(
+            TicketFieldValue.objects.get(ticket=ticket, field=self.os_field).value, "macOS"
+        )
+
+    def test_form_department_is_applied(self):
+        hw_dept = Department.objects.create(name="Hardware")
+        posted_dept = Department.objects.create(name="Post this one")
+        self.hardware.department = hw_dept
+        self.hardware.save()
+        res = self.post(
+            department=posted_dept.pk,
+            **{"cf_asset-tag": "LT-1", "cf_operating-system": "Windows"},
+        )
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(Ticket.objects.get().department_id, hw_dept.pk)
+
+    def test_ticket_created_sees_the_answers(self):
+        seen = []
+
+        def record(sender, ticket, **kwargs):
+            seen.append(ticket.field_values.count())
+
+        ticket_created.connect(record)
+        try:
+            res = self.post(**{"cf_asset-tag": "LT-1", "cf_operating-system": "Linux"})
+        finally:
+            ticket_created.disconnect(record)
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(seen, [len(self.hardware.ordered_fields())])
+
+    def test_ticket_created_still_fires_for_plain_creates(self):
+        seen = []
+
+        def record(sender, ticket, **kwargs):
+            seen.append(ticket)
+
+        ticket_created.connect(record)
+        try:
+            Ticket.objects.create(title="T", description="d", created_by=self.agent)
+        finally:
+            ticket_created.disconnect(record)
+        self.assertEqual(len(seen), 1)
+
+    def test_nested_deferral_sends_once_after_the_outer_block(self):
+        from apps.tickets.signals import deferred_ticket_created
+
+        seen = []
+
+        def record(sender, ticket, **kwargs):
+            seen.append(ticket.pk)
+
+        ticket_created.connect(record)
+        try:
+            with deferred_ticket_created():
+                with deferred_ticket_created():
+                    t = Ticket.objects.create(title="T", description="d", created_by=self.agent)
+                self.assertEqual(seen, [])
+        finally:
+            ticket_created.disconnect(record)
+        self.assertEqual(seen, [t.pk])
+
+
+class TypedFormViewTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user("agent", "agent@x.com", "p", role="admin")
+        self.client.force_login(self.agent)
+        self.url = reverse("tickets:ticket_create")
+        self.form = RequestForm.objects.create(name="Typed form", slug="typed-form")
+        self.number = CustomField.objects.create(label="Seats", field_type="number")
+        self.dropdown = CustomField.objects.create(
+            label="OS", field_type="dropdown", choices="macOS\nWindows"
+        )
+        self.date = CustomField.objects.create(label="When", field_type="date")
+        for order, field in enumerate([self.number, self.dropdown, self.date]):
+            RequestFormField.objects.create(form=self.form, field=field, order=order)
+
+    def post(self, **fields):
+        data = {"title": "T", "description": "d", "form_slug": self.form.slug}
+        data.update(fields)
+        return self.client.post(self.url, data)
+
+    def test_bad_number_dropdown_and_date_are_refused(self):
+        res = self.post(**{"cf_seats": "not-a-number", "cf_os": "Haiku", "cf_when": "31/31/2026"})
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertContains(res, "Seats: Enter a number.", status_code=400)
+        self.assertContains(res, "OS: Pick one of the listed options.", status_code=400)
+        self.assertContains(res, "When: Enter a date as YYYY-MM-DD.", status_code=400)
+
+    def test_good_values_are_cleaned_and_stored(self):
+        res = self.post(**{"cf_seats": "2", "cf_os": "macOS", "cf_when": " 2026-12-01 "})
+        self.assertEqual(res.status_code, 302)
+        ticket = Ticket.objects.get()
+        values = {fv.field.key: fv.value for fv in ticket.field_values.all()}
+        self.assertEqual(values, {"seats": "2", "os": "macOS", "when": "2026-12-01"})
+        self.assertEqual(datetime.date.fromisoformat(values["when"]), datetime.date(2026, 12, 1))
+
+
+class FieldDeleteTests(TestCase):
+    def setUp(self):
+        self.agent = User.objects.create_user("agent", "agent@x.com", "p", role="admin")
+        self.client.force_login(self.agent)
+        self.user = User.objects.create_user("u", "u@x.com", "p")
+        self.field = CustomField.objects.create(label="Room")
+        self.ticket = Ticket.objects.create(title="T", description="d", created_by=self.user)
+
+    def test_deleting_a_field_with_answers_retires_it(self):
+        answer = TicketFieldValue.objects.create(ticket=self.ticket, field=self.field, value="A1")
+        res = self.client.post(reverse("console:field_delete", args=[self.field.pk]))
+        self.assertEqual(res.status_code, 302)
+        self.field.refresh_from_db()
+        self.assertFalse(self.field.is_active)
+        self.assertEqual(
+            TicketFieldValue.objects.get(pk=answer.pk).value,
+            "A1",
+            "the ticket keeps its answer",
+        )
+
+    def test_a_field_with_no_answers_is_deleted(self):
+        res = self.client.post(reverse("console:field_delete", args=[self.field.pk]))
+        self.assertEqual(res.status_code, 302)
+        self.assertFalse(CustomField.objects.filter(pk=self.field.pk).exists())

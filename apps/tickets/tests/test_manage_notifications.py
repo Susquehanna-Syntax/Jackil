@@ -141,7 +141,7 @@ class ManagePanelNotificationTests(TestCase):
         ticket = self._ticket()
         self._manage(ticket, resolve="1")
         events = TicketMessage.objects.filter(ticket=ticket, kind="system")
-        self.assertEqual([e.body for e in events], ["Status changed from Open to Resolved."])
+        self.assertEqual([e.body for e in events], ["Status changed from Open to Resolved"])
         self.assertFalse(events.first().is_public)
 
     def test_manage_form_starts_with_current_assignees(self):

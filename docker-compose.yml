@@ -1,40 +1,55 @@
-version: '3.8'
+# Production compose: pulls the published image (see
+# .github/workflows/docker-publish.yml), keeps no source mount and publishes
+# only the web port. Dev setups live in docker-compose.dev.yml.
+# Copy .env.example to .env first; secrets come from there, never from here.
 
 services:
   web:
-    build: .
+    image: susquehannasyntax/jackil:${JACKIL_TAG:-latest}
     container_name: jackil_web
+    env_file: .env
+    environment: &database
+      JACKIL_DB_HOST: db
+      JACKIL_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
-      - "8000:8000"
+      - "${WEB_PORT:-8000}:8000"
     volumes:
-      - .:/app
-      - static_volume:/app/staticfiles
-    environment:
-      - DEBUG=1
-      - SECRET_KEY=django
-      # Jackil reads DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB_PORT (no DATABASE_URL).
-      - DB_HOST=db
-      - ALLOWED_HOSTS=localhost,127.0.0.1
+      # Uploads must survive container replacement. Static files are gathered
+      # again on every start, so they need no volume.
+      - media_volume:/app/media
+      - app_data:/app/data
+    healthcheck:
+      # Any answer below 500 means the app is up; a 400 only says 127.0.0.1 is
+      # not in JACKIL_ALLOWED_HOSTS.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import http.client, sys; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=4); c.request('GET', '/accounts/login/'); sys.exit(c.getresponse().status >= 500)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
 
   scheduler:
-    build: .
+    image: susquehannasyntax/jackil:${JACKIL_TAG:-latest}
     container_name: jackil_scheduler
     # Skip entrypoint.sh: web runs migrate and collectstatic, and two containers
     # migrating at once can collide. Jobs that start before the tables exist
     # log the error and run again on the next interval.
     entrypoint: []
     command: ["python", "manage.py", "run_scheduler"]
+    env_file: .env
+    environment: *database
     volumes:
-      - .:/app
-    environment:
-      - DEBUG=1
-      - SECRET_KEY=django
-      # Jackil reads DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB_PORT (no DATABASE_URL).
-      - DB_HOST=db
+      # Polled email lands as attachments under MEDIA_ROOT.
+      - media_volume:/app/media
+      # The key that decrypts the mailbox passwords lives here.
+      - app_data:/app/data
     depends_on:
       web:
         condition: service_started
@@ -46,17 +61,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
-      - POSTGRES_DB=jackil
-      - POSTGRES_USER=jackil
-      - POSTGRES_PASSWORD=jackil123
-    ports:
-      - "5432:5432"
+      # The DB_ names are what an .env from before 2027.1 has.
+      - POSTGRES_DB=${JACKIL_DB_NAME:-${DB_NAME:-jackil}}
+      - POSTGRES_USER=${JACKIL_DB_USER:-${DB_USER:-jackil}}
+      # Refuse to start rather than boot an unprotected database.
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U jackil"]
+      test: ["CMD-SHELL", "pg_isready -U ${JACKIL_DB_USER:-${DB_USER:-jackil}}"]
       interval: 5s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
 volumes:
   postgres_data:
-  static_volume:
+  media_volume:
+  app_data:

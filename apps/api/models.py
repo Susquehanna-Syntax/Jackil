@@ -1,8 +1,13 @@
 import datetime
+import hashlib
 import secrets
+import uuid
 
 from django.db import models
 from django.utils import timezone
+
+from apps.tenancy.models import default_organization_id
+from config.crypto import EncryptedCharField
 
 # Longest a delivery may sit claimed as ``sending`` before another worker may
 # take it again — the HTTP timeout plus room for a slow connect.
@@ -10,12 +15,18 @@ DELIVERY_TIMEOUT_SECONDS = 600
 
 
 class ApiKey(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
-    key = models.CharField(max_length=64, unique=True, db_index=True)
+    prefix = models.CharField(max_length=12, blank=True, default="")
+    key_hash = models.CharField(max_length=80, unique=True)
     user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="api_keys")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+
+    raw_key = None  # set on create only, for one-time display; never persisted
 
     class Meta:
         ordering = ["-created_at"]
@@ -24,17 +35,24 @@ class ApiKey(models.Model):
         return f"{self.name} ({self.masked})"
 
     def save(self, *args, **kwargs):
-        if not self.key:
-            self.key = self.generate_key()
+        if not self.key_hash:
+            raw = self.generate_key()
+            self.raw_key = raw
+            self.prefix = raw[:8]
+            self.key_hash = self.hash_key(raw)
         super().save(*args, **kwargs)
 
     @property
     def masked(self):
-        return f"{self.key[:6]}…{self.key[-4:]}" if self.key else ""
+        return f"{self.prefix}…"
 
     @staticmethod
     def generate_key():
-        return secrets.token_urlsafe(32)
+        return "jk_" + secrets.token_urlsafe(32)
+
+    @staticmethod
+    def hash_key(raw):
+        return "sha256$" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 class Webhook(models.Model):
@@ -42,9 +60,14 @@ class Webhook(models.Model):
         ("ticket.created", "Ticket created"),
         ("ticket.updated", "Ticket updated"),
     ]
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     url = models.URLField(max_length=500)
     event = models.CharField(max_length=30, choices=EVENT_CHOICES, default="ticket.created")
+    # Issue #42: HMAC key for signed deliveries, encrypted at rest (issue #12).
+    secret = EncryptedCharField(max_length=512, blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_fired_at = models.DateTimeField(null=True, blank=True)
@@ -55,6 +78,24 @@ class Webhook(models.Model):
 
     def __str__(self):
         return f"{self.name} → {self.url}"
+
+    def save(self, *args, **kwargs):
+        # A deferred secret stays unread: it may not decrypt (see secret_hint).
+        if not self.__dict__.get("secret", True):
+            self.secret = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)
+
+    @property
+    def secret_hint(self):
+        """The last 4 characters, which are safe to show.
+
+        Empty when the secret cannot be decrypted, as after a restore without
+        the encryption key; rotating it repairs the webhook.
+        """
+        try:
+            return self.secret[-4:]
+        except ValueError:
+            return ""
 
 
 def _retry_in(attempts, now=None):
@@ -84,6 +125,9 @@ class WebhookDelivery(models.Model):
     webhook = models.ForeignKey(
         Webhook, on_delete=models.CASCADE, related_name="deliveries", null=True, blank=True
     )
+    #: Sent as X-Jackil-Delivery. Every retry repeats it, so a receiver that
+    #: got the first attempt can drop the second.
+    uid = models.UUIDField(default=uuid.uuid4, editable=False)
     event = models.CharField(max_length=30)
     ticket_id = models.BigIntegerField(null=True, blank=True)
     payload = models.TextField()

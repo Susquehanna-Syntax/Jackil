@@ -1,10 +1,14 @@
 {% extends "console/settings_base.html" %}
 
 {% block settings_content %}
-<div class="section-heading">SLA Policies</div>
+<a href="{% url 'console:sla_policy_list' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; All policies</a>
+
+<div class="section-heading">Targets · {{ policy.name }}</div>
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
-  Set response and resolution targets (in minutes) for each priority. Times are
-  measured against the business-hours schedule below.
+  {{ policy.organization|default:"All organizations" }}
+  {% if policy.department %} / {{ policy.department }}{% endif %}
+  — response and resolution targets (in minutes) for each priority, measured
+  against the business-hours schedule below, which every policy shares.
 </p>
 
 <p style="color: var(--text-3); font-size: 13px; margin: 0 0 20px;">

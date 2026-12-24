@@ -385,7 +385,7 @@ class MetadataTests(SamlTestCase):
         SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"), ALLOWED_HOSTS=["help.acme.com"]
     )
     def test_behind_a_tls_proxy_the_addresses_are_https_once_the_header_is_trusted(self):
-        # What TRUST_X_FORWARDED_PROTO=1 switches on: the proxy speaks http to
+        # What JACKIL_TRUST_PROXY=1 switches on: the proxy speaks http to
         # Jackil, but the identity provider must be told the https addresses.
         response = self.client.get(
             reverse("saml-metadata"), HTTP_HOST="help.acme.com", HTTP_X_FORWARDED_PROTO="https"

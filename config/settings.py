@@ -1,15 +1,31 @@
 import os
+import re
 from pathlib import Path
 
 from decouple import config
+from django.core.exceptions import ImproperlyConfigured
 
 from apps.licensing.keys import trusted_public_key
+from config.env import env, warn_about_old_names
+from config.secrets import load_secret_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = config("SECRET_KEY", default="django-insecure-dev-key-change-in-production")
-DEBUG = config("DEBUG", default=True, cast=bool)
-ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
+# Writable state that must survive container restarts; the Docker image puts
+# it on the /app/data volume. The secrets encryption key (config/crypto.py)
+# and SECRET_KEY are generated here on first boot — keep it out of database-only backups.
+DATA_DIR = Path(config("JACKIL_DATA_DIR", default=str(BASE_DIR / "data")))
+
+DEBUG = env("JACKIL_DEBUG", False, bool)
+SECRET_KEY = load_secret_key(env("JACKIL_SECRET_KEY", ""), debug=DEBUG, data_dir=DATA_DIR)
+# Earlier keys, comma-separated: still accepted, never used for anything new.
+SECRET_KEY_FALLBACKS = [
+    key.strip()
+    for key in config("JACKIL_SECRET_KEY_FALLBACKS", default="").split(",")
+    if key.strip()
+]
+warn_about_old_names()
+ALLOWED_HOSTS = env("JACKIL_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 # Origins trusted for unsafe (POST) requests. Required when the app is reached
 # through a reverse proxy or an external hostname, otherwise Django rejects the
@@ -23,8 +39,33 @@ CSRF_TRUSTED_ORIGINS = [
 # trusts the proxy's X-Forwarded-Proto. SAML builds its own addresses from the
 # request, so it needs this to advertise https. Opt in only when the proxy
 # always sets (overwrites) that header: a client could forge it otherwise.
-if config("TRUST_X_FORWARDED_PROTO", default=False, cast=bool):
+# Sign-in throttling counts guesses per client address. Behind a proxy every
+# request comes from the proxy, so set this when the proxy appends the
+# client's address to X-Forwarded-For (most do).
+TRUST_X_FORWARDED_FOR = config("TRUST_X_FORWARDED_FOR", default=False, cast=bool)
+TRUST_PROXY = env("JACKIL_TRUST_PROXY", False, bool)
+BEHIND_A_PROXY = TRUST_X_FORWARDED_FOR or TRUST_PROXY
+
+if TRUST_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+
+def secure_cookies_default(debug: bool) -> bool:
+    return not debug
+
+
+# Secure cookies ride HTTPS only; dev (DEBUG) needs plain http to keep
+# working. SECURE_COOKIES=0 is for a server people reach over plain http.
+SESSION_COOKIE_SECURE = config("SECURE_COOKIES", default=secure_cookies_default(DEBUG), cast=bool)
+CSRF_COOKIE_SECURE = config("SECURE_COOKIES", default=secure_cookies_default(DEBUG), cast=bool)
+
+# HSTS is opt-in: seconds=0 keeps it off until the site is known-good on
+# https, so a misconfigured host cannot pin itself out of reach.
+SECURE_HSTS_SECONDS = config("HSTS_SECONDS", default=0, cast=int)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = config("HSTS_INCLUDE_SUBDOMAINS", default=False, cast=bool)
+
+# Content-Security-Policy (config/csp.py). CSP_ENABLED=0 turns it off.
+CSP_ENABLED = config("CSP_ENABLED", default=True, cast=bool)
 
 # Database — Postgres in production, SQLite for zero-dependency local dev.
 # Set USE_SQLITE=1 in your .env to develop without a Postgres server.
@@ -41,15 +82,33 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": config("DB_NAME", default="jackil"),
-            "USER": config("DB_USER", default="jackil"),
-            "PASSWORD": config("DB_PASSWORD", default="jackil123"),
-            "HOST": config("DB_HOST", default="db"),
-            "PORT": config("DB_PORT", default="5432"),
+            "NAME": env("JACKIL_DB_NAME", "jackil"),
+            "USER": env("JACKIL_DB_USER", "jackil"),
+            "PASSWORD": env("JACKIL_DB_PASSWORD", "jackil123"),
+            "HOST": env("JACKIL_DB_HOST", "db"),
+            "PORT": env("JACKIL_DB_PORT", "5432"),
+            # Reuse connections across requests; SQLite ignores this and
+            # stays at 0.
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=60, cast=int),
         }
     }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Seed prefix for the default Organization (issue #16). Per-org prefixes are
+# used from phase 16.5 on; this is only the instance-wide default.
+TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TCK")
+
+# The Vigil outage flag (apps.vigil.client.DOWN_KEY) and the link picker's
+# search results have to be shared by every worker: with the default local-
+# memory cache each process pings a dead Vigil on its own, and one worker's
+# "don't ask again" tells the others nothing.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "jackil_cache",
+    }
+}
 
 JACKIL_LICENSE_PUBLIC_KEY = trusted_public_key(BASE_DIR, debug=DEBUG, environ=os.environ)
 
@@ -61,6 +120,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "apps.tenancy",
     "apps.accounts",
     "apps.civilsso",
     "apps.saml",
@@ -73,6 +133,7 @@ INSTALLED_APPS = [
     "apps.api",
     "apps.reports",
     "apps.customfields",
+    "apps.timetracking",
     "apps.notifications",
     "apps.dashboards",
     "apps.links",
@@ -83,6 +144,7 @@ INSTALLED_APPS = [
     "apps.portals",
     "apps.licensing",
     "apps.mfa",
+    "apps.backups",
 ]
 
 MIDDLEWARE = [
@@ -92,8 +154,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.tenancy.middleware.CurrentOrganizationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.csp.ContentSecurityPolicyMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -114,6 +178,7 @@ TEMPLATES = [
                 "config.context_processors.business",
                 "apps.civilsso.context_processors.civil",
                 "apps.saml.context_processors.saml",
+                "config.context_processors.csp",
             ],
         },
     },
@@ -159,6 +224,10 @@ LOGIN_URL = "accounts:login"
 # Self-service sign-up at /accounts/register/. Off by default: staff create
 # accounts, and email requesters get theirs when their first mail arrives.
 ALLOW_REGISTRATION = config("ALLOW_REGISTRATION", default=False, cast=bool)
+
+# Email customers when their ticket is resolved or closed (issue #45). Turn
+# off where status is considered internal; replies are always emailed.
+NOTIFY_STATUS_EMAILS = config("NOTIFY_STATUS_EMAILS", default=True, cast=bool)
 LOGIN_REDIRECT_URL = "tickets:dashboard"
 LOGOUT_REDIRECT_URL = "accounts:login"
 
@@ -187,6 +256,12 @@ MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int
 # Public base URL used when building links in outbound email.
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
 
+# Prefix for readable ticket keys (TKT-1042). Global until 16.5 makes it
+# per organization.
+TICKET_KEY_PREFIX = config("TICKET_KEY_PREFIX", default="TKT")
+if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", TICKET_KEY_PREFIX):
+    raise ImproperlyConfigured("TICKET_KEY_PREFIX must match ^[A-Z][A-Z0-9]{1,9}$.")
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.api.auth.ApiKeyAuthentication",
@@ -208,12 +283,50 @@ REST_FRAMEWORK = {
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
+# ─── Logging ──────────────────────────────────────────────────────────────
+# One console handler to stdout so the container runtime collects logs.
+# Root level comes from LOG_LEVEL (default INFO); django.request stays at
+# WARNING so 404s don't flood it, our apps loggers at INFO.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {
+            "format": "{levelname} {asctime} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "plain",
+        },
+    },
+    "root": {
+        "level": config("LOG_LEVEL", default="INFO"),
+        "handlers": ["console"],
+    },
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "apps": {
+            "handlers": ["console"],
+            "level": config("LOG_LEVEL", default="INFO"),
+            "propagate": False,
+        },
+    },
+}
+
 
 # Civil SSO (opt-in shared identity for the SQSY family). Unset = off.
 CIVIL_URL = os.environ.get("CIVIL_URL", "")
 CIVIL_APP_SLUG = os.environ.get("CIVIL_APP_SLUG", "jackil")
 # Turn on once Civil is 2027.1.0 or later (its tokens then carry state).
 CIVIL_REQUIRE_TOKEN_STATE = config("CIVIL_REQUIRE_TOKEN_STATE", default=False, cast=bool)
+# Refuse Civil sign-in unless Civil's post-quantum key is stored (run
+# civil_refresh_key after upgrading Civil). Once the key is stored it is
+# enforced regardless of this setting.
+CIVIL_REQUIRE_PQ = config("CIVIL_REQUIRE_PQ", default=False, cast=bool)
 
 # Two-factor sign-in (apps.mfa, copied from Civil). Staff only; see
 # apps/accounts/mfa_policy.py. Keys need the address people open Jackil at.
@@ -227,3 +340,15 @@ MFA_LOGIN_TEMPLATE = "accounts/login.html"
 MFA_TRUSTED_IDPS = tuple(
     p.strip() for p in config("MFA_TRUSTED_IDPS", default="").split(",") if p.strip()
 )
+
+# ─── Backups (manage.py backup, manage.py restore_backup) ─────────────────
+# In DATA_DIR by default: in Docker that is a volume the app user can write to,
+# and unlike MEDIA_ROOT nothing in it is ever served.
+BACKUP_DIR = Path(config("BACKUP_DIR", default=str(DATA_DIR / "backups")))
+BACKUP_RETENTION_DAYS = config("BACKUP_RETENTION_DAYS", default=14, cast=int)
+# Empty bucket = no off-site copy. Credentials: standard AWS environment
+# (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION or a profile).
+BACKUP_S3_BUCKET = config("BACKUP_S3_BUCKET", default="")
+BACKUP_S3_PREFIX = config("BACKUP_S3_PREFIX", default="")
+# Release version, stamped into every backup manifest.
+APP_VERSION = "2027.1.0"

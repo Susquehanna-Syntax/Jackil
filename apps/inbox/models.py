@@ -2,28 +2,90 @@ from django.core.mail import get_connection
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.models import default_organization_id
+from config.crypto import EncryptedCharField
+
+# Seconds before a mail server that stops answering is given up on; without it
+# one hung connection would hold up every reply queued behind it.
+SMTP_TIMEOUT = 30
+
+
+# Microsoft 365 answers IMAP here. Fixed, so a bearer token never goes to a
+# server left over from the inbox's password days.
+MICROSOFT_IMAP = ("outlook.office365.com", 993)
+# Encrypted tokens: Microsoft's grow with the account's group memberships.
+TOKEN_LENGTH = 16384
+
+
+def _ticket_priority_choices():
+    # Lazy: the tickets app imports this module.
+    from apps.tickets.models import Ticket
+
+    return Ticket.PRIORITY_CHOICES
+
 
 class Inbox(models.Model):
+    AUTH_PASSWORD = "password"
+    AUTH_OAUTH_MICROSOFT = "oauth_microsoft"
+    AUTH_METHOD_CHOICES = [
+        (AUTH_PASSWORD, "Password (SMTP/IMAP)"),
+        (AUTH_OAUTH_MICROSOFT, "Microsoft 365 (OAuth2)"),
+    ]
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     email_address = models.EmailField(unique=True)
     is_default = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
+    auth_method = models.CharField(
+        max_length=20, choices=AUTH_METHOD_CHOICES, default=AUTH_PASSWORD
+    )
+
+    # Given to tickets opened by email to this inbox (#46).
+    default_department = models.ForeignKey(
+        "accounts.Department",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    default_priority = models.CharField(
+        max_length=20, choices=_ticket_priority_choices, default="medium"
+    )
+    default_assignee = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        limit_choices_to={"role__in": ["admin", "agent"]},
+    )
 
     # Outbound (SMTP)
     smtp_host = models.CharField(max_length=255, blank=True, default="")
     smtp_port = models.PositiveIntegerField(default=587)
     smtp_username = models.CharField(max_length=255, blank=True, default="")
-    # SECURITY TODO: encrypt at rest (e.g. django-fernet-fields)
-    smtp_password = models.CharField(max_length=255, blank=True, default="")
+    smtp_password = EncryptedCharField(max_length=512, blank=True, default="")
     smtp_use_tls = models.BooleanField(default=True)
 
     # Inbound (IMAP) — used in phase-04
     imap_host = models.CharField(max_length=255, blank=True, default="")
     imap_port = models.PositiveIntegerField(default=993)
     imap_username = models.CharField(max_length=255, blank=True, default="")
-    imap_password = models.CharField(max_length=255, blank=True, default="")
+    imap_password = EncryptedCharField(max_length=512, blank=True, default="")
     imap_use_ssl = models.BooleanField(default=True)
     imap_folder = models.CharField(max_length=120, default="INBOX")
+
+    # Microsoft 365 (#46): the account that signed in, its refresh token, and
+    # one access token per service, because Microsoft issues them separately.
+    oauth_account = models.EmailField(blank=True, default="")
+    oauth_refresh_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_imap_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_imap_expires_at = models.DateTimeField(null=True, blank=True)
+    oauth_graph_token = EncryptedCharField(max_length=TOKEN_LENGTH, blank=True, default="")
+    oauth_graph_expires_at = models.DateTimeField(null=True, blank=True)
 
     signature = models.TextField(blank=True, default="")
     last_polled_at = models.DateTimeField(null=True, blank=True)
@@ -41,6 +103,15 @@ class Inbox(models.Model):
 
     def __str__(self):
         return f"{self.name} <{self.email_address}>"
+
+    @property
+    def uses_microsoft(self):
+        return self.auth_method == self.AUTH_OAUTH_MICROSOFT
+
+    @property
+    def mailbox(self):
+        """The mailbox to open: a shared one differs from the account that signed in."""
+        return self.imap_username or self.email_address
 
     @classmethod
     def get_default(cls):
@@ -62,6 +133,7 @@ class Inbox(models.Model):
                 username=self.smtp_username,
                 password=self.smtp_password,
                 use_tls=self.smtp_use_tls,
+                timeout=SMTP_TIMEOUT,
             )
         return get_connection()
 
@@ -103,3 +175,43 @@ class InboundFailure(models.Model):
 
     def __str__(self):
         return f"{self.inbox_id}:{self.digest[:12]} ×{self.attempts}"
+
+
+class OutboundEmail(models.Model):
+    """Outgoing email waiting for SMTP. Rows are enqueued inside the request
+    and delivered by the process_outbox command, so a slow relay never blocks
+    a reply POST."""
+
+    STATUS_CHOICES = [
+        ("queued", "Queued"),
+        ("sent", "Sent"),
+        ("failed", "Failed"),
+        ("dead", "Dead"),
+    ]
+
+    message = models.ForeignKey(
+        "tickets.TicketMessage",
+        on_delete=models.CASCADE,
+        null=True,
+        related_name="outbound",
+    )
+    inbox = models.ForeignKey(Inbox, on_delete=models.SET_NULL, null=True)
+    to_addr = models.EmailField()
+    subject = models.CharField(max_length=255)
+    body = models.TextField()
+    headers = models.JSONField(default=dict)
+    html_body = models.TextField(blank=True, default="")
+    # [[file name, text, MIME type]]; emptied once the email is out.
+    attachments = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    last_error = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "next_attempt_at"])]
+
+    def __str__(self):
+        return f"{self.subject} -> {self.to_addr} ({self.status})"

@@ -18,7 +18,7 @@
     <span class="avatar-sm" style="background: var(--{{ n.actor.avatar_color|default:'lavender' }});">{% if n.actor %}{{ n.actor.avatar_initials }}{% else %}J{% endif %}</span>
     <div class="notif-body">
       <div class="notif-verb">{{ n.verb }}</div>
-      <div class="notif-time">{{ n.created_at|timesince }} ago{% if n.ticket %} · #{{ n.ticket_id }}{% endif %}</div>
+      <div class="notif-time">{{ n.created_at|timesince }} ago{% if n.ticket %} · {{ n.ticket.display_key }}{% endif %}</div>
     </div>
     {% if not n.is_read %}<span class="notif-dot"></span>{% endif %}
   </a>

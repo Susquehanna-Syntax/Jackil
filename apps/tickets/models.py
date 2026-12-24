@@ -1,7 +1,12 @@
 import secrets
 
+from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
+
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import OrganizationChild, default_organization_id
 
 
 def new_reply_token():
@@ -24,6 +29,38 @@ DELETED_USER_LABEL = "Deleted user"
 ACCOUNT_BOUND_KINDS = ["reply", "note"]
 
 
+def tag_names(text):
+    """The tag names in comma-separated *text*: lowercase, each one once."""
+    names = (part.strip().lower()[: Tag.MAX_LENGTH].strip() for part in str(text or "").split(","))
+    return list(dict.fromkeys(name for name in names if name))
+
+
+class Tag(models.Model):
+    """A word tickets are grouped by. Always lowercase, so VPN and vpn are one."""
+
+    MAX_LENGTH = 255
+
+    name = models.CharField(max_length=MAX_LENGTH)
+
+    class Meta:
+        ordering = ["name"]  # noqa: RUF012
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(Lower("name"), name="tag_name_unique_ci"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.name = self.name.strip().lower()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def from_text(cls, text):
+        """The tags named in comma-separated *text*, created if they are new."""
+        return [cls.objects.get_or_create(name=name)[0] for name in tag_names(text)]
+
+
 class Ticket(models.Model):
     PRIORITY_CHOICES = [
         ("critical", "Critical"),
@@ -40,6 +77,9 @@ class Ticket(models.Model):
         ("closed", "Closed"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     title = models.CharField(max_length=255)
     description = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
@@ -64,13 +104,25 @@ class Ticket(models.Model):
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
-    tags = models.TextField(blank=True, default="")
+    tags = models.ManyToManyField(Tag, blank=True)
     SOURCE_CHOICES = [("web", "Web"), ("email", "Email"), ("api", "API")]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="web")
     requester_email = models.EmailField(blank=True, default="")
+    # The inbox this ticket arrived on. Replies leave from it (falling back to
+    # the default inbox when unset, e.g. for web/API tickets).
+    inbox = models.ForeignKey(
+        "inbox.Inbox",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tickets",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    # When the ticket entered its current status, set by save(). Timer rules
+    # measure hours_in_status from it; updated_at moves with every edit.
+    status_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
     due_at = models.DateTimeField(null=True, blank=True)
     first_response_due = models.DateTimeField(null=True, blank=True)
     resolution_due = models.DateTimeField(null=True, blank=True)
@@ -88,6 +140,12 @@ class Ticket(models.Model):
     reply_token = models.CharField(
         max_length=32, unique=True, editable=False, default=new_reply_token
     )
+    # Readable customer-facing number (TKT-1042), separate from the pk. URLs
+    # stay pk-based; people and email subjects see this. Allocated in save().
+    key = models.CharField(max_length=32, unique=True, blank=True, editable=False)
+
+    # Tenant scope (issue #16): .for_org() in views and widgets.
+    objects = TenantManager()
 
     class Meta:
         ordering = ["-created_at"]
@@ -104,7 +162,48 @@ class Ticket(models.Model):
         # step with STATUS_CHOICES / PRIORITY_CHOICES (a test checks this).
 
     def __str__(self):
-        return f"{self.title} (#{self.pk})"
+        return f"{self.title} ({self.display_key})"
+
+    def save(self, *args, **kwargs):
+        if not self.key:
+            from .keys import next_ticket_key
+
+            self.key = next_ticket_key()
+        # Every way a status changes (the status service, a reply reopening the
+        # ticket, the API, the admin) passes through here.
+        update_fields = kwargs.get("update_fields")
+        writes_status = "status" in self.__dict__ and (
+            update_fields is None or "status" in update_fields
+        )
+        if self._state.adding:
+            if self.status_changed_at is None:
+                self.status_changed_at = timezone.now()
+        elif writes_status and self._loaded_status not in (None, self.status):
+            self.status_changed_at = timezone.now()
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "status_changed_at"}
+        super().save(*args, **kwargs)
+        if writes_status:
+            self._loaded_status = self.status
+
+    # The status as the database last had it; None when it is not known.
+    _loaded_status = None
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_status = instance.__dict__.get("status")
+        return instance
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        if fields is None or "status" in fields:
+            self._loaded_status = self.__dict__.get("status")
+
+    @property
+    def display_key(self):
+        """What the UI and email print instead of the pk."""
+        return self.key or f"#{self.pk}"
 
     def creator_display(self):
         """Creator's name, or a placeholder once the account is deleted."""
@@ -114,9 +213,12 @@ class Ticket(models.Model):
 
     @property
     def tag_list(self):
-        if self.tags:
-            return [t.strip() for t in self.tags.split(",")]
-        return []
+        return [tag.name for tag in self.tags.all()] if self.pk else []
+
+    @property
+    def tag_text(self):
+        """The tags as people type them: comma-separated."""
+        return ", ".join(self.tag_list)
 
     @property
     def progress(self):
@@ -136,7 +238,17 @@ class Ticket(models.Model):
         return colors.get(self.priority, "lavender")
 
 
-class TicketMessage(models.Model):
+class TicketKeyCounter(models.Model):
+    """Per-prefix sequence behind Ticket.key, row-locked on allocation."""
+
+    prefix = models.CharField(max_length=10, primary_key=True)
+    next_number = models.PositiveIntegerField(default=1)
+
+    def __str__(self):
+        return self.prefix
+
+
+class TicketMessage(OrganizationChild, models.Model):
     KIND_CHOICES = [
         ("reply", "Reply"),  # public, visible to the customer
         ("note", "Internal note"),  # agents/admins only
@@ -151,6 +263,9 @@ class TicketMessage(models.Model):
         ("failed", "Failed"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(
         "accounts.User",
@@ -195,7 +310,45 @@ def attachment_upload_path(instance, filename):
     return f"attachments/ticket_{instance.ticket_id}/{filename}"
 
 
-class Attachment(models.Model):
+class TicketEvent(models.Model):
+    """Structured change record for a ticket: who changed what, from and to.
+
+    Written by ``record_event``; the human-readable timeline stays in
+    TicketMessage (kind ``system``).
+    """
+
+    KIND_CHOICES = [
+        ("status", "Status"),
+        ("priority", "Priority"),
+        ("assignee", "Assignee"),
+        ("assignees", "Assignees"),
+        ("due", "Due date"),
+        ("sla", "SLA"),
+        ("created", "Created"),
+        ("automation", "Automation"),
+    ]
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="events")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    field = models.CharField(max_length=30)
+    old_value = models.CharField(max_length=255, blank=True, default="")
+    new_value = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.kind} {self.field} on #{self.ticket_id}"
+
+
+class Attachment(OrganizationChild, models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="attachments")
     message = models.ForeignKey(
         TicketMessage,
@@ -228,9 +381,12 @@ class Attachment(models.Model):
             n /= 1024
 
 
-class TicketRating(models.Model):
+class TicketRating(OrganizationChild, models.Model):
     """Customer satisfaction (CSAT) rating for a resolved ticket."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     ticket = models.OneToOneField(Ticket, on_delete=models.CASCADE, related_name="rating")
     score = models.PositiveSmallIntegerField()  # 1–5
     comment = models.TextField(blank=True, default="")
@@ -246,6 +402,9 @@ class TicketRating(models.Model):
 class SavedView(models.Model):
     """A named, saved ticket-list filter set (an encoded querystring)."""
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=80)
     owner = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="saved_views")
     query = models.CharField(max_length=500, blank=True)

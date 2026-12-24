@@ -69,5 +69,7 @@ class ModalWiringTests(TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.content.decode()
         self.assertIn("js/jackil-modal.js", html)
-        self.assertIn("JackilModal.open('manage_modal'", html)
         self.assertIn('id="manage_modal"', html)
+        self.assertIn("js/tickets-detail.js", html)
+        script = (Path(settings.BASE_DIR) / "static/js/tickets-detail.js").read_text()
+        self.assertIn("JackilModal.open('manage_modal'", script)

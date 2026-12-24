@@ -1,5 +1,8 @@
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
+from django.utils import timezone
+
+from apps.tenancy.models import default_organization_id
 
 
 class JackilUserManager(UserManager):
@@ -26,11 +29,22 @@ class User(AbstractUser):
     preferences = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Home organization (issue #16). A customer sees only this one; staff may
+    # hold OrganizationMemberships in others too. No field default: Django builds
+    # a bare User() in its system checks, before the table exists.
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, null=True, blank=True
+    )
 
     objects = JackilUserManager()
 
     def __str__(self):
         return self.get_username()
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.organization_id is None:
+            self.organization_id = default_organization_id()
+        super().save(*args, **kwargs)
 
     @property
     def avatar_initials(self):
@@ -41,9 +55,30 @@ class User(AbstractUser):
 
 
 class Department(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.name
+
+
+class LoginAttempt(models.Model):
+    """One failed sign-in guess, counted by ``apps.accounts.throttle``.
+
+    Rows rather than cache keys: the default cache is a per-process LocMem and
+    gunicorn runs three workers, so a cached counter would hand out five
+    guesses per worker instead of five per account.
+    """
+
+    username = models.CharField(max_length=150, blank=True, db_index=True)
+    ip = models.GenericIPAddressField(null=True, blank=True, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self):
+        # Deliberately no username: a model's repr is the thing that ends up in
+        # a log line.
+        return f"failed sign-in from {self.ip or 'an unknown address'}"

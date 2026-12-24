@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -15,16 +16,20 @@ from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Department, User
 from apps.licensing.gates import business_page
+from apps.tenancy.access import staff_of
+from apps.tenancy.models import Organization
 from apps.ui.live import render_live
 from config.features import feature_enabled
 
 from . import permissions
-from .filters import filter_tickets
-from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Ticket
+from .events import ticket_department_changed
+from .filters import filter_tickets, tag_matches
+from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Tag, Ticket
 from .services import (
     AttachmentTooLarge,
     change_status_and_priority,
     post_message,
+    record_event,
     record_system_event,
 )
 
@@ -39,7 +44,7 @@ def dashboard(request):
             "tickets/dashboard_public.html",
             {"allow_registration": settings.ALLOW_REGISTRATION},
         )
-    if request.user.role == "customer":
+    if permissions.is_customer(request.user):
         return redirect("tickets:customer_tickets")
     return dashboard_auth(request)
 
@@ -69,10 +74,33 @@ def paginate(request, items, page_number, per_page):
     return page
 
 
+def _ticket_or_404(request, pk):
+    """The ticket, if it is in the organization the request is working in.
+
+    Another organization's ticket is a 404: a permission message would say that
+    it exists.
+    """
+    return get_object_or_404(Ticket.objects.for_org(request.organization), pk=pk)
+
+
+def _posted_department(request, departments):
+    """The department id from the form, or None for none.
+
+    Raises ValueError for one that is not among *departments*.
+    """
+    posted = request.POST.get("department")
+    if not posted:
+        return None
+    if posted not in {str(pk) for pk in departments.values_list("pk", flat=True)}:
+        raise ValueError("unknown department")
+    return int(posted)
+
+
 @login_required
 def customer_tickets(request):
     tickets = (
-        Ticket.objects.filter(created_by=request.user)
+        Ticket.objects.for_org(request.organization)
+        .filter(created_by=request.user)
         .select_related("assigned_to", "department")
         .prefetch_related("assigned_users")
         .order_by("-created_at")
@@ -97,19 +125,21 @@ def customer_tickets(request):
 
 @login_required
 def ticket_list(request):
-    if request.user.role == "customer":
+    if permissions.is_customer(request.user):
         return customer_tickets(request)
 
-    tickets = Ticket.objects.select_related(
-        "created_by", "assigned_to", "department"
-    ).prefetch_related("assigned_users")
+    tickets = (
+        Ticket.objects.for_org(request.organization)
+        .select_related("created_by", "assigned_to", "department")
+        .prefetch_related("assigned_users")
+    )
 
     params = {key: request.GET.get(key, "") for key in ("status", "priority", "assigned", "search")}
     tickets = filter_tickets(tickets, request.GET, request.user)
     total = tickets.count()
 
     saved_views = SavedView.objects.filter(
-        Q(owner=request.user) | Q(is_shared=True)
+        Q(owner=request.user) | Q(is_shared=True), organization=request.organization
     ).select_related("owner")
     current_query = request.GET.urlencode()
 
@@ -135,9 +165,10 @@ def saved_view_create(request):
         SavedView.objects.create(
             name=name[:80],
             owner=request.user,
+            organization=request.organization or Organization.default(),
             query=query[:500],
             # Only admins publish a view to the rest of staff.
-            is_shared=bool(request.POST.get("is_shared")) and request.user.role == "admin",
+            is_shared=bool(request.POST.get("is_shared")) and permissions.is_admin(request.user),
         )
         messages.success(request, f'Saved view "{name}".')
     return redirect(f"{reverse('tickets:ticket_list')}?{query}" if query else "tickets:ticket_list")
@@ -147,10 +178,10 @@ def saved_view_create(request):
 def saved_view_delete(request, pk):
     if not permissions.can_manage_ticket(request.user):
         raise PermissionDenied
-    view = get_object_or_404(SavedView, pk=pk)
+    view = get_object_or_404(SavedView, pk=pk, organization=request.organization)
     # A shared view belongs to staff as a whole, so only admins retire it.
     can_delete = (
-        request.user.role == "admin" if view.is_shared else view.owner_id == request.user.id
+        permissions.is_admin(request.user) if view.is_shared else view.owner_id == request.user.id
     )
     if not can_delete:
         raise Http404
@@ -164,18 +195,19 @@ def _orphaned_message_ids(messages):
     """Ids of the visible messages that lost their author to an account delete.
 
     ``author`` is null for a system event or inbound email too, so only this
-    thread's own rows can say which ones used to have a person behind them.
+    thread's own rows can say which ones used to have a person behind them. A
+    note that came in by email never named one; its address is shown instead.
     """
     return set(
-        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS).values_list(
-            "id", flat=True
-        )
+        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS)
+        .exclude(kind="note", from_email__gt="")
+        .values_list("id", flat=True)
     )
 
 
 @login_required
 def ticket_detail(request, pk):
-    ticket = get_object_or_404(Ticket, pk=pk)
+    ticket = _ticket_or_404(request, pk)
 
     if not permissions.can_view_ticket(request.user, ticket):
         messages.error(request, "You do not have permission to view this ticket.")
@@ -191,7 +223,7 @@ def ticket_detail(request, pk):
         return redirect("tickets:ticket_detail", pk=pk)
 
     thread = permissions.visible_messages(request.user, ticket).prefetch_related("attachments")
-    agents = User.objects.filter(role__in=["admin", "agent"])
+    agents = staff_of(request.organization)
     from .models import TicketRating
 
     rating = TicketRating.objects.filter(ticket=ticket).first()
@@ -219,6 +251,12 @@ def ticket_detail(request, pk):
         and request.user.id == ticket.created_by_id
         and ticket.status in ("resolved", "closed"),
     }
+    if permissions.can_manage_ticket(request.user):
+        ctx["history"] = ticket.events.select_related("actor")
+        if feature_enabled("timetracking"):
+            from apps.timetracking.views import ticket_time_context
+
+            ctx.update(ticket_time_context(request.user, ticket))
     return render(request, "tickets/detail.html", ctx)
 
 
@@ -252,7 +290,7 @@ def _handle_message(request, ticket):
     if not body and not files:
         return
     try:
-        msg = post_message(ticket, request.user, body, kind=kind, files=files)
+        post_message(ticket, request.user, body, kind=kind, files=files)
     except AttachmentTooLarge as exc:
         messages.error(request, f"Attachment '{exc.name}' exceeds the size limit.")
         return
@@ -261,10 +299,6 @@ def _handle_message(request, ticket):
         messages.success(request, "Internal note added.")
     else:
         messages.success(request, "Reply posted.")
-    if kind == "reply":
-        from apps.inbox.email_service import send_ticket_reply
-
-        send_ticket_reply(msg)
 
 
 def _manage_assignees(request, ticket):
@@ -280,14 +314,22 @@ def _manage_assignees(request, ticket):
     except ValueError:
         return
     before = set(ticket.assigned_users.values_list("pk", flat=True))
-    after = set(ids)
+    # Only people who work in this organization can be added; whoever is already
+    # on the ticket may stay.
+    after = set(staff_of(request.organization).filter(pk__in=ids).values_list("pk", flat=True))
+    after |= before & set(ids)
     if after == before:
         return
+    usernames = ticket.assigned_users.order_by("username").values_list("username", flat=True)
+    old_usernames = ", ".join(usernames.all())
     ticket.assigned_users.set(after)
+    record_event(
+        ticket, actor, "assignees", "assigned_users", old_usernames, ", ".join(usernames.all())
+    )
     names = (
         ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
     )
-    record_system_event(ticket, actor, f"Assignees set to {names}.")
+    record_system_event(ticket, actor, f"Assignees set to {names}")
 
     from apps.notifications.service import notify
 
@@ -338,7 +380,20 @@ def _handle_manage(request, ticket):
     new_due = parse_datetime(due_raw) if due_raw else None
     if new_due is not None and timezone.is_naive(new_due):
         new_due = timezone.make_aware(new_due)
-    ticket.due_at = new_due
+    old_due = ticket.due_at
+    # The form only shows minutes, so a date that matches to the minute was
+    # left alone: keep the seconds the SLA clock set.
+    shown_due = old_due.replace(second=0, microsecond=0) if old_due else None
+    if new_due != shown_due:
+        ticket.due_at = new_due
+        record_event(
+            ticket,
+            actor,
+            "due",
+            "due_at",
+            old_due.isoformat() if old_due else "",
+            new_due.isoformat() if new_due else "",
+        )
 
     # The service saves the instance once, so the due-date change above goes
     # in with the status/priority change; it raises ValueError only for values
@@ -349,17 +404,20 @@ def _handle_manage(request, ticket):
     )
     if status_changed and not was_resolved and new_status in ("resolved", "closed"):
         _notify_requester_resolution(ticket, actor)
-    messages.success(request, f"Ticket #{ticket.pk} updated.")
+    messages.success(request, f"Ticket {ticket.display_key} updated.")
 
 
 @login_required
 def attachment_download(request, pk):
-    attachment = get_object_or_404(Attachment.objects.select_related("ticket", "message"), pk=pk)
-    ticket = attachment.ticket
-    if not permissions.can_view_ticket(request.user, ticket):
-        raise Http404
-    # Customers may only download attachments on public messages (or ticket-level).
-    if request.user.role == "customer" and attachment.message and not attachment.message.is_public:
+    attachment = get_object_or_404(
+        Attachment.objects.filter(ticket__organization=request.organization).select_related(
+            "ticket", "message"
+        ),
+        pk=pk,
+    )
+    # Staff get any attachment; customers only public-message (or ticket-level)
+    # ones on tickets they can view.
+    if not permissions.can_download_attachment(request.user, attachment):
         raise Http404
     try:
         return FileResponse(
@@ -376,7 +434,7 @@ def ticket_create(request):
     from config.features import feature_enabled
 
     customfields_on = feature_enabled("customfields")
-    departments = Department.objects.all()
+    departments = Department.objects.filter(organization=request.organization)
     forms = []
     selected_form = None
     if customfields_on:
@@ -386,58 +444,90 @@ def ticket_create(request):
         form_slug = request.POST.get("form_slug") or request.GET.get("form", "")
         selected_form = get_form(form_slug) if form_slug else None
 
+    status = 200
+    field_values = {}
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         description = request.POST.get("description", "").strip()
-        department_id = request.POST.get("department")
-        tags = request.POST.get("tags", "").strip()
+        department_id = None
+        try:
+            department_id = _posted_department(request, departments)
+        except ValueError:
+            messages.error(request, "Pick a department from the list.")
+            status = 400
 
-        if title and description:
-            ticket = Ticket.objects.create(
-                title=title,
-                description=description,
-                priority="medium"
-                if request.user.role == "customer"
-                else request.POST.get("priority", "medium"),
-                created_by=request.user,
-                department_id=department_id if department_id else None,
-                tags="" if request.user.role == "customer" else tags,
-            )
-            if selected_form:
-                from apps.customfields.service import save_field_values
+        cleaned = {}
+        if title and description and status == 200 and selected_form is not None:
+            from apps.customfields.service import clean_field_values
 
-                save_field_values(ticket, selected_form, request.POST)
-            messages.success(request, f"Ticket #{ticket.pk} created successfully.")
+            cleaned, errors = clean_field_values(selected_form, request.POST)
+            for label, message in errors.items():
+                messages.error(request, f"{label}: {message}")
+            if errors:
+                # Nothing is created; re-render the page with what was posted.
+                status = 400
+                field_values = cleaned
+
+        if title and description and status == 200:
+            if selected_form is not None and selected_form.department_id:
+                department_id = selected_form.department_id
+            from .signals import deferred_ticket_created
+
+            priority = request.POST.get("priority")
+            if permissions.is_customer(request.user) or priority not in dict(
+                Ticket.PRIORITY_CHOICES
+            ):
+                priority = "medium"
+
+            with transaction.atomic(), deferred_ticket_created():
+                ticket = Ticket.objects.create(
+                    title=title,
+                    description=description,
+                    priority=priority,
+                    created_by=request.user,
+                    department_id=department_id,
+                    organization=request.organization or Organization.default(),
+                )
+                if permissions.is_staff(request.user):
+                    ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+                if selected_form is not None:
+                    from apps.customfields.service import save_cleaned_values
+
+                    save_cleaned_values(ticket, cleaned)
+            messages.success(request, f"Ticket {ticket.display_key} created successfully.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
         else:
-            messages.error(request, "Title and description are required.")
+            if status == 200:
+                messages.error(request, "Title and description are required.")
 
     ctx = {
         "departments": departments,
         "request_forms": forms,
         "selected_form": selected_form,
         "form_fields": selected_form.ordered_fields() if selected_form else [],
+        "field_values": field_values,
         # The Help center's "Open a ticket about ..." carries the search over.
         "prefill_title": (request.POST.get("title") or request.GET.get("title") or "")[:200],
+        "prefill_description": request.POST.get("description", ""),
     }
-    return render(request, "tickets/create.html", ctx)
+    return render(request, "tickets/create.html", ctx, status=status)
 
 
 @login_required
 def ticket_edit(request, pk):
-    ticket = get_object_or_404(Ticket, pk=pk)
+    ticket = _ticket_or_404(request, pk)
 
     if not permissions.can_edit_ticket(request.user, ticket):
         messages.error(request, "You do not have permission to edit this ticket.")
         return redirect("tickets:ticket_detail", pk=pk)
 
-    departments = Department.objects.all()
+    departments = Department.objects.filter(organization=request.organization)
 
     if request.method == "POST":
         title = request.POST.get("title", ticket.title)
         desc = request.POST.get("description", ticket.description)
 
-        if request.user.role in ("agent", "admin"):
+        if permissions.is_staff(request.user):
             status = request.POST.get("status", ticket.status)
             priority = request.POST.get("priority", ticket.priority)
             if status not in dict(Ticket.STATUS_CHOICES):
@@ -446,22 +536,30 @@ def ticket_edit(request, pk):
             if priority not in dict(Ticket.PRIORITY_CHOICES):
                 messages.error(request, f"Invalid priority: {priority}")
                 return _render_edit_page(ticket, departments, request, status=400)
+            try:
+                department_id = _posted_department(request, departments)
+            except ValueError:
+                messages.error(request, "Pick a department from the list.")
+                return _render_edit_page(ticket, departments, request, status=400)
 
             ticket.title = title
             ticket.description = desc
-            ticket.tags = request.POST.get("tags", "").strip()
-            department_id = request.POST.get("department")
-            ticket.department_id = department_id if department_id else None
+            # Before the save below, whose signals run rules that read the tags.
+            ticket.tags.set(Tag.from_text(request.POST.get("tags")))
+            old_department = ticket.department_id
+            ticket.department_id = department_id
 
             # Saves the instance (so the assignments above go in too), records
             # the change events and sends the status/priority signals.
             change_status_and_priority(ticket, request.user, status=status, priority=priority)
+            if ticket.department_id != old_department:
+                ticket_department_changed.send(sender=Ticket, ticket=ticket, actor=request.user)
         else:
             ticket.title = title
             ticket.description = desc
             ticket.save()
 
-        messages.success(request, f"Ticket #{ticket.pk} updated successfully.")
+        messages.success(request, f"Ticket {ticket.display_key} updated successfully.")
         return redirect("tickets:ticket_detail", pk=pk)
 
     return _render_edit_page(ticket, departments, request)
@@ -476,9 +574,22 @@ def _render_edit_page(ticket, departments, request, status=200):
     )
 
 
+def _record_assignee_event(ticket, actor, before, after):
+    if before == after:
+        return
+    record_event(
+        ticket,
+        actor,
+        "assignee",
+        "assigned_to",
+        before.username if before else "",
+        after.username if after else "",
+    )
+
+
 @login_required
 def ticket_assign(request, pk):
-    ticket = get_object_or_404(Ticket, pk=pk)
+    ticket = _ticket_or_404(request, pk)
 
     if not permissions.can_assign_ticket(request.user):
         messages.error(request, "You do not have permission to assign this ticket.")
@@ -486,10 +597,11 @@ def ticket_assign(request, pk):
 
     if request.method == "POST":
         user_id = request.POST.get("user_id")
-        agents = User.objects.filter(role__in=["admin", "agent"])
+        agents = staff_of(request.organization)
         # assigned_users is what the header and the lists render; assigned_to
         # stays as the lead for filters, SLA and load reports. Assigning moves
         # the whole assignment to the new agent; unassigning clears both.
+        previous = ticket.assigned_to
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
             ticket.assigned_to = target
@@ -497,10 +609,11 @@ def ticket_assign(request, pk):
             # save(), so the row has to exist before set().
             ticket.save()
             ticket.assigned_users.set([target])
+            _record_assignee_event(ticket, request.user, previous, target)
             record_system_event(
                 ticket,
                 request.user,
-                f"Assigned to {target.get_full_name() or target.username}.",
+                f"Assigned to {target.get_full_name() or target.username}",
             )
             from apps.notifications.service import notify
 
@@ -509,16 +622,17 @@ def ticket_assign(request, pk):
             )
             messages.success(
                 request,
-                f"Ticket #{ticket.pk} assigned to {target.get_full_name() or target.username}.",
+                f"Ticket {ticket.display_key} assigned to {target.get_full_name() or target.username}.",
             )
         else:
             ticket.assigned_to = None
             ticket.save(update_fields=["assigned_to"])
             ticket.assigned_users.clear()
-            messages.success(request, f"Ticket #{ticket.pk} unassigned.")
+            _record_assignee_event(ticket, request.user, previous, None)
+            messages.success(request, f"Ticket {ticket.display_key} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
-    agents = User.objects.filter(role__in=["admin", "agent"])
+    agents = staff_of(request.organization)
     ctx = {"ticket": ticket, "agents": agents}
     return render(request, "tickets/assign.html", ctx)
 
@@ -529,7 +643,7 @@ def user_search(request):
     if not permissions.can_manage_ticket(request.user):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()
-    agents = User.objects.filter(role__in=["admin", "agent"])
+    agents = staff_of(request.organization)
 
     if query:
         agents = agents.filter(
@@ -551,7 +665,7 @@ def ticket_rate(request, pk):
     """Customer rates a resolved/closed ticket (CSAT)."""
     from .models import TicketRating
 
-    ticket = get_object_or_404(Ticket, pk=pk)
+    ticket = _ticket_or_404(request, pk)
     if ticket.created_by_id != request.user.id or ticket.status not in ("resolved", "closed"):
         return redirect("tickets:ticket_detail", pk=pk)
     if not feature_enabled("csat"):
@@ -582,7 +696,7 @@ def ticket_export(request):
 
     from django.http import HttpResponse
 
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return redirect("tickets:dashboard")
     gated = business_page(request, "csv_export", what="CSV export")
     if gated is not None:
@@ -610,7 +724,9 @@ def ticket_export(request):
             "Closed",
         ]
     )
-    for t in Ticket.objects.select_related("created_by", "assigned_to", "department"):
+    tickets = Ticket.objects.for_org(request.organization)
+    tickets = tickets.select_related("created_by", "assigned_to", "department")
+    for t in tickets.prefetch_related("tags"):
         writer.writerow(
             [
                 safe(t.id),
@@ -626,7 +742,7 @@ def ticket_export(request):
                     else ""
                 ),
                 safe(t.department.name if t.department_id else ""),
-                safe(t.tags),
+                safe(t.tag_text),
                 t.created_at.strftime("%Y-%m-%d %H:%M") if t.created_at else "",
                 t.resolution_due.strftime("%Y-%m-%d %H:%M") if t.resolution_due else "",
                 t.closed_at.strftime("%Y-%m-%d %H:%M") if t.closed_at else "",
@@ -638,7 +754,7 @@ def ticket_export(request):
 @login_required
 def activity_log(request):
     """Recent audit trail across tickets (staff only)."""
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return redirect("tickets:dashboard")
     gated = business_page(request, "audit_log", what="Activity log")
     if gated is not None:
@@ -646,7 +762,7 @@ def activity_log(request):
     from .models import TicketMessage
 
     events = (
-        TicketMessage.objects.filter(kind="system")
+        TicketMessage.objects.filter(kind="system", ticket__organization=request.organization)
         .select_related("author", "ticket")
         .order_by("-created_at")[:100]
     )
@@ -659,10 +775,12 @@ def global_search(request):
     tickets = []
     pages = []
     if query:
-        tq = Ticket.objects.select_related("created_by", "assigned_to")
+        tq = Ticket.objects.for_org(request.organization).select_related(
+            "created_by", "assigned_to"
+        )
         # Customers only match on public message bodies (never internal notes),
         # so a search term can't reveal the existence/content of a private note.
-        if request.user.role == "customer":
+        if permissions.is_customer(request.user):
             tq = tq.filter(created_by=request.user)
             message_match = Q(messages__body__icontains=query, messages__is_public=True)
         else:
@@ -670,7 +788,7 @@ def global_search(request):
         tickets = tq.filter(
             Q(title__icontains=query)
             | Q(description__icontains=query)
-            | Q(tags__icontains=query)
+            | tag_matches(query)
             | message_match
         ).distinct()[:25]
 
@@ -678,7 +796,7 @@ def global_search(request):
 
         pq = Q(title__icontains=query) | Q(summary__icontains=query) | Q(body__icontains=query)
         # Staff search the whole wiki; customers only what the help center shows.
-        if request.user.role == "customer":
+        if permissions.is_customer(request.user):
             pages = Page.objects.filter(is_published_to_help_center=True).filter(pq)[:10]
         else:
             pages = Page.objects.filter(pq)[:10]
@@ -695,7 +813,7 @@ def global_search(request):
 @login_required
 def macro_list(request):
     """Canned responses available to the current agent (for the composer)."""
-    if request.user.role not in ("agent", "admin"):
+    if not permissions.is_staff(request.user):
         return JsonResponse({"macros": []})
     from config.features import feature_enabled
 

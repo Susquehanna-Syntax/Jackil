@@ -17,7 +17,9 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
             raise exceptions.AuthenticationFailed("Invalid Api-Key header.")
         raw_key = auth[1].decode()
         try:
-            api_key = ApiKey.objects.select_related("user").get(key=raw_key, is_active=True)
+            api_key = ApiKey.objects.select_related("user").get(
+                key_hash=ApiKey.hash_key(raw_key), is_active=True
+            )
         except ApiKey.DoesNotExist:
             raise exceptions.AuthenticationFailed("Invalid or inactive API key.") from None
         ApiKey.objects.filter(pk=api_key.pk).update(last_used_at=timezone.now())

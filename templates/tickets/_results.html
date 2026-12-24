@@ -1,4 +1,4 @@
-{% load static %}
+{% load static i18n %}
 {% load sla_tags %}
 {% load tickets_tags %}
 {% if tickets %}
@@ -9,17 +9,17 @@
     <div class="ticket-list-content">
       <div class="ticket-list-title">{{ ticket.title }}</div>
       <div class="ticket-list-meta">
-        #{{ ticket.pk }} &middot; {% user_display ticket.created_by %}
+        {{ ticket.display_key }} &middot; {% user_display ticket.created_by %}
         &middot; {{ ticket.created_at|date:"M d, Y" }}
       </div>
       <div class="ticket-list-assignees" style="display: flex; gap: 4px; align-items: center; margin-top: 4px;">
         {% for u in ticket.assigned_users.all %}
         <span class="assignee-chip" title="{{ u.get_full_name|default:u.username }}">
-          {% if u.department %}{{ u.department.name }}{% else %}Support{% endif %}
+          {% if u.department %}{{ u.department.name }}{% else %}{% translate "Support" %}{% endif %}
           &middot; {{ u.get_full_name|default:u.username }}
         </span>
         {% empty %}
-        <span style="font-size: 11px; color: var(--text-3);">Unassigned</span>
+        <span style="font-size: 11px; color: var(--text-3);">{% translate "Unassigned" %}</span>
         {% endfor %}
       </div>
     </div>
@@ -35,14 +35,15 @@
 </div>
 {% elif search or status or priority or assigned %}
 <div data-live-results="" data-count-label="{{ total }} ticket{{ total|pluralize }}">
-  {% include "partials/live_empty.html" with title="No tickets match" clear_url=request.path %}
+  {% translate "No tickets match" as no_match %}
+  {% include "partials/live_empty.html" with title=no_match clear_url=request.path %}
 </div>
 {% else %}
 <div class="empty-state" data-live-results="" data-count-label="{{ total }} ticket{{ total|pluralize }}">
   <div class="empty-state-icon">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
   </div>
-  <h3>No tickets found</h3>
-  <p>Try adjusting your filters or create a new ticket.</p>
+  <h3>{% translate "No tickets found" %}</h3>
+  <p>{% translate "Try adjusting your filters or create a new ticket." %}</p>
 </div>
 {% endif %}

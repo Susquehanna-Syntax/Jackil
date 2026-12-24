@@ -1,5 +1,11 @@
+from apps.tenancy.access import in_organization
+
+
 def can_view_ticket(user, ticket):
-    """Customers see only their own tickets; agents/admins see all."""
+    """Customers see only their own tickets; staff every ticket of the
+    organizations they work in."""
+    if not in_organization(user, ticket.organization_id):
+        return False
     if user.role in ("admin", "agent"):
         return True
     return ticket.created_by_id == user.id
@@ -26,6 +32,31 @@ def can_post_internal(user):
 
 def is_admin(user):
     return user.role == "admin"
+
+
+def is_customer(user):
+    return user.role == "customer"
+
+
+def is_staff(user):
+    """Agents and admins: everyone who is not a customer in the role model."""
+    return user.role in ("admin", "agent")
+
+
+def can_see_internal(user):
+    """Who may see internal notes and system events (same as is_staff, kept
+    separate so call sites read as what they mean)."""
+    return is_staff(user)
+
+
+def can_download_attachment(user, attachment):
+    """Staff get any attachment; a customer only their own ticket's
+    attachments on public messages (or attached to the ticket itself)."""
+    if not can_view_ticket(user, attachment.ticket):
+        return False
+    if is_customer(user) and attachment.message and not attachment.message.is_public:
+        return False
+    return True
 
 
 def visible_messages(user, ticket):

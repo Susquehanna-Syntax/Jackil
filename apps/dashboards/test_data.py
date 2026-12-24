@@ -155,9 +155,9 @@ class WidgetDataTests(TestCase):
     def test_needs_attention_orders_by_due_and_marks_overdue_bad(self):
         data = self.data("needs_attention")
         by_title = {item["title"]: item for item in data["items"]}
-        overdue_title = f"#{self.overdue.pk} Overdue one"
-        due_soon_title = f"#{self.due_soon.pk} Due soon"
-        breached_title = f"#{self.breached.pk} Breached one"
+        overdue_title = f"{self.overdue.key} Overdue one"
+        due_soon_title = f"{self.due_soon.key} Due soon"
+        breached_title = f"{self.breached.key} Breached one"
         self.assertEqual(
             [item["title"] for item in data["items"]],
             [breached_title, overdue_title, due_soon_title],
@@ -179,9 +179,9 @@ class WidgetDataTests(TestCase):
         data = self.data("my_work")
         titles = [item["title"] for item in data["items"]]
         self.assertEqual(len(titles), len(set(titles)), "collaborator ticket listed twice")
-        self.assertIn(f"#{self.in_progress.pk} Working", titles)
-        self.assertIn(f"#{self.pending.pk} Waiting", titles)
-        item = next(i for i in data["items"] if i["title"].startswith(f"#{self.pending.pk}"))
+        self.assertIn(f"{self.in_progress.key} Working", titles)
+        self.assertIn(f"{self.pending.key} Waiting", titles)
+        item = next(i for i in data["items"] if i["title"].startswith(f"{self.pending.key}"))
         self.assertEqual(item["meta"], "Pending")
         self.assertEqual(data["empty"], "Nothing is assigned to you.")
 
@@ -191,7 +191,7 @@ class WidgetDataTests(TestCase):
         )
         data = self.data("ticket_list", saved_view=view.pk)
         titles = [item["title"] for item in data["items"]]
-        self.assertEqual(titles, [f"#{self.in_progress.pk} Working"])
+        self.assertEqual(titles, [f"{self.in_progress.key} Working"])
 
     def test_ticket_list_refuses_someone_elses_private_view(self):
         view = SavedView.objects.create(

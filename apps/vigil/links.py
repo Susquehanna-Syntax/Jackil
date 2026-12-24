@@ -7,16 +7,24 @@ from django.core.cache import cache
 from apps.dashboards.contract import TONES
 from apps.links.registry import LinkTarget, Resolver, register_type
 from apps.links.service import can_see_links
-from apps.vigil.client import TYPES, VigilUnavailable, get_client, vigil_capabilities
+from apps.vigil.client import (
+    DOWN_KEY,
+    DOWN_SECONDS,
+    TYPES,
+    VigilUnavailable,
+    get_client,
+    vigil_capabilities,
+)
 from apps.vigil.models import VigilConnection
 from apps.vigil.urls_safe import safe_href
 
-DOWN_KEY = "vigil:down"
-DOWN_SECONDS = 30
 SEARCH_SECONDS = 30
 
 #: Deep links look like "<base_url>/#open/<type>/<id>".
 OPEN_PREFIX = "/#open/"
+
+#: The status word on a chip whose source refused to answer.
+DOWN_STATUS = "Vigil unavailable"
 
 
 def _unavailable(kind: str, id_: str, status: str) -> LinkTarget:
@@ -71,30 +79,45 @@ class VigilResolver(Resolver):
         return "devices" not in vigil_capabilities()
 
     def resolve(self, ids: list[str], user) -> dict[str, LinkTarget]:
-        if not can_see_links(user) or self._missing_capability():
+        if not can_see_links(user):
             return {}
         client = get_client()
         if client is None:
             return {i: _unavailable(self.link_type, i, "Vigil not connected") for i in ids}
+        # Check the outage flag before the capabilities: while Vigil is down
+        # the chip stays on the page as unavailable (and removable) instead of
+        # vanishing, and nothing pings a Vigil that has just refused to answer.
         if cache.get(DOWN_KEY):
-            return {i: _unavailable(self.link_type, i, "Vigil unavailable") for i in ids}
+            return {i: _unavailable(self.link_type, i, DOWN_STATUS) for i in ids}
+        if self._missing_capability():
+            # vigil_capabilities() sets the flag when its ping fails.
+            if cache.get(DOWN_KEY):
+                return {i: _unavailable(self.link_type, i, DOWN_STATUS) for i in ids}
+            return {}
         try:
             items = client.resolve(self.kind, ids)
         except VigilUnavailable as exc:
             cache.set(DOWN_KEY, str(exc), DOWN_SECONDS)
-            return {i: _unavailable(self.link_type, i, "Vigil unavailable") for i in ids}
+            return {i: _unavailable(self.link_type, i, DOWN_STATUS) for i in ids}
         return {
             i: _target(self.link_type, i, items[i]) for i in ids if isinstance(items.get(i), dict)
         }
 
     def listed(self, user) -> bool:
-        return get_client() is not None and not self._missing_capability()
+        if get_client() is None:
+            return False
+        # An outage keeps the type in the picker rather than pinging again.
+        if cache.get(DOWN_KEY):
+            return True
+        # A failed capability ping sets the flag: that is an outage, not a
+        # Vigil without this type.
+        return not self._missing_capability() or bool(cache.get(DOWN_KEY))
 
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
-        if not can_see_links(user) or self._missing_capability():
+        if not can_see_links(user):
             return []
         client = get_client()
-        if client is None or cache.get(DOWN_KEY):
+        if client is None or cache.get(DOWN_KEY) or self._missing_capability():
             return []
         key = f"vigil:search:{q.lower()}"
         results = cache.get(key)
@@ -112,7 +135,11 @@ class VigilResolver(Resolver):
         return get_client() is not None and not cache.get(DOWN_KEY)
 
     def preview(self, id: str, user) -> LinkTarget | None:
-        if not can_see_links(user) or self._missing_capability():
+        if not can_see_links(user):
+            return None
+        if get_client() is not None and cache.get(DOWN_KEY):
+            return self.resolve([id], user).get(id)
+        if self._missing_capability():
             return None
 
         client = get_client()
@@ -126,7 +153,7 @@ class VigilResolver(Resolver):
             # chip, and nothing reaches a Vigil that has just refused to answer.
             if not can_see_links(user):
                 return None
-            return _unavailable(self.link_type, id, "Vigil unavailable")
+            return _unavailable(self.link_type, id, DOWN_STATUS)
         if payload is None:
             return None
         return replace(_target(self.link_type, id, payload), facts=_facts(payload))
