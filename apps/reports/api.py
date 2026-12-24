@@ -173,7 +173,7 @@ def widget_catalog(request):
             "y_label": entry["y_label"],
             "how": entry["how"],
             "size": entry["size"],
-            "available": may_use(entry, user),
+            "available": may_use(entry, user, request.organization),
         }
     return Response({"groups": GROUPS, "widgets": widgets})
 

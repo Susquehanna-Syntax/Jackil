@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<body style="margin: 0; padding: 0;">
+<div style="max-width: 640px; padding: 16px; font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.5;">
+{{ body|urlize|linebreaks }}
+{% if too_large %}
+<p>Too large to attach. Sign in to download:</p>
+<ul>{% for name in too_large %}<li><a href="{{ ticket_url }}">{{ name }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% if signature %}<div style="margin-top: 20px;">-- <br>{{ signature|urlize|linebreaksbr }}</div>{% endif %}
+<p style="margin-top: 24px; font-size: 13px;">{{ ticket.display_key }}{% if signs_in %} · <a href="{{ ticket_url }}">View this ticket</a>{% endif %}</p>
+</div>
+</body>
+</html>

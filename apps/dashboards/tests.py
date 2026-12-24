@@ -24,6 +24,10 @@ def agent(username, **kwargs):
     return User.objects.create_user(username, f"{username}@x.com", "pw", role="agent")
 
 
+#: The CRM's are only for people who see the CRM, see apps/crm/test_figures.py.
+OPEN_TO_ALL = [kind for kind, spec in WIDGET_REGISTRY.items() if spec.get("needs") != "crm"]
+
+
 class DashboardTests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -440,10 +444,10 @@ class DashboardTests(TestCase):
         resp = self.client.get(reverse("dashboards:dashboard-catalog"))
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
-        self.assertEqual(sorted(body["widgets"]), sorted(WIDGET_REGISTRY))
+        self.assertEqual(sorted(body["widgets"]), sorted(OPEN_TO_ALL))
         # Compared against the registry, not a literal: the count is expected
         # to grow, and a test that has to be edited to add a widget is noise.
-        self.assertEqual(len(body["widgets"]), len(WIDGET_REGISTRY))
+        self.assertEqual(len(body["widgets"]), len(OPEN_TO_ALL))
         self.assertEqual(body["grid_columns"], GRID_COLUMNS)
         for kind, entry in body["widgets"].items():
             for field in ("label", "w", "h", "min_w", "min_h", "settings"):
@@ -638,7 +642,7 @@ class RegistryShapeTests(TestCase):
         client = APIClient()
         client.force_login(user)
         body = client.get(reverse("dashboards:dashboard-catalog")).json()
-        self.assertEqual(len(body["widgets"]), len(WIDGET_REGISTRY))
+        self.assertEqual(len(body["widgets"]), len(OPEN_TO_ALL))
         for entry in body["widgets"].values():
             self.assertIn("group", entry, "a widget reaches the UI with no group")
 

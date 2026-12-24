@@ -116,7 +116,7 @@ def compute(report, index, user, today=None):
     x_label = card.get("x_label") or entry["x_label"]
     y_label = card.get("y_label") or entry["y_label"]
 
-    if not may_use(entry, user):
+    if not may_use(entry, user, report.organization):
         label = HIDDEN_LABELS[entry["needs"]]
         return envelope("stat", {"value": 0, "label": label, "tone": "muted"})
 
@@ -205,7 +205,7 @@ def validate_report(payload, user, organization):
         errors.append(f"A report holds at most {MAX_CARDS} cards.")
 
     for number, card in enumerate(cards[:MAX_CARDS], start=1):
-        errors.extend(_card_errors(card, number, user))
+        errors.extend(_card_errors(card, number, user, organization))
 
     errors.extend(_source_errors(payload, user, organization))
     return errors
@@ -225,12 +225,14 @@ def _source(report, entry, user):
     source = entry.get("source", "tickets")
     if source == "projects":
         return report_projects(report)
+    if source == "crm":
+        return user
     if source == "wiki":
         return Page.objects.for_org(report.organization)
     return report_tickets(report, user)
 
 
-def _card_errors(card, number, user):
+def _card_errors(card, number, user, organization):
     errors = []
     kind = card.get("kind") if isinstance(card, dict) else None
     entry = REPORT_WIDGETS.get(kind)
@@ -247,7 +249,7 @@ def _card_errors(card, number, user):
 
     errors.extend(_grid_errors(card, entry, number))
 
-    if not may_use(entry, user):
+    if not may_use(entry, user, organization):
         errors.append(f"Card {number}: {REFUSALS[entry['needs']]}")
     return errors
 

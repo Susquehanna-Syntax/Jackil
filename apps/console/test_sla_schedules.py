@@ -69,6 +69,7 @@ class SLAScheduleConsoleTests(TestCase):
                 "name": "Acme",
                 "department": "",
                 "schedule": other.pk,
+                "warn_at_percent": "75",
                 "active": "on",
             },
         )

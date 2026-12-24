@@ -198,7 +198,7 @@ or cron the commands:
 ```bash
 python manage.py poll_inbox        # fetch inbound email over IMAP
 python manage.py process_outbox    # deliver queued replies, retrying failures
-python manage.py check_sla         # flag SLA breaches and escalate
+python manage.py check_sla         # warn before SLA targets are missed, flag breaches and escalate
 python manage.py run_automation_timers  # time-based automation rules
 python manage.py send_scheduled_reports  # queue the reports that are due
 python manage.py crm_reminders     # CRM: follow-ups that are due, old quotes, contracts
@@ -231,6 +231,21 @@ Contacts need an `email` column and may have `first_name`, `last_name` and
 `--organization` for the default organization, and `--dry-run` to save. Rows
 with a mistake are listed and skipped, and running a file again adds nothing
 twice. Nobody is emailed.
+
+```bash
+ZAMMAD_TOKEN=... python manage.py import_zammad --url https://help.example.com --dry-run
+FRESHDESK_API_KEY=... python manage.py import_freshdesk --url https://acme.freshdesk.com --dry-run
+```
+
+These read every ticket the key can see, with its messages, private notes and
+files. Requesters become contacts; tickets and answers go to staff here with the
+same email address, so create those accounts first. Each ticket comes once:
+running it again brings only what is new over there, not later changes to a
+ticket that is here already. Nobody is emailed, and no webhook, automation rule
+or SLA clock starts for them. Rules that wait for a number of hours count from
+the day of the import, so look at yours before you import open tickets. A file
+over `MAX_ATTACHMENT_SIZE` is left out, and named in a note on its ticket. A
+customer who answers an old email from there opens a new ticket here.
 
 Accounts from Entra ID, Active Directory or another LDAP server:
 `docs/guides/directory-sync.md`.
@@ -333,6 +348,18 @@ apps/
 
 Engineering docs live under `docs/` — `architecture.md`, the milestone/phase
 history in `dev/`, and the single-page user guide `wiki.html`.
+
+## Two-factor code from Civil
+
+`apps/mfa` came from Civil and has changes of its own. This tells you when Civil's
+changed since they were last compared, so that no fix is missed:
+
+```bash
+CIVIL_MFA_PATH=../Civil/apps/mfa python scripts/check_mfa_sync.py
+```
+
+Take over what Jackil needs, then run it again with `--accept`. To have CI do it,
+set the repository variable `CHECK_CIVIL_MFA` to `true`.
 
 ## License
 

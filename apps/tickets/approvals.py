@@ -8,7 +8,7 @@ said: what to do about a refusal is for the agent on the ticket.
 from django.db import transaction
 from django.utils import timezone
 
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import approvers_of
 
 from .models import Approval, Ticket
 from .services import CLOSED_STATUSES, change_status_and_priority, record_system_event
@@ -38,9 +38,9 @@ def _lock(ticket):
 
 
 def possible_approvers(ticket):
-    """Who can be asked: the organization's staff, except the requester, since
-    nobody approves their own request."""
-    people = staff_of(ticket.organization).filter(is_active=True)
+    """Who can be asked: the organization's staff and the customers chosen for
+    it, except the requester, since nobody approves their own request."""
+    people = approvers_of(ticket.organization)
     if ticket.created_by_id:
         people = people.exclude(pk=ticket.created_by_id)
     return people.order_by("username")
@@ -97,9 +97,19 @@ def approval_for(ticket, user):
         return None
     waiting = ticket.approvals.filter(approver=user, status="pending")
     # They may have left the staff or the organization since they were asked.
-    return waiting.filter(
-        approver__in=staff_of(ticket.organization), approver__is_active=True
-    ).first()
+    return waiting.filter(approver__in=approvers_of(ticket.organization)).first()
+
+
+def tickets_to_approve(user, organization):
+    """The tickets that wait for an answer of this customer."""
+    if user.approves_in_id != organization.pk:
+        return Ticket.objects.none()
+    return (
+        Ticket.objects.for_org(organization)
+        .filter(status="awaiting_approval", approvals__approver=user, approvals__status="pending")
+        .exclude(created_by=user)
+        .order_by("created_at")
+    )
 
 
 def decide(approval, actor, decision, comment=""):

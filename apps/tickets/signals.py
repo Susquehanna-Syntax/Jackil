@@ -42,6 +42,20 @@ def deferred_ticket_created():
         ticket_created.send(sender=Ticket, ticket=ticket)
 
 
+@contextmanager
+def without_ticket_created():
+    """Never send ``ticket_created`` for what is created in the block: a ticket
+    from another help desk is not news to anybody."""
+    stack = getattr(_state, "pending", None)
+    if stack is None:
+        stack = _state.pending = []
+    stack.append({"tickets": []})
+    try:
+        yield
+    finally:
+        stack.pop()
+
+
 @receiver(post_save, sender=Ticket)
 def emit_ticket_created(sender, instance, created, **kwargs):
     if not created:

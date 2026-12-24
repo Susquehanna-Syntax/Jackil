@@ -2907,3 +2907,9 @@ a { text-decoration: none; }
 .time-form p { margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .time-form label { font-size: 12px; color: var(--text-3); }
 .time-card .form-card-hint { margin-bottom: 10px; }
+
+/* Approvers among the customers */
+.approvers-lead { max-width: 68ch; margin-bottom: 24px; }
+.approvers-search { display: flex; gap: 12px; margin-top: 14px; }
+.approvers-found { margin-top: 18px; }
+.to-approve { margin-bottom: 32px; }

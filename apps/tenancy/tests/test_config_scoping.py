@@ -235,7 +235,12 @@ class ConsoleTests(TwoOrganizations):
                 "imap_folder": "INBOX",
                 "default_department": self.desk_b.pk,
             },
-            "sla_policy_create": {"name": "N", "active": "on", "department": self.desk_b.pk},
+            "sla_policy_create": {
+                "name": "N",
+                "active": "on",
+                "warn_at_percent": 75,
+                "department": self.desk_b.pk,
+            },
             "reqform_create": {"name": "N", "order": 0, "department": self.desk_b.pk},
             "group_create": {
                 "name": "N",
@@ -272,7 +277,7 @@ class ConsoleTests(TwoOrganizations):
             "macro_create": (Macro, {"name": "New", "body": "x"}),
             "rule_create": (AutomationRule, {"name": "New"}),
             "group_create": (AssignmentGroup, {"name": "New", "strategy": "round_robin"}),
-            "sla_policy_create": (SLAPolicy, {"name": "New"}),
+            "sla_policy_create": (SLAPolicy, {"name": "New", "warn_at_percent": 75}),
             "key_create": (ApiKey, {"name": "New"}),
             "reqform_create": (RequestForm, {"name": "New", "order": 0}),
             "webhook_create": (

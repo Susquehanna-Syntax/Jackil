@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import User
 from apps.licensing.gates import business_page
-from apps.tenancy.access import STAFF_ROLES, in_organization, staff_of
+from apps.tenancy.access import STAFF_ROLES, in_organization, organizations_for, staff_of
 from apps.tenancy.models import Organization
 
 from .models import Activity, ContactProfile, Contract, Deal, Invoice, Quote
@@ -37,6 +37,11 @@ def crm_page(view):
         return business_page(request, "crm", what="CRM") or view(request, *args, **kwargs)
 
     return wrapped
+
+
+def companies_of(user):
+    """What ``companies`` finds, where there is no request to ask."""
+    return organizations_for(user).filter(is_default=False)
 
 
 def companies(request):

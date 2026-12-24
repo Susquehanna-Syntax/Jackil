@@ -4,6 +4,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.licensing.gates import crm_figures_for
+
 from .contract import WIDGET_SCHEMA_VERSION
 from .data import widget_data
 from .models import Dashboard, DashboardWidget, starter_dashboard
@@ -309,7 +311,9 @@ def catalog(request):
     from .widgets import settings_for
 
     widgets = {
-        kind: {**spec, "settings": settings_for(kind)} for kind, spec in WIDGET_REGISTRY.items()
+        kind: {**spec, "settings": settings_for(kind)}
+        for kind, spec in WIDGET_REGISTRY.items()
+        if spec.get("needs") != "crm" or crm_figures_for(request.user, request.organization)
     }
     from apps.vigil.widgets import remote_catalog
 

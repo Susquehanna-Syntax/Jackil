@@ -42,3 +42,18 @@ def staff_of(organization):
     """Agents and admins who work in *organization*: who a ticket there can go to."""
     member = Q(organization=organization) | Q(memberships__organization=organization)
     return get_user_model().objects.filter(member, role__in=STAFF_ROLES).distinct()
+
+
+def customers_of(organization):
+    """The active customer accounts of *organization*."""
+    return get_user_model().objects.filter(
+        organization=organization, role="customer", is_active=True
+    )
+
+
+def approvers_of(organization):
+    """Who can be asked to approve a ticket there: its active staff, and the
+    customers an admin chose for it."""
+    staff = staff_of(organization).filter(is_active=True).order_by().values("pk")
+    chosen = customers_of(organization).filter(approves_in=organization).values("pk")
+    return get_user_model().objects.filter(Q(pk__in=staff) | Q(pk__in=chosen))

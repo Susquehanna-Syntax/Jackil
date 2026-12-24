@@ -654,7 +654,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
         <p><strong>Split</strong> moves the messages you choose to a new ticket for the same requester.</p>
         <p>A ticket can be a <strong>child</strong> of another one. When you resolve or close a parent, Jackil asks whether its open children should be finished too. Rules, macros and the API do not ask.</p>
         <h3>Approvals</h3>
-        <p><strong>Ask for approval</strong> on a ticket and choose who decides: one of them, or everybody. A request form can require approval for each of its tickets, and an automation rule can ask with <code>request_approval</code>. The SLA clock stands still until they answer. Approved or rejected, the ticket is then open again and its requester and assignees are told. Only staff can approve, nobody approves their own request, and staff who change the status earlier move the ticket on without the approval; the ticket&rsquo;s conversation says so.</p>
+        <p><strong>Ask for approval</strong> on a ticket and choose who decides: one of them, or everybody. A request form can require approval for each of its tickets, and an automation rule can ask with <code>request_approval</code>. The SLA clock stands still until they answer. Approved or rejected, the ticket is then open again and its requester and assignees are told. Staff can approve, and so can the customers an admin adds under <strong>Settings, Approvers</strong>: they see the tickets they are asked about without internal notes, answer in Jackil, and cannot reply. Nobody approves their own request, and staff who change the status earlier move the ticket on without the approval; the ticket&rsquo;s conversation says so.</p>
         <p>The ticket list can show what is <strong>waiting for my approval</strong>.</p>
       </div>
       <div class="callout callout-tip">
@@ -740,7 +740,7 @@ docker compose exec -T db pg_restore -U jackil -d jackil --clean --if-exists &lt
       <div class="section-title">SLA &amp; <span style="color:var(--sky)">Escalation</span></div>
       <div class="section-desc">Business-hours response and resolution targets with breach escalation.</div>
       <div class="prose">
-        <p>Define <strong>SLA targets</strong> per priority against a <strong>business schedule</strong> (working days and hours). On ticket creation Jackil computes first-response and resolution due-times using only working minutes. The <code>check_sla</code> job flags breaches and drives escalation; the first agent reply marks first-response met.</p>
+        <p>Define <strong>SLA targets</strong> per priority against a <strong>business schedule</strong> (working days and hours). On ticket creation Jackil computes first-response and resolution due-times using only working minutes. The <code>check_sla</code> job warns whoever has the ticket when 75% of a target's time is used (the policy can say otherwise), flags breaches and drives escalation; the first agent reply marks first-response met.</p>
       </div>
       <div class="table-wrap">
         <table>

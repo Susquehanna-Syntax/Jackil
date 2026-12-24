@@ -1,0 +1,34 @@
+{% extends "console/settings_base.html" %}
+
+{% block settings_content %}
+<div class="section-heading">Approvers</div>
+<p class="form-card-hint approvers-lead">
+  Agents and admins can always be asked to approve a ticket. Customers can too, once you add them here:
+  a department head or a client's manager, for example. They sign in, see the tickets they are asked about
+  without the internal notes, and approve or reject them. They cannot reply, and get no other access.
+</p>
+
+<div class="form-card">
+  <div class="form-card-title">Add a customer</div>
+  <form method="get" class="approvers-search">
+    <input type="search" name="q" value="{{ query }}" class="form-input" placeholder="Name, username or email" aria-label="Find a customer">
+    <button type="submit" class="btn btn-outline">Search</button>
+  </form>
+  {% if query %}
+  <div class="inbox-list approvers-found">
+    {% for person in found %}{% include "console/_approver.html" with add=True %}{% empty %}
+    <p class="form-card-hint">No other active customer of {{ request.organization }} matches “{{ query }}”.</p>
+    {% endfor %}
+  </div>
+  {% if found|length == limit %}<p class="form-card-hint">Only the first {{ limit }} are shown. Search for more of the name.</p>{% endif %}
+  {% endif %}
+</div>
+
+{% if approvers %}
+<div class="inbox-list">
+  {% for person in approvers %}{% include "console/_approver.html" %}{% endfor %}
+</div>
+{% else %}
+<p class="form-card-hint">No customer can approve tickets yet.</p>
+{% endif %}
+{% endblock %}

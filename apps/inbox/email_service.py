@@ -9,6 +9,7 @@ from email.utils import make_msgid
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 from apps.tenancy.addresses import mailed_url
@@ -68,9 +69,9 @@ def _encode_attachment(content):
 
 def _attach_reply_files(message, inbox, email):
     """Attach the files of a staff reply, in upload order, as far as the budget
-    goes. The body names the others, with a link to the ticket."""
+    goes. Returns the names of the others."""
     if message.kind not in ("reply", "outgoing_email"):
-        return
+        return []
     left = settings.OUTBOUND_ATTACHMENT_BUDGET
     if inbox.uses_microsoft:
         left = min(left, GRAPH_ATTACHMENT_BUDGET)
@@ -88,12 +89,7 @@ def _attach_reply_files(message, inbox, email):
             mimetype = "application/octet-stream"
         with attachment.file.open("rb") as file:
             email.attach(attachment.original_name, file.read(), mimetype)
-    if too_large:
-        ticket = message.ticket
-        url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
-        email.body += "\n\nToo large to attach. Sign in to download:\n" + "\n".join(
-            f"{name}: {url}" for name in too_large
-        )
+    return too_large
 
 
 def _build_message(message, inbox, to_addr):
@@ -126,9 +122,25 @@ def _build_message(message, inbox, to_addr):
         bcc=[a for a in split_addresses(message.bcc) if not is_own_inbox(a)],
         headers=headers,
     )
-    _attach_reply_files(message, inbox, email)
+    too_large = _attach_reply_files(message, inbox, email)
+    url = mailed_url(ticket.organization, "tickets:ticket_detail", pk=ticket.pk)
+    if too_large:
+        email.body += "\n\nToo large to attach. Sign in to download:\n" + "\n".join(
+            f"{name}: {url}" for name in too_large
+        )
     if inbox.signature:
         email.body = f"{email.body}\n\n--\n{inbox.signature}"
+    context = {
+        "ticket": ticket,
+        "body": message.body,
+        "too_large": too_large,
+        "signature": inbox.signature,
+        "ticket_url": url,
+        # Without an account there is nothing for them to open.
+        "signs_in": ticket.created_by_id is not None,
+    }
+    html = render_to_string("inbox/email/reply.html", context)
+    email.attach_alternative(html, "text/html")
     return email
 
 
@@ -258,6 +270,7 @@ def send_ticket_reply(message):
             bcc=email.bcc,
             subject=email.subject[:255],
             body=email.body,
+            html_body=email.alternatives[0][0],
             headers=email.extra_headers,
             attachments=[
                 [name, _encode_attachment(content), mimetype]

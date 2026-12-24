@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from itertools import islice
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .models import BusinessSchedule, SLAPolicy
@@ -141,9 +143,14 @@ def applicable_policy(ticket):
     """The active policy of the ticket's organization for it: its department's,
     else one for the whole organization, else the default. None when that is
     not active either."""
+    return policy_for(ticket.organization, ticket.department_id)
+
+
+def policy_for(organization, department_id):
+    """The policy for tickets of that department, or of none."""
     scoped = SLAPolicy.objects.filter(
-        Q(department=ticket.department_id) | Q(department=None, is_default=False),
-        organization=ticket.organization_id,
+        Q(department=department_id) | Q(department=None, is_default=False),
+        organization=organization,
         active=True,
     )
 
@@ -152,8 +159,39 @@ def applicable_policy(ticket):
 
     found = max(scoped, key=closeness, default=None)
     if found is None:
-        found = SLAPolicy.default(ticket.organization)
+        found = SLAPolicy.default(organization)
     return found if found.active else None
+
+
+def allowance_usage(policy, day):
+    """The billable hours of *day*'s month on the tickets *policy* covers, next
+    to its allowance. ``percent`` is None without one."""
+    from apps.timetracking.models import TimeEntry
+
+    logged = (
+        TimeEntry.objects.filter(
+            ticket__organization=policy.organization_id,
+            billable=True,
+            entry_date__year=day.year,
+            entry_date__month=day.month,
+        )
+        .order_by()
+        .values_list("ticket__department")
+        .annotate(Sum("minutes"))
+    )
+    minutes = sum(
+        spent
+        for department_id, spent in logged
+        if policy_for(policy.organization, department_id) == policy
+    )
+    allowance = policy.monthly_hours_allowance
+    percent = int(minutes * 100 / (allowance * 60)) if allowance else None
+    return {
+        "used": (Decimal(minutes) / 60).quantize(Decimal("0.01")),
+        "allowance": allowance,
+        "percent": percent,
+        "near": percent is not None and percent >= policy.warn_at_percent,
+    }
 
 
 def applicable_target(ticket):
@@ -299,6 +337,80 @@ def check_and_flag_breaches(ticket, now=None):
     if newly:
         ticket.save(update_fields=["response_breached", "resolution_breached"])
     return newly
+
+
+def _percent_used(ticket, due, schedule, now):
+    """How much of the working time up to *due* is gone. Counted back from the
+    deadline, which has moved with every pause."""
+    paused = (ticket.sla_paused_seconds or 0) / 60
+    total = working_minutes_between(ticket.created_at, due, schedule) - paused
+    if total <= 0:
+        return 0
+    return 100 - working_minutes_between(now, due, schedule) * 100 / total
+
+
+def check_warnings(ticket, now=None):
+    """Mark the targets that are nearly used up, and return ``{kind: percent}``
+    for those not marked before."""
+    now = now or timezone.now()
+    if ticket.sla_paused_at is not None:
+        return {}
+    dues = {}
+    if not ticket.response_warned and response_status(ticket, now) == "open":
+        dues["response"] = ticket.first_response_due
+    if not ticket.resolution_warned and resolution_status(ticket, now) == "open":
+        dues["resolution"] = ticket.resolution_due
+    policy = applicable_policy(ticket) if dues else None
+    if policy is None or policy.warn_at_percent >= 100:
+        return {}
+    schedule = applicable_schedule(ticket)
+    used = {kind: _percent_used(ticket, due, schedule, now) for kind, due in dues.items()}
+    warned = {
+        kind: int(percent) for kind, percent in used.items() if percent >= policy.warn_at_percent
+    }
+    if warned:
+        fields = [f"{kind}_warned" for kind in warned]
+        for field in fields:
+            setattr(ticket, field, True)
+        ticket.save(update_fields=fields)
+    return warned
+
+
+def warn(ticket, now=None):
+    """Tell whoever has the ticket, else the members of its department, which
+    targets are near. Returns what check_warnings does."""
+    from apps.notifications.email import email_sla_warning
+    from apps.notifications.service import notify
+    from apps.tenancy.access import staff_of
+    from apps.tickets.services import record_system_event
+
+    # Marked and told together, or neither.
+    with transaction.atomic():
+        warned = check_warnings(ticket, now)
+        if not warned:
+            return warned
+        for kind, percent in warned.items():
+            record_system_event(ticket, None, f"SLA {kind} target {percent}% used")
+        staff = staff_of(ticket.organization).filter(is_active=True)
+        people = staff.filter(Q(pk=ticket.assigned_to_id) | Q(managed_tickets=ticket))
+        if not people and ticket.department_id:
+            people = staff.filter(departments=ticket.department_id)
+        schedule = applicable_schedule(ticket)
+        zone = schedule.zone() if schedule else timezone.get_current_timezone()
+        dues = {"response": ticket.first_response_due, "resolution": ticket.resolution_due}
+        targets = [
+            # As text: a template would show it in the server's zone.
+            {
+                "kind": kind,
+                "percent": percent,
+                "due": f"{dues[kind].astimezone(zone):%d %B %Y, %H:%M} ({zone})",
+            }
+            for kind, percent in warned.items()
+        ]
+        names = " and ".join(warned)
+        notify(people, f"The SLA {names} target of “{ticket.title}” is near", ticket=ticket)
+        email_sla_warning(ticket, people, targets)
+    return warned
 
 
 def escalate(ticket, kinds):

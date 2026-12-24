@@ -40,8 +40,10 @@ class EmptyDatabaseWidgetTests(TestCase):
                 self.assertEqual(payload["data"]["tone"], "muted", kind)
                 validate_payload("stat", payload["data"])
                 continue
-            self.assertEqual(payload["shape"], spec["shape"], kind)
-            validate_payload(spec["shape"], payload["data"])
+            # Without the CRM, its widgets say so on a tile.
+            shape = "stat" if spec.get("needs") == "crm" else spec["shape"]
+            self.assertEqual(payload["shape"], shape, kind)
+            validate_payload(shape, payload["data"])
 
     def test_list_widgets_report_their_empty_message_on_an_empty_database(self):
         for kind in ("ticket_list", "needs_attention", "my_work"):

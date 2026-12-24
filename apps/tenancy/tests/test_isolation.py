@@ -108,6 +108,7 @@ ROWS = {
     "crm:contact_create": lambda t: [t.org_b.slug],
     "crm:contact_detail": lambda t: [t.theirs.created_by_id],
     "crm:contact_edit": lambda t: [t.theirs.created_by_id],
+    "console:approver_set": lambda t: [t.theirs.created_by_id],
     "console:rule_edit": lambda t: [t.rule.pk],
     "console:rule_delete": lambda t: [t.rule.pk],
     "console:group_edit": lambda t: [t.group.pk],
@@ -216,6 +217,7 @@ LISTS = {
     "console:inbox_list": (_none, ""),
     "console:inbox_create": (_none, ""),
     "console:portal_list": (_none, ""),
+    "console:approver_list": (_none, "?q=e"),
     "console:portal_create": (_none, ""),
     "console:vigil_settings": (_none, ""),
     "console:sla_settings": (_none, ""),
@@ -393,6 +395,8 @@ class IsolationTests(OneOfEach):
         type(self.inbox_b).objects.filter(pk=self.inbox_b.pk).update(name="Beta inbox")
         type(self.kind).objects.filter(pk=self.kind.pk).update(name="Beta kind")
         self.department = Department.objects.create(organization=org, name="Beta department")
+        approver = self.person("betty", "customer", org)
+        User.objects.filter(pk=approver.pk).update(first_name="Beta", approves_in=org)
         self.ref = (self.project.key, self.issue.number)
         self.sprint = self.project.sprints.create(name="Beta sprint")
         self.page.versions.create(number=1, title="Beta page", body="x")

@@ -112,12 +112,23 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- #44: **Replies are sent as HTML too**, with links that can be clicked. The plain text stays as it was.
+- **CRM: figures** (SQSY Business). Dashboard widgets for the pipeline, win rate, monthly recurring
+  revenue, money received, overdue invoices, top clients and utilization, and report cards for
+  revenue by month and client, deals by source, contract hours and what is owed by age, each with
+  CSV. Everybody sees the companies they work for, on dashboards and reports of your own organization.
 - #53: **Approvals.** A ticket can wait until the people you choose approve it, one of
   them or all of them, with its SLA clock paused. Ask on the ticket, set it on a request
-  form, or let an automation rule ask. Approvers are staff and are told by email; nobody
+  form, or let an automation rule ask. Approvers are told by email; nobody
   approves their own request. Afterwards the ticket is open again, whatever they said.
+  Admins can let chosen customers approve too, under Settings, Approvers: they see only the
+  tickets they are asked about, without internal notes, and cannot reply.
 - #52: **Watch a ticket.** Staff can follow a ticket they are not assigned to and are
   notified of its replies.
+- #48: **A warning before an SLA target is missed.** At 75% of the time, or what the policy
+  says, whoever has the ticket is told in Jackil and by email; if nobody has it, the members
+  of its department are. A policy can also have a number of hours per month, and shows how
+  much billable time its tickets have used. `check_sla --dry-run` no longer changes tickets.
 - #48: **Holidays and a schedule for each SLA policy.** A policy can use its own working
   hours and holidays, and the SLA clock stands still on those days. Set them up under
   Settings, SLA, Manage schedules and holidays.
@@ -135,6 +146,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   accounts, makes the members of two groups agents and admins, and can switch off accounts
   of people who left. `DIRECTORY_SYNC_EVERY_MINUTES` runs it on a schedule. New
   dependency: `ldap3`. See `docs/guides/directory-sync.md`.
+- #57: **Tickets from Zammad and Freshdesk.** `manage.py import_zammad` and `import_freshdesk` read
+  tickets with their messages, notes, files, people and dates from the other help desk's API, for
+  any organization, with a dry run first. Each ticket comes once, and nobody is emailed. See
+  "Imports" in the README.
 - #57: **CSV imports.** `manage.py import_contacts` and `import_items` read a client's
   contacts and items, for any organization, with a dry run first.
 - #56: **More of the API.** Read departments, users, help center articles and items, add

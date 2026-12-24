@@ -5,7 +5,7 @@ from django import forms
 from django.db.models import Q
 
 from apps.inbox.models import Inbox
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import approvers_of, staff_of
 from apps.tenancy.forms import TenantFormMixin
 
 # Password fields we keep unchanged when the admin leaves them blank on edit.
@@ -234,6 +234,11 @@ def customfield_form_class():
     return CustomFieldForm
 
 
+def approver_label(person):
+    name = person.get_full_name() or person.username
+    return f"{name} (customer)" if person.role == "customer" else name
+
+
 def requestform_form_class():
     from apps.customfields.models import RequestForm
 
@@ -266,9 +271,9 @@ def requestform_form_class():
             # Left out, it keeps the value it has.
             self.fields["ticket_type"].required = False
             self.fields["approval_mode"].required = False
-            staff = staff_of(self.instance.organization).filter(is_active=True)
-            self.fields["approvers"].queryset = staff.order_by("username")
-            self.fields["approvers"].label_from_instance = lambda p: p.get_full_name() or p.username
+            people = approvers_of(self.instance.organization)
+            self.fields["approvers"].queryset = people.order_by("username")
+            self.fields["approvers"].label_from_instance = approver_label
             for field in self.fields.values():
                 w = field.widget
                 if isinstance(w, forms.CheckboxInput | forms.CheckboxSelectMultiple):
@@ -301,7 +306,15 @@ def sla_policy_form_class():
     class SLAPolicyForm(TenantFormMixin, forms.ModelForm):
         class Meta:
             model = SLAPolicy
-            fields = ["name", "department", "schedule", "is_default", "active"]
+            fields = [
+                "name",
+                "department",
+                "schedule",
+                "warn_at_percent",
+                "monthly_hours_allowance",
+                "is_default",
+                "active",
+            ]
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)

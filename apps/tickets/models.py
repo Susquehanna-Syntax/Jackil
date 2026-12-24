@@ -162,6 +162,9 @@ class Ticket(models.Model):
     first_responded_at = models.DateTimeField(null=True, blank=True)
     response_breached = models.BooleanField(default=False)
     resolution_breached = models.BooleanField(default=False)
+    # Somebody was told that the target is near (#48). Once for each.
+    response_warned = models.BooleanField(default=False, editable=False)
+    resolution_warned = models.BooleanField(default=False, editable=False)
     # SLA clock pausing (e.g. while Pending). sla_paused_at is set while the
     # clock is frozen; sla_paused_seconds accumulates the *working* seconds
     # banked across pause cycles, so due dates can be recomputed correctly

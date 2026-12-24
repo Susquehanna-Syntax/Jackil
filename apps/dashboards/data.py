@@ -25,6 +25,7 @@ from django.http import QueryDict
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.licensing.gates import crm_figures_for
 from apps.tenancy.access import staff_of
 from apps.tickets.filters import filter_tickets
 from apps.tickets.models import SavedView, Ticket
@@ -397,6 +398,19 @@ def report_chart(settings, user, organization):
     return payload
 
 
+def _crm(name):
+    """A widget of the CRM, which is an optional app."""
+
+    def figure(settings, user, organization):
+        from apps.crm import figures
+
+        return getattr(figures, name)(user)
+
+    return figure
+
+
+CRM_HIDDEN = {"value": 0, "label": "Only for people who work with the CRM", "tone": "muted"}
+
 DATA = {
     "stat_tile": stat_tile,
     "ticket_list": ticket_list,
@@ -412,6 +426,13 @@ DATA = {
     "my_issues": my_issues,
     "project_cost": project_cost,
     "report_chart": report_chart,
+    "crm_pipeline": _crm("pipeline"),
+    "crm_win_rate": _crm("win_rate"),
+    "crm_mrr": _crm("recurring"),
+    "crm_received": _crm("received"),
+    "crm_overdue": _crm("overdue"),
+    "crm_top_clients": _crm("top_clients"),
+    "crm_utilization": _crm("utilization"),
 }
 
 
@@ -421,6 +442,9 @@ def widget_data(kind: str, raw_settings, user, organization) -> dict:
     ``KeyError`` on unknown kind.
     """
     settings = clean_settings(kind, raw_settings)
+    # On a shared board everybody sees their own companies, or none.
+    if WIDGET_REGISTRY[kind].get("needs") == "crm" and not crm_figures_for(user, organization):
+        return envelope("stat", CRM_HIDDEN)
     data = DATA[kind](settings, user, organization)
     if kind == "report_chart":
         return data
