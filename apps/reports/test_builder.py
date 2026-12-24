@@ -96,14 +96,15 @@ class BuilderRenderTests(ReportTestCase, BuilderFormMixin):
         self.assertIn("Quiet department", body)
         self.assertIn("Urgent ones", body)
         self.assertIn('name="card-0-chart"', body)
-        self.assertIn('name="add_kind"', body)
-        self.assertIn("Pick one and save to add it.", body)
+        # A blank row for each kind that can be added.
+        self.assertIn('<template data-rb-kind="status_mix">', body)
+        self.assertIn('name="card-NEW-chart"', body)
 
     def test_kinds_you_cannot_use_are_left_out_of_the_picker(self):
         report = self.report([{"kind": "ticket_volume"}])
         body = self.client.get(self.url(report)).content.decode()
 
-        self.assertNotIn('value="cost_by_project"', body)
+        self.assertNotIn("cost_by_project", body)
         self.assertIn("Ticket volume", body)
 
     def test_report_page_shows_edit_link_to_owner_only(self):
@@ -155,25 +156,25 @@ class BuilderSaveTests(ReportTestCase, BuilderFormMixin):
             report.widgets, [{"kind": "ticket_volume", "chart": "bar", "title": "Weekly volume"}]
         )
 
-    def test_add_card_appends_and_returns_to_the_editor(self):
-        report = self.report([{"kind": "status_mix"}], owner=self.agent)
+    def test_a_new_report_is_kept_only_when_it_is_saved(self):
+        page = self.client.get("/reports/new/")
+        self.assertContains(page, "New report")
+        self.assertFalse(Report.objects.exists())
+        rows = [self.row(0, "status_mix")]
+        form = {"name": "Weekly", "range_days": "30", "card_count": "1", **rows[0]}
+        self.client.post("/reports/new/", {**form, "name": ""})
+        self.assertFalse(Report.objects.exists())
+        self.client.post("/reports/new/", form)
+        report = Report.objects.get()
+        self.assertEqual((report.name, report.owner), ("Weekly", self.agent))
+        self.assertEqual(report.widgets, [{"kind": "status_mix", "chart": "bar"}])
 
-        resp = self.client.post(
-            self.url(report),
-            self.form(
-                report,
-                rows=[self.row(0, "status_mix")],
-                add_kind="ticket_volume",
-            ),
-        )
-
-        self.assertEqual(resp.status_code, 302)
-        self.assertEqual(resp["Location"], f"/reports/{report.id}/edit/")
-        report.refresh_from_db()
-        self.assertEqual(
-            report.widgets,
-            [{"kind": "status_mix", "chart": "bar"}, {"kind": "ticket_volume"}],
-        )
+    def test_the_list_is_searched(self):
+        self.report([], name="Hours")
+        self.report([], name="Backlog")
+        found = self.client.get("/reports/", {"search": "hour"})
+        self.assertContains(found, "Hours")
+        self.assertNotContains(found, "Backlog")
 
     def test_kind_change_resets_an_unsuitable_chart(self):
         report = self.report([{"kind": "csat", "chart": "line"}], owner=self.agent)
@@ -226,13 +227,9 @@ class BuilderReorderTests(ReportTestCase, BuilderFormMixin):
         rows = [
             self.row(0, "agent_load", order=1),
             {"card-1-kind": "ticket_volume", "card-1-order": "2"},
-            {
-                "card-2-kind": "status_mix",
-                "card-2-order": "3",
-                "card-2-remove": "on",
-            },
         ]
-        resp = self.client.post(self.url(report), self.form(report, rows=rows))
+        # Three were on the page; the last one was taken off it.
+        resp = self.client.post(self.url(report), self.form(report, rows=rows, card_count="3"))
 
         self.assertEqual(resp.status_code, 302)
         report.refresh_from_db()
@@ -268,7 +265,7 @@ class BuilderInvalidTests(ReportTestCase, BuilderFormMixin):
 
         resp = self.client.post(
             self.url(report),
-            self.form(report, rows=[self.row(0, "status_mix")], add_kind="cost_by_project"),
+            self.form(report, rows=[self.row(0, "status_mix"), self.row(1, "cost_by_project")]),
         )
 
         self.assertEqual(resp.status_code, 200)

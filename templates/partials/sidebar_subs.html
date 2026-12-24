@@ -1,0 +1,7 @@
+{% load i18n %}{# The sections of an area under its name in the sidebar. Made by area_sections() in apps/console/templatetags/sections.py. #}
+{% if sections %}
+<button type="button" class="sb-sub-toggle" data-sb-sub-toggle="{{ area }}" aria-expanded="{% if open %}true{% else %}false{% endif %}" aria-controls="sb-subs-{{ area }}" aria-label="{% translate 'Show sections' %}"><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
+<div class="sb-subs" id="sb-subs-{{ area }}"{% if swap %} data-swap{% endif %}{% if not open %} hidden{% endif %}>
+  {% for t in sections %}<a class="sb-sub" href="{{ t.url }}"{% if t.active %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+</div>
+{% endif %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Quotes" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Quotes" %}</div>
+    <div class="crm-sub">{% translate "What you offered, and what they said" %}</div>
+  </div>
+  <div class="crm-buttons">
+    {% if owner %}<a href="{% url 'crm:settings' %}" class="btn btn-outline">{% translate "Settings" %}</a>{% endif %}
+    <a href="{% url 'crm:quote_new' %}" class="btn btn-lav">{% translate "New quote" %}</a>
+  </div>
+</div>
+{% include "crm/_tabs.html" %}
+<div class="crm-tools fade-in d1">{% translate "Search quotes or companies" as placeholder %}{% include "crm/_find.html" %}{% if owner %}{% include "crm/_quote_views.html" %}{% endif %}</div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_quotes.html" with quotes=page with_company=True %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}
+  <div class="empty-state"><h3>{% if q or status %}{% translate "Nothing matches" %}{% else %}{% translate "No quotes yet" %}{% endif %}</h3><p>{% if q or status %}{% translate "Try another search or filter." %}{% else %}{% translate "Write one for a company or from a deal." %}{% endif %}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

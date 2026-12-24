@@ -32,7 +32,7 @@ class EmptyDatabaseWidgetTests(TestCase):
 
     def test_every_kind_returns_a_valid_envelope_on_an_empty_database(self):
         for kind, spec in WIDGET_REGISTRY.items():
-            payload = widget_data(kind, default_settings(kind), self.agent)
+            payload = widget_data(kind, default_settings(kind), self.agent, self.agent.organization)
             self.assertEqual(payload["version"], 1, kind)
             if kind == "report_chart":
                 # No report picked yet: a muted stat that says what to pick.
@@ -40,17 +40,21 @@ class EmptyDatabaseWidgetTests(TestCase):
                 self.assertEqual(payload["data"]["tone"], "muted", kind)
                 validate_payload("stat", payload["data"])
                 continue
-            self.assertEqual(payload["shape"], spec["shape"], kind)
-            validate_payload(spec["shape"], payload["data"])
+            # Without the CRM, its widgets say so on a tile.
+            shape = "stat" if spec.get("needs") == "crm" else spec["shape"]
+            self.assertEqual(payload["shape"], shape, kind)
+            validate_payload(shape, payload["data"])
 
     def test_list_widgets_report_their_empty_message_on_an_empty_database(self):
         for kind in ("ticket_list", "needs_attention", "my_work"):
-            data = widget_data(kind, default_settings(kind), self.agent)["data"]
+            data = widget_data(kind, default_settings(kind), self.agent, self.agent.organization)[
+                "data"
+            ]
             self.assertEqual(data["items"], [], kind)
             self.assertTrue(data["empty"], kind)
 
     def test_sla_compliance_has_no_value_on_an_empty_database(self):
-        data = widget_data("sla_compliance", {}, self.agent)["data"]
+        data = widget_data("sla_compliance", {}, self.agent, self.agent.organization)["data"]
         self.assertIsNone(data["value"])
 
 
@@ -82,7 +86,7 @@ class WidgetBoundaryTests(TestCase):
         # The registry clamps range_days to its min of 7, so the one-day
         # window is reached through the data function directly.
         settings = {**default_settings("volume_trend"), "range_days": 1}
-        data = volume_trend(settings, self.agent)
+        data = volume_trend(settings, self.agent, self.agent.organization)
         self.assertEqual(data["labels"], [timezone.localdate().isoformat()])
         for series in data["series"]:
             self.assertEqual(len(series["values"]), 1, series["name"])
@@ -99,7 +103,9 @@ class WidgetBoundaryTests(TestCase):
                 resolution_due=now - timedelta(days=2),
                 resolution_breached=True,
             )
-        data = widget_data("sla_compliance", {"range_days": 30}, self.agent)["data"]
+        data = widget_data(
+            "sla_compliance", {"range_days": 30}, self.agent, self.agent.organization
+        )["data"]
         self.assertEqual(data["value"], 0.0)
         self.assertEqual(data["tone"], "bad")
         self.assertEqual(data["sub"], "2 tickets, last 30 days")
@@ -109,7 +115,7 @@ class WidgetBoundaryTests(TestCase):
     def test_agent_load_with_only_an_admin_still_returns_the_admin_row(self):
         admin = make_user("edge-admin", "admin")
         User.objects.filter(role="agent").delete()
-        data = widget_data("agent_load", {}, admin)["data"]
+        data = widget_data("agent_load", {}, admin, admin.organization)["data"]
         self.assertEqual(data["columns"], ["Agent", "Open", "Critical"])
         self.assertEqual(data["rows"], [[admin.username, 0, 0]])
 
@@ -172,13 +178,17 @@ class WidgetBoundaryTests(TestCase):
             "resolved_week": 2,
         }
         for stat, value in expected.items():
-            data = widget_data("stat_tile", {"stat": stat}, self.agent)["data"]
+            data = widget_data("stat_tile", {"stat": stat}, self.agent, self.agent.organization)[
+                "data"
+            ]
             self.assertEqual(data["value"], value, stat)
 
     # -- ticket_list --------------------------------------------------------
 
     def test_ticket_list_of_a_deleted_saved_view_says_it_no_longer_exists(self):
-        data = widget_data("ticket_list", {"saved_view": 999_999}, self.agent)["data"]
+        data = widget_data(
+            "ticket_list", {"saved_view": 999_999}, self.agent, self.agent.organization
+        )["data"]
         self.assertEqual(data["items"], [])
         self.assertEqual(
             data["empty"], "That saved view no longer exists, or is not shared with you."
@@ -201,6 +211,8 @@ class WidgetBoundaryTests(TestCase):
             resolution_due=now - timedelta(days=2),
         )
         live = self.ticket(title="Edge open overdue", status="open", resolution_due=now)
-        data = widget_data("needs_attention", {"limit": 50}, self.agent)["data"]
+        data = widget_data("needs_attention", {"limit": 50}, self.agent, self.agent.organization)[
+            "data"
+        ]
         titles = [item["title"] for item in data["items"]]
-        self.assertEqual(titles, [f"#{live.pk} Edge open overdue"])
+        self.assertEqual(titles, [f"{live.key} Edge open overdue"])

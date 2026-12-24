@@ -1,0 +1,46 @@
+{% load i18n crm_tags %}
+<div class="crm-two fade-in d2">
+  <div class="td-col">
+    <section class="form-card crm-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Next up" %}</h2>
+        <a href="{% url 'crm:follow_up_create' company.slug %}" class="btn btn-outline">{% translate "New follow-up" %}</a>
+      </div>
+      {% if tasks %}{% include "crm/_tasks.html" %}{% else %}<p class="form-card-hint">{% translate "Nothing planned." %}</p>{% endif %}
+    </section>
+    {% if deals %}<section class="form-card">
+      <div class="crm-card-head"><h2 class="form-card-title">{% translate "Deals you could win" %}</h2><a href="{% url 'crm:company_topic' company.slug 'deals' %}" data-swap>{% translate "See all" %}</a></div>
+      <ul class="crm-peek">{% for deal in deals %}<li><span><a href="{% url 'crm:deal_detail' deal.pk %}">{{ deal.title }}</a> {% include "crm/_stage.html" with stage=deal.stage %}</span><span>{% include "crm/_amounts.html" with one_time=deal.amount_one_time monthly=deal.amount_monthly %}</span></li>{% endfor %}</ul>
+    </section>{% endif %}
+    {% if unpaid %}<section class="form-card">
+      <div class="crm-card-head"><h2 class="form-card-title">{% translate "Invoices not paid" %}</h2><a href="{% url 'crm:company_topic' company.slug 'invoices' %}" data-swap>{% translate "See all" %}</a></div>
+      <ul class="crm-peek">{% for invoice in unpaid %}<li><span><a href="{% url 'crm:invoice_detail' invoice.pk %}">{{ invoice.name }}</a> {% include "crm/_invoice_status.html" %}</span><span>{{ invoice.balance|money }}</span></li>{% endfor %}</ul>
+    </section>{% endif %}
+  </div>
+  <div class="td-col">
+    {% if contracts %}<section class="form-card">
+      <div class="crm-card-head"><h2 class="form-card-title">{% translate "Agreed each month" %}</h2><a href="{% url 'crm:company_topic' company.slug 'contracts' %}" data-swap>{% translate "See all" %}</a></div>
+      <ul class="crm-peek">{% for contract in contracts %}<li><span class="crm-grow"><a href="{% url 'crm:contract_detail' contract.pk %}">{{ contract.title }}</a>{% if contract.usage %}{% include "crm/_usage.html" with usage=contract.usage %}{% endif %}</span></li>{% endfor %}</ul>
+    </section>{% endif %}
+    <section class="form-card">
+      <div class="crm-card-head"><h2 class="form-card-title">{% translate "People" %}</h2><a href="{% url 'crm:company_topic' company.slug 'people' %}" data-swap>{% translate "See all" %}</a></div>
+      {% if people %}<ul class="crm-peek">{% for person in people %}<li><span><a href="{% url 'crm:contact_detail' person.pk %}">{{ person.get_full_name|default:person.username }}</a>{% if person.crm_contact.job_title %}<span class="crm-sub">{{ person.crm_contact.job_title }}</span>{% endif %}</span>{% if person.crm_contact.primary %}<span class="pill tc-lav">{% translate "Primary" %}</span>{% endif %}</li>{% endfor %}</ul>
+      {% else %}<p class="form-card-hint">{% translate "Nobody here yet. Someone who emails the help desk shows up too." %}</p>{% endif %}
+    </section>
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Details" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Account owner" %}</dt><dd>{% if profile.account_owner %}{{ profile.account_owner.get_full_name|default:profile.account_owner.username }}{% else %}—{% endif %}</dd>
+        {% if profile.website %}<dt>{% translate "Website" %}</dt><dd><a href="{{ profile.website }}" target="_blank" rel="noopener noreferrer">{{ profile.website }}</a></dd>{% endif %}
+        {% if profile.phone %}<dt>{% translate "Phone" %}</dt><dd>{{ profile.phone }}</dd>{% endif %}
+        <dt>{% translate "Team" %}</dt><dd>{% for person in team %}{{ person.get_full_name|default:person.username }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</dd>
+        <dt>{% translate "Payment terms" %}</dt><dd>{% blocktranslate count days=profile.payment_terms_days %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</dd>
+        {% if profile.hourly_rate is not None %}<dt>{% translate "Hourly rate" %}</dt><dd>{{ profile.hourly_rate|money }}</dd>{% endif %}
+        {% if profile.billing_email %}<dt>{% translate "Invoices go to" %}</dt><dd>{{ profile.billing_email }}</dd>{% endif %}
+        {% if profile.address or profile.city %}<dt>{% translate "Address" %}</dt><dd>{{ profile.address }}<br>{{ profile.city }} {{ profile.region }} {{ profile.postal_code }}<br>{{ profile.country }}</dd>{% endif %}
+        {% if profile.tax_id %}<dt>{% translate "Tax ID" %}</dt><dd>{{ profile.tax_id }}</dd>{% endif %}
+      </dl>
+    </section>
+    {% if profile.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ profile.notes|linebreaks }}</section>{% endif %}
+  </div>
+</div>

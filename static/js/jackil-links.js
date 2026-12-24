@@ -14,6 +14,11 @@ const LINKS_DEFAULT_RELATION = 'relates_to';
 //: recognises both forms.
 const LINKS_URL_SHAPE = /^https?:\/\//;
 
+//: An href from Vigil is used only when it's an http(s) URL or a single-slash
+//: path — the server applies the same rule in apps/vigil/urls_safe.py, so a
+//: chip never points at another scheme.
+const SAFE_HREF = /^(https?:\/\/|\/(?!\/))/;
+
 //: One dialog for every panel on the page: it is rebuilt per open, so pages
 //: with several panels don't each get their own copy of the same form.
 const JackilLinks = {
@@ -93,7 +98,7 @@ const JackilLinks = {
     const pastel = LINKS_TONE_PASTEL[other.tone] || '';
     if (pastel) classes.push('tc-' + pastel);
     if (other.available === false) classes.push('unavailable');
-    const titled = other.url
+    const titled = SAFE_HREF.test(other.url || '')
       ? '<a href="' + escAttr(other.url) + '">' + escHtml(name) + '</a>'
       : '<span>' + escHtml(name) + '</span>';
     return '<span class="' + classes.join(' ') + '" data-link-id="' + escAttr(link.link_id) + '">'
@@ -367,7 +372,7 @@ const JackilLinks = {
       + (t.excerpt ? '<p class="lp-excerpt">' + escHtml(t.excerpt) + '</p>' : '')
       + (facts ? '<div class="lp-facts">' + facts + '</div>' : '')
       + (linked ? '<div class="lp-also"><span class="lp-also-label">Already linked</span>' + linked + '</div>' : '')
-      + (t.url && /^(https?:\/\/|\/(?!\/))/.test(t.url) ? '<a class="lp-open" href="' + escAttr(t.url) + '" target="_blank" rel="noopener">Open in a new tab</a>' : '')
+      + (t.url && SAFE_HREF.test(t.url) ? '<a class="lp-open" href="' + escAttr(t.url) + '" target="_blank" rel="noopener">Open in a new tab</a>' : '')
       + '</div>';
   },
 

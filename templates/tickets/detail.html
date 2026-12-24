@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load links_tags sla_tags local_time %}
+{% load static links_tags sla_tags local_time tickets_tags i18n %}
 
-{% block title %}Ticket #{{ ticket.pk }} — Jackil{% endblock %}
+{% block title %}{% blocktranslate with number=ticket.display_key %}Ticket {{ number }}{% endblocktranslate %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
   <a href="{% url 'tickets:ticket_list' %}" class="btn btn-ghost" style="margin-bottom: 24px;">
-    &larr; Back to Tickets
+    &larr; {% translate "Back to Tickets" %}
   </a>
 <div class="td-layout{% if user.role == "customer" %} td-solo{% endif %}">
   <div class="ticket-detail-header td-head">
@@ -16,6 +16,7 @@
     </div>
     {% else %}
     <div style="display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+      <span class="tag">{{ ticket.get_ticket_type_display }}</span>
       <span class="tag tag-{{ ticket.priority }}">{{ ticket.get_priority_display }}</span>
       <span class="tag tag-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
     </div>
@@ -24,8 +25,13 @@
     <div class="ticket-detail-meta">
       <span>
         <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="12" r="4"/></svg>
-        {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
+        {% user_display ticket.created_by %}
       </span>
+      {% if ticket.logged_by and ticket.logged_by_id != ticket.created_by_id %}
+      <span>
+        {% translate "Logged by" %} {% user_display ticket.logged_by %}
+      </span>
+      {% endif %}
       <span>
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         {{ ticket.created_at|date:"F d, Y" }}
@@ -39,7 +45,7 @@
             {{ u.get_full_name|default:u.username }}
           </span>
           {% empty %}
-          <span style="color: var(--text-3);">Unassigned</span>
+          <span style="color: var(--text-3);">{% translate "Unassigned" %}</span>
           {% endfor %}
         </span>
       </span>
@@ -49,7 +55,7 @@
         {% for u in ticket.assigned_users.all %}
           {{ u.get_full_name|default:u.username }}{% if not forloop.last %}, {% endif %}
         {% empty %}
-          Unassigned
+          {% translate "Unassigned" %}
         {% endfor %}
       </span>
       {% endif %}
@@ -76,53 +82,67 @@
   {% endwith %}
   </div>
   <div class="td-col td-main">
+  {% if ticket.merged_into_id %}
+  <div class="form-card ticket-merged">
+    {% if merged_link %}
+    {% translate "Merged into" %} <a href="{% url 'tickets:ticket_detail' merged_link.pk %}">{{ merged_link.display_key }}</a>. {% translate "The conversation goes on there." %}
+    {% else %}
+    {% translate "This request goes on in another ticket. Answer one of our emails about it, or open a new ticket." %}
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if can_manage %}<p class="ticket-viewers" id="ticket_viewers" data-url="{% url 'tickets:ticket_presence' ticket.pk %}" data-one="{% translate "{names} is also viewing" %}" data-many="{% translate "{names} are also viewing" %}" role="status" hidden></p>{% endif %}
+  {% if approvals %}{% include "tickets/_approvals.html" %}{% endif %}
 
   {% if rating %}
   <div class="csat-card rated">
     <div class="csat-stars">{% for i in "12345" %}<span class="csat-star{% if forloop.counter <= rating.score %} on{% endif %}">★</span>{% endfor %}</div>
-    <div class="csat-label">{% if request.user.id == ticket.created_by_id %}You rated{% else %}Customer rated{% endif %} this {{ rating.score }}/5{% if rating.comment %} — “{{ rating.comment }}”{% endif %}</div>
+    <div class="csat-label">{% if request.user.id == ticket.created_by_id %}{% blocktranslate with score=rating.score %}You rated this {{ score }}/5{% endblocktranslate %}{% else %}{% blocktranslate with score=rating.score %}Customer rated this {{ score }}/5{% endblocktranslate %}{% endif %}{% if rating.comment %} — “{{ rating.comment }}”{% endif %}</div>
   </div>
   {% elif can_rate %}
   <form method="post" action="{% url 'tickets:ticket_rate' ticket.pk %}" class="csat-card" id="csat_form">
     {% csrf_token %}
-    <div class="csat-prompt">How was your support experience?</div>
+    <div class="csat-prompt">{% translate "How was your support experience?" %}</div>
     <div class="csat-stars csat-input" id="csat_stars">
       {% for i in "12345" %}<button type="button" class="csat-star" data-score="{{ forloop.counter }}">★</button>{% endfor %}
     </div>
     <input type="hidden" name="score" id="csat_score" value="">
     <input type="text" name="comment" class="form-input" placeholder="Add a comment (optional)" style="margin-top:12px;">
-    <button type="submit" class="btn btn-mint" style="margin-top:12px;">Submit rating</button>
+    <button type="submit" class="btn btn-mint" style="margin-top:12px;">{% translate "Submit rating" %}</button>
   </form>
   {% endif %}
 
 <div class="td-conversation">
   <div class="section-heading">
     <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-    Conversation ({{ messages_thread|length }})
+    {% blocktranslate with total=messages_thread|length %}Conversation ({{ total }}){% endblocktranslate %}
   </div>
 
   <div class="msg-thread">
   {% for m in messages_thread %}
     {% if m.kind == "system" %}
     <div class="msg-system">
-      <span>{{ m.body }} · {% local_time m.created_at "short" %}</span>
+      <span>{{ m.body }} · {% local_time m.created_at "short" %}</span>{% if m.email_status == "failed" %} <span class="msg-badge msg-badge-failed">{% translate "Delivery failed" %}</span>{% endif %}
     </div>
     {% else %}
     <div class="msg{% if m.kind == 'note' %} msg-note{% endif %}{% if m.is_email %} msg-email{% endif %} fade-in">
       <div class="msg-header">
         <span class="msg-author">
           <span class="avatar-sm" style="background: var(--{% if m.author %}{{ m.author.avatar_color|default:'lavender' }}{% else %}s4{% endif %}); margin-right: 8px; overflow: hidden;">{% if m.author %}{% if m.author.avatar %}<img src="{{ m.author.avatar }}" alt="" style="width:100%;height:100%;object-fit:cover;">{% else %}{{ m.author.avatar_initials }}{% endif %}{% else %}@{% endif %}</span>
-          {{ m.author_display }}
+          {% message_author m orphaned_message_ids %}
           {% if m.kind == "note" %}<span class="msg-badge msg-badge-note">
             <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-            Internal note</span>{% endif %}
-          {% if m.kind == "incoming_email" %}<span class="msg-badge msg-badge-email">↓ Email in</span>{% endif %}
-          {% if m.kind == "outgoing_email" %}<span class="msg-badge msg-badge-email">↑ Email out</span>
-            {% if m.email_status == "failed" %}<span class="msg-badge msg-badge-failed">Delivery failed</span>{% endif %}{% endif %}
-          {% if m.author.role == "agent" %}<span class="msg-role msg-role-agent">Support</span>{% elif m.author.role == "admin" %}<span class="msg-role msg-role-admin">Admin</span>{% endif %}
+            {% translate "Internal note" %}</span>{% if m.from_email %}<span class="msg-badge msg-badge-email">↓ {% translate "Email in, sender not verified" %}</span>{% endif %}{% endif %}
+          {% if m.kind == "incoming_email" %}<span class="msg-badge msg-badge-email">↓ {% translate "Email in" %}</span>{% endif %}
+          {% if m.kind == "outgoing_email" %}<span class="msg-badge msg-badge-email">↑ {% translate "Email out" %}</span>
+            {% if m.email_status == "failed" %}<span class="msg-badge msg-badge-failed">{% translate "Delivery failed" %}</span>{% endif %}{% endif %}
+          {% if m.kind == "reply" and m.email_status == "failed" and user.role != "customer" %}<span class="msg-badge msg-badge-failed">{% translate "Delivery failed" %}</span>{% endif %}
+          {% if m.kind == "incoming_email" %}{# From is easily forged: no staff badge #}{% elif m.author.role == "agent" %}<span class="msg-role msg-role-agent">{% translate "Support" %}</span>{% elif m.author.role == "admin" %}<span class="msg-role msg-role-admin">{% translate "Admin" %}</span>{% endif %}
         </span>
         <span class="msg-time">{% local_time m.created_at %}</span>
       </div>
+      {% if m.cc %}<div class="msg-recipients">{% translate "CC" %}: {{ m.cc }}</div>{% endif %}
+      {% if m.bcc and can_post_internal %}<div class="msg-recipients">{% translate "BCC" %}: {{ m.bcc }}</div>{% endif %}
       <div class="msg-body">{{ m.body|linebreaks }}</div>
       {% with atts=m.attachments.all %}
       {% if atts %}
@@ -140,48 +160,73 @@
     </div>
     {% endif %}
   {% empty %}
-    <div class="msg-empty">No messages yet. Start the conversation below.</div>
+    <div class="msg-empty">{% if can_reply %}{% translate "No messages yet. Start the conversation below." %}{% else %}{% translate "No messages yet." %}{% endif %}</div>
   {% endfor %}
   </div>
 
+  {% if can_reply and not ticket.merged_into_id %}
   <form method="post" enctype="multipart/form-data" class="composer" id="composer">
     {% csrf_token %}
     <input type="hidden" name="action" value="message">
     {% if can_post_internal %}
     <div class="composer-tabs">
       <label class="composer-tab active" data-kind="reply">
-        <input type="radio" name="message_kind" value="reply" checked> Reply
+        <input type="radio" name="message_kind" value="reply" checked> {% translate "Reply" %}
       </label>
       <label class="composer-tab" data-kind="note">
         <input type="radio" name="message_kind" value="note">
         <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-        Internal note
+        {% translate "Internal note" %}
       </label>
     </div>
     {% else %}
     <input type="hidden" name="message_kind" value="reply">
     {% endif %}
     <textarea name="body" class="form-textarea composer-input" rows="3" placeholder="Write a reply…"></textarea>
+    <div class="composer-recipients">
+      <label>{% translate "CC" %} <input type="email" multiple name="cc" class="form-input" value="{{ ticket.cc }}"></label>
+      {% if can_post_internal %}<label>{% translate "BCC" %} <input type="email" multiple name="bcc" class="form-input"></label>{% endif %}
+    </div>
+    {% if copied_only %}
+    <p class="msg-recipients" id="copied_only">
+      {% blocktranslate %}Copied on the email but not added: {{ copied_only }}. A sender can be forged, so add only people who should read the replies.{% endblocktranslate %}
+      <button type="button" class="btn btn-outline btn-sm" id="add_copied" data-addresses="{{ copied_only }}">{% translate "Add to CC" %}</button>
+    </p>
+    {% endif %}
+    <div class="composer-does" id="composer_does"></div>
     <div class="composer-footer">
       <label class="composer-attach">
         <svg viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-        Attach files
+        {% translate "Attach files" %}
         <input type="file" name="attachments" id="composer_files" multiple hidden>
       </label>
       {% if can_post_internal %}
-      <div class="composer-macros">
-        <button type="button" class="composer-attach" id="macro_btn">
+      <div>
+        <button type="button" class="composer-attach" id="macro_btn" data-macro-list-url="{% url 'tickets:macro_list' %}" data-macro-render-url="{% url 'tickets:macro_render' %}" data-ticket-id="{{ ticket.pk }}">
           <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-          Macros
+          {% translate "Macros" %}
         </button>
-        <div class="macro-menu" id="macro_menu" hidden></div>
       </div>
       {% endif %}
       <span class="composer-filenames" id="composer_filenames"></span>
-      <button type="submit" class="btn btn-lav composer-send" id="composer_send">Send Reply</button>
+      <button type="submit" class="btn btn-lav composer-send" id="composer_send">{% translate "Send Reply" %}</button>
     </div>
   </form>
+  {% endif %}
 </div>
+  {% if history %}
+  <details class="form-card ticket-history" style="margin-top: 14px;">
+    <summary class="form-card-title">History</summary>
+    {% for event in history %}
+    <div class="form-card-hint">
+      {% if event.actor %}{{ event.actor.get_full_name|default:event.actor.username }}{% else %}System{% endif %}
+      changed {{ event.get_kind_display|lower }} {{ event.field }}:
+      {{ event.old_value|default:"(none)" }} to {{ event.new_value|default:"(none)" }}
+      &middot; {% local_time event.created_at "short" %}
+    </div>
+    {% endfor %}
+  </details>
+  {% endif %}
   </div>
   <aside class="td-col td-side">
     {% if user.role != "customer" %}
@@ -189,12 +234,20 @@
       <div class="ticket-detail-actions">
         <button type="button" class="btn btn-lav" id="manage_trigger">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-          Manage Ticket
+          {% translate "Manage Ticket" %}
         </button>
         {% if escalate_projects %}
-        <button type="button" class="btn btn-outline" data-modal-open="escalate_modal">Escalate to project</button>
+        <button type="button" class="btn btn-outline" data-modal-open="escalate_modal">{% translate "Escalate to project" %}</button>
         {% endif %}
-        {% if can_edit %}<a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">Edit ticket</a>{% endif %}
+        {% if possible_approvers %}
+        <button type="button" class="btn btn-outline" data-modal-open="approval_modal">{% translate "Ask for approval" %}</button>
+        {% endif %}
+        {% if can_edit %}<a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">{% translate "Edit ticket" %}</a>{% endif %}
+        <form method="post" action="{% url 'tickets:ticket_watch' ticket.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline">{% if is_watching %}{% translate "Unwatch" %}{% else %}{% translate "Watch" %}{% endif %}</button>
+          <span class="form-card-hint">{% blocktranslate count n=watcher_count %}{{ n }} watcher{% plural %}{{ n }} watchers{% endblocktranslate %}</span>
+        </form>
       </div>
   {% if can_manage %}
   <div class="sla-row">
@@ -203,12 +256,12 @@
     {% if ticket.due_at %}
     <span class="sla-badge sla-due">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-      Due {% local_time ticket.due_at "short" %}
+      {% translate "Due" %} {% local_time ticket.due_at "short" %}
     </span>
     {% endif %}
   </div>
   {% endif %}
-  {% if user.role != "customer" and ticket.tags %}
+  {% if user.role != "customer" and ticket.tag_list %}
   <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px;">
     {% for tag in ticket.tag_list %}
     <span style="font-size: 11px; color: var(--text-3); background: var(--s2); padding: 3px 10px; border-radius: 14px;">{{ tag }}</span>
@@ -217,13 +270,59 @@
   {% endif %}
     </div>
     {% elif can_edit %}
-    <div class="ticket-detail-actions"><a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">Edit ticket</a></div>
+    <div class="ticket-detail-actions"><a href="{% url 'tickets:ticket_edit' ticket.pk %}" class="btn btn-outline">{% translate "Edit ticket" %}</a></div>
     {% endif %}
+    {% if crm_company %}
+    <div class="form-card">
+      <div class="form-card-title">{% translate "Company" %}</div>
+      <a href="{% url 'crm:company_detail' crm_company.organization.slug %}">{{ crm_company.organization.name }}</a>
+      {% include "crm/_status.html" with profile=crm_company %}
+    </div>
+    {% endif %}
+    {% if can_log_time %}
+    <div class="form-card time-card" style="margin-top: 14px;">
+      <div class="form-card-title">Time</div>
+      <div class="form-card-hint">{{ time_total_minutes }} minutes logged, {{ time_billable_minutes }} billable.</div>
+      {% if running_timer %}
+      <div class="form-card-hint">
+        {% if running_timer.ticket_id == ticket.pk %}Running for{% else %}Your timer is running on {{ running_timer.ticket.display_key }} for{% endif %} {{ running_timer.started_at|timesince }}.
+      </div>
+      <form method="post" action="{% url 'timetracking:timer-stop' running_timer.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-peach btn-sm">Stop timer</button>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'timetracking:timer-start' ticket.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-mint btn-sm">Start timer</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{% url 'timetracking:ticket-time-add' ticket.pk %}" class="time-form">
+        {% csrf_token %}
+        {{ time_form.as_p }}
+        <button type="submit" class="btn btn-lav btn-sm">Log time</button>
+      </form>
+      {% for entry in time_entries %}
+      <div class="form-card-hint">
+        {{ entry.entry_date|date:"M j, Y" }} &middot; {{ entry.user.username }} &middot;
+        {% if entry.is_running %}running{% else %}{{ entry.minutes }} min{% endif %}{% if not entry.billable %}, not billable{% endif %}
+        {% if entry.note %}&middot; {{ entry.note }}{% endif %}
+        {% if entry.can_delete %}
+        <form method="post" action="{% url 'timetracking:ticket-time-delete' entry.pk %}" style="display:inline;" data-danger data-confirm="Delete this time entry?">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if can_manage %}{% include "tickets/_related.html" %}{% endif %}
     {% links_panel "ticket" ticket.pk %}
   {% if suggestions %}
   <div class="form-card suggested-articles">
-    <div class="form-card-title">Suggested articles</div>
-    <div class="form-card-hint">Pages in the wiki that look like this ticket.</div>
+    <div class="form-card-title">{% translate "Suggested articles" %}</div>
+    <div class="form-card-hint">{% translate "Pages in the wiki that look like this ticket." %}</div>
     {% for page in suggestions %}
     <div class="suggested-article">
       <a href="{{ page.get_absolute_url }}" class="suggested-article-title">{{ page.title }}</a>
@@ -232,9 +331,9 @@
       <button type="button" class="btn btn-outline btn-sm insert-article-link"
               data-insert-article
               data-article-title="{{ page.title }}"
-              data-article-url="{{ page.permalink }}">Insert link</button>
+              data-article-url="{{ page.permalink }}">{% translate "Insert link" %}</button>
       {% else %}
-      <span class="tag tc-lav">Internal</span>
+      <span class="tag tc-lav">{% translate "Internal" %}</span>
       {% endif %}
     </div>
     {% endfor %}
@@ -245,54 +344,6 @@
 </div>
 
 
-{% if can_rate and not rating %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  const stars = document.querySelectorAll('#csat_stars .csat-star');
-  const scoreInput = document.getElementById('csat_score');
-  stars.forEach(function(star) {
-    star.addEventListener('click', function() {
-      const s = parseInt(star.dataset.score);
-      scoreInput.value = s;
-      stars.forEach(x => x.classList.toggle('on', parseInt(x.dataset.score) <= s));
-    });
-  });
-});
-</script>
-{% endif %}
-
-{% if suggestions %}
-<script>
-/* ---- Suggested articles: "Insert link" writes a Markdown link into the reply.
-   A textarea holds plain text, so nothing is HTML-escaped here; only the
-   brackets that would end the link text early are. ---- */
-(function () {
-  const composer = document.getElementById('composer');
-  const input = composer ? composer.querySelector('.composer-input') : null;
-
-  function mdLinkText(value) {
-    return String(value).replace(/([\\\[\]])/g, '\\$1');
-  }
-
-  document.querySelectorAll('[data-insert-article]').forEach(function (card) {
-    const title = mdLinkText(card.getAttribute('data-article-title') || '');
-    const url = card.getAttribute('data-article-url') || '';
-    card.addEventListener('click', function () {
-      if (!input) return;
-      const link = `[${title}](${url})`;
-      const caret = input.selectionEnd === null ? input.value.length : input.selectionEnd;
-      const before = input.value.slice(0, caret);
-      const after = input.value.slice(caret);
-      const glue = before.length && !/\s$/.test(before) ? ' ' : '';
-      input.value = before + glue + link + after;
-      input.focus();
-      const end = before.length + glue.length + link.length;
-      input.setSelectionRange(end, end);
-    });
-  });
-})();
-</script>
-{% endif %}
 {% endblock %}
 
 {% block extra_body %}
@@ -302,14 +353,14 @@ document.addEventListener('DOMContentLoaded', function() {
     <form method="post" action="{% url 'projects:escalate' ticket.pk %}">
       {% csrf_token %}
       <div class="modal-header">
-        <div class="modal-title">Escalate ticket #{{ ticket.pk }}</div>
+        <div class="modal-title">{% blocktranslate with number=ticket.display_key %}Escalate ticket {{ number }}{% endblocktranslate %}</div>
         <button class="modal-close" type="button" data-modal-close>
           <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div style="padding: 16px 24px;">
         <div class="form-group">
-          <label class="form-label" for="escalate_project">Project</label>
+          <label class="form-label" for="escalate_project">{% translate "Project" %}</label>
           <select name="project" id="escalate_project" class="form-select">
             {% for project in escalate_projects %}
             <option value="{{ project.key }}">{{ project.key }} — {{ project.name }}</option>
@@ -317,21 +368,53 @@ document.addEventListener('DOMContentLoaded', function() {
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label" for="escalate_type">Type</label>
+          <label class="form-label" for="escalate_type">{% translate "Type" %}</label>
           <select name="type" id="escalate_type" class="form-select">
-            <option value="task" selected>Task</option>
-            <option value="story">Story</option>
-            <option value="bug">Bug</option>
+            <option value="task" selected>{% translate "Task" %}</option>
+            <option value="story">{% translate "Story" %}</option>
+            <option value="bug">{% translate "Bug" %}</option>
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label" for="escalate_title">Title</label>
+          <label class="form-label" for="escalate_title">{% translate "Title" %}</label>
           <input name="title" id="escalate_title" class="form-input" value="{{ ticket.title }}">
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline" data-modal-close>Cancel</button>
-        <button type="submit" class="btn btn-lav">Create issue</button>
+        <button type="button" class="btn btn-outline" data-modal-close>{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-lav">{% translate "Create issue" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% if possible_approvers %}
+<div class="modal-overlay" id="approval_modal">
+  <div class="modal">
+    <form method="post" action="{% url 'tickets:ticket_detail' ticket.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="request_approval">
+      <div class="modal-header">
+        <div class="modal-title">{% translate "Ask for approval" %}</div>
+        <button class="modal-close" type="button" data-modal-close aria-label="{% translate "Close" %}">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <select name="approvers" multiple data-pick="here" aria-label="{% translate "Who has to approve" %}">
+        {% for person in possible_approvers %}<option value="{{ person.pk }}" data-color="{{ person.avatar_color|default:'lavender' }}" data-note="{% if person.role == "customer" %}{% translate "Customer" %}{% if person.email %} · {{ person.email }}{% endif %}{% else %}{% firstof person.department person.email %}{% endif %}">{% firstof person.get_full_name person.username %}</option>
+        {% endfor %}
+      </select>
+      <div class="approval-ask">
+        <p class="form-card-hint">{% translate "The ticket waits, with its SLA clock paused, until they answer." %}</p>
+        <label class="form-label" for="approval_mode">{% translate "How many have to approve" %}</label>
+        <select name="approval_mode" id="approval_mode" class="form-select">
+          <option value="any">{% translate "One of them is enough" %}</option>
+          <option value="all">{% translate "Everybody has to approve" %}</option>
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-modal-close>{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-lav">{% translate "Ask" %}</button>
       </div>
     </form>
   </div>
@@ -343,256 +426,59 @@ document.addEventListener('DOMContentLoaded', function() {
     {% csrf_token %}
     <input type="hidden" name="action" value="manage">
     <div class="modal-header">
-      <div class="modal-title">Manage Ticket #{{ ticket.pk }}</div>
-      <button class="modal-close" id="manage_close" type="button">
+      <div class="modal-title">{% blocktranslate with number=ticket.display_key %}Manage Ticket {{ number }}{% endblocktranslate %}</div>
+      <button class="modal-close" type="button" data-modal-close aria-label="{% translate "Close" %}">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="modal-search">
-      <input type="text" id="modal_search" placeholder="Search to assign..." autocomplete="off">
-    </div>
-    <div class="modal-selected-tags" id="selected_tags"></div>
-    <div class="modal-body" id="search_results">
-      <div class="modal-empty">Type to search team members...</div>
-    </div>
+    {# Empty first: with nobody chosen a select sends nothing at all. #}
+    <input type="hidden" name="assigned_users" value="">
+    <select name="assigned_users" multiple data-pick="here" data-url="{% url 'tickets:user_search' %}?q=" aria-label="{% translate "Assigned to" %}">
+      {% for person in ticket.assigned_users.all %}<option value="{{ person.pk }}" selected data-color="{{ person.avatar_color|default:'lavender' }}">{% firstof person.get_full_name person.username %}</option>
+      {% endfor %}
+    </select>
     <div style="padding: 16px 24px; border-top: 1px solid var(--s3);">
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
         <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label" for="modal_priority">Priority</label>
+          <label class="form-label" for="modal_priority">{% translate "Priority" %}</label>
           <select name="priority" id="modal_priority" class="form-select">
-            <option value="low" {% if ticket.priority == "low" %}selected{% endif %}>Low</option>
-            <option value="medium" {% if ticket.priority == "medium" %}selected{% endif %}>Medium</option>
-            <option value="high" {% if ticket.priority == "high" %}selected{% endif %}>High</option>
-            <option value="critical" {% if ticket.priority == "critical" %}selected{% endif %}>Critical</option>
+            <option value="low" {% if ticket.priority == "low" %}selected{% endif %}>{% translate "Low" %}</option>
+            <option value="medium" {% if ticket.priority == "medium" %}selected{% endif %}>{% translate "Medium" %}</option>
+            <option value="high" {% if ticket.priority == "high" %}selected{% endif %}>{% translate "High" %}</option>
+            <option value="critical" {% if ticket.priority == "critical" %}selected{% endif %}>{% translate "Critical" %}</option>
           </select>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label" for="modal_status">Status</label>
+          <label class="form-label" for="modal_status">{% translate "Status" %}</label>
           <select name="status" id="modal_status" class="form-select">
-            <option value="open" {% if ticket.status == "open" %}selected{% endif %}>Open</option>
-            <option value="in_progress" {% if ticket.status == "in_progress" %}selected{% endif %}>In Progress</option>
-            <option value="pending" {% if ticket.status == "pending" %}selected{% endif %}>Pending</option>
-            <option value="resolved" {% if ticket.status == "resolved" %}selected{% endif %}>Resolved</option>
-            <option value="closed" {% if ticket.status == "closed" %}selected{% endif %}>Closed</option>
+            {% for value, label in ticket.status_options %}
+            <option value="{{ value }}" {% if ticket.status == value %}selected{% endif %}>{% translate label %}</option>
+            {% endfor %}
           </select>
         </div>
       </div>
       <div class="form-group" style="margin-top: 16px; margin-bottom: 0;">
-        <label class="form-label" for="modal_due">Due date</label>
+        <label class="form-label" for="modal_due">{% translate "Due date" %}</label>
         <input type="datetime-local" name="due_at" id="modal_due" class="form-input"
                value="{% if ticket.due_at %}{{ ticket.due_at|date:'Y-m-d\TH:i' }}{% endif %}">
       </div>
     </div>
-    <input type="hidden" name="assigned_users" id="assigned_users_input" value="">
     <div class="modal-footer">
-      <button class="btn btn-outline" id="manage_cancel" type="button">Cancel</button>
+      {% if ticket.status != "resolved" %}
+      <button class="btn btn-outline" type="submit" name="resolve" value="1">Resolve</button>
+      {% endif %}
+      {% if ticket.status != "closed" %}
+      <button class="btn btn-ghost" type="submit" name="close" value="1">Close</button>
+      {% endif %}
+      <button class="btn btn-outline" type="button" data-modal-close>{% translate "Cancel" %}</button>
       <button class="btn btn-mint" type="submit">
         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-        Save Changes
+        {% translate "Save Changes" %}
       </button>
     </div>
     </form>
   </div>
 </div>
 
-<script>
-// Names, departments and macro text are user-controlled: escape before innerHTML.
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
-    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c];
-  });
-}
-document.addEventListener('DOMContentLoaded', function() {
-  const trigger = document.getElementById('assign_trigger');
-  const manageTrigger = document.getElementById('manage_trigger');
-  const closeBtn = document.getElementById('manage_close');
-  const cancelBtn = document.getElementById('manage_cancel');
-  const searchInput = document.getElementById('modal_search');
-  const resultsEl = document.getElementById('search_results');
-  const tagsEl = document.getElementById('selected_tags');
-  const hiddenInput = document.getElementById('assigned_users_input');
-
-  let selectedIds = new Set();
-  let allUsers = [];
-
-  function openManage(triggerEl) {
-    selectedIds.clear();
-    {% for u in ticket.assigned_users.all %}
-    selectedIds.add({{ u.pk }});
-    {% endfor %}
-    updateTags();
-    searchInput.value = '';
-    JackilModal.open('manage_modal', triggerEl || document.activeElement);
-    searchInput.focus();
-    fetchUsers('');
-  }
-
-  function closeManage() {
-    JackilModal.close();
-  }
-
-  function updateTags() {
-    if (selectedIds.size === 0) {
-      tagsEl.innerHTML = '';
-      return;
-    }
-    let html = '';
-    selectedIds.forEach(function(id) {
-      const user = allUsers.find(u => u.pk === id);
-      if (user) {
-        const name = user.first_name || user.last_name || user.username;
-        html += '<span class="modal-selected-tag">' +
-          esc(name) +
-          '<button type="button" class="modal-selected-tag-remove" data-id="' + id + '">&times;</button>' +
-          '</span>';
-      }
-    });
-    tagsEl.innerHTML = html;
-  }
-
-
-  function updateHiddenInput() {
-    hiddenInput.value = Array.from(selectedIds).join(',');
-  }
-
-  function fetchUsers(query) {
-    fetch('{% url "tickets:user_search" %}?q=' + encodeURIComponent(query))
-      .then(function(r) { return r.json(); })
-      .then(function(data) {
-        allUsers = data.users || [];
-        renderResults();
-      });
-  }
-
-  function renderResults() {
-    if (allUsers.length === 0) {
-      resultsEl.innerHTML = '<div class="modal-empty">No team members found.</div>';
-      return;
-    }
-    let html = '';
-    allUsers.forEach(function(user) {
-      const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username;
-      const isSelected = selectedIds.has(user.pk);
-      const dept = user.department ? ' · ' + user.department : '';
-      html += '<div class="modal-user-item' + (isSelected ? ' selected' : '') + '" data-id="' + user.pk + '">' +
-        '<div class="modal-user-info">' +
-          '<div class="modal-user-avatar" style="background: var(--' + esc(user.avatar_color || 'lavender') + ');">' +
-            esc(getInitials(name)) +
-          '</div>' +
-          '<div>' +
-            '<div class="modal-user-name">' + esc(name) + '</div>' +
-            '<div class="modal-user-dept">' + esc((user.department || 'Support') + dept) + '</div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="modal-check">' +
-          '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17"/></svg>' +
-        '</div>' +
-      '</div>';
-    });
-    resultsEl.innerHTML = html;
-  }
-
-  function getInitials(name) {
-    if (!name) return '?';
-    const parts = name.split(' ');
-    if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    return name.substring(0, 2).toUpperCase();
-  }
-
-  function toggleUser(id) {
-    if (selectedIds.has(id)) {
-      selectedIds.delete(id);
-    } else {
-      selectedIds.add(id);
-    }
-    updateTags();
-    updateHiddenInput();
-    renderResults();
-  }
-
-  if (trigger) trigger.addEventListener('click', (e) => openManage(e.currentTarget));
-  if (manageTrigger) manageTrigger.addEventListener('click', (e) => openManage(e.currentTarget));
-  if (closeBtn) closeBtn.addEventListener('click', closeManage);
-  if (cancelBtn) cancelBtn.addEventListener('click', closeManage);
-
-  searchInput.addEventListener('input', function() {
-    fetchUsers(searchInput.value);
-  });
-
-  resultsEl.addEventListener('click', function(e) {
-    const item = e.target.closest('.modal-user-item');
-    if (item) {
-      toggleUser(parseInt(item.dataset.id));
-    }
-  });
-
-  tagsEl.addEventListener('click', function(e) {
-    const removeBtn = e.target.closest('.modal-selected-tag-remove');
-    if (removeBtn) {
-      toggleUser(parseInt(removeBtn.dataset.id));
-    }
-  });
-
-  updateHiddenInput();
-
-  // ── Composer: reply/note tabs + attachment filenames ──
-  const composer = document.getElementById('composer');
-  if (composer) {
-    const tabs = composer.querySelectorAll('.composer-tab');
-    const input = composer.querySelector('.composer-input');
-    const send = document.getElementById('composer_send');
-    tabs.forEach(function(tab) {
-      tab.addEventListener('click', function() {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        tab.querySelector('input[type=radio]').checked = true;
-        const isNote = tab.dataset.kind === 'note';
-        composer.classList.toggle('note-mode', isNote);
-        input.placeholder = isNote ? 'Write an internal note (only staff can see this)…' : 'Write a reply…';
-        send.textContent = isNote ? 'Add Note' : 'Send Reply';
-        send.classList.toggle('btn-lav', !isNote);
-        send.classList.toggle('btn-peach', isNote);
-      });
-    });
-    const fileInput = document.getElementById('composer_files');
-    const fileNames = document.getElementById('composer_filenames');
-    if (fileInput) {
-      fileInput.addEventListener('change', function() {
-        const names = Array.from(fileInput.files).map(f => f.name);
-        fileNames.textContent = names.length ? names.join(', ') : '';
-      });
-    }
-
-    // Macro picker
-    const macroBtn = document.getElementById('macro_btn');
-    const macroMenu = document.getElementById('macro_menu');
-    if (macroBtn) {
-      let loaded = false;
-      macroBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        macroMenu.hidden = !macroMenu.hidden;
-        if (!loaded) {
-          fetch('{% url "tickets:macro_list" %}').then(r => r.json()).then(data => {
-            loaded = true;
-            if (!data.macros.length) { macroMenu.innerHTML = '<div class="macro-empty">No macros yet</div>'; return; }
-            macroMenu.innerHTML = data.macros.map(m =>
-              '<button type="button" class="macro-item" data-body="' + esc(m.body) + '">' + esc(m.name) + '</button>'
-            ).join('');
-          });
-        }
-      });
-      macroMenu.addEventListener('click', function(e) {
-        const item = e.target.closest('.macro-item');
-        if (item) {
-          const body = item.dataset.body;
-          input.value = input.value ? input.value + '\n\n' + body : body;
-          macroMenu.hidden = true;
-          input.focus();
-        }
-      });
-      document.addEventListener('click', () => { macroMenu.hidden = true; });
-    }
-  }
-});
-</script>
+<script src="{% static 'js/tickets-detail.js' %}" defer></script>
 {% endblock %}

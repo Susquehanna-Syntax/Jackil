@@ -190,7 +190,7 @@ class AttachmentDownloadTest(TestCase):
             ],
         )
 
-    def test_attachment_download_for_staff_and_403_for_customer(self):
+    def test_a_customer_opens_only_what_a_published_guide_shows(self):
         attachment = self.attach()
         url = reverse("wiki:attachment_download", args=[attachment.pk])
 
@@ -198,7 +198,18 @@ class AttachmentDownloadTest(TestCase):
         self.assertEqual(self.client.get(url).status_code, 200)
 
         self.client.force_login(self.customer)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        page = attachment.page
+        page.is_published_to_help_center = True
+        page.save()
+        # Attached, but the guide does not show it.
+        self.assertEqual(self.client.get(url).status_code, 404)
+        page.body = f"![A cable]({url})"
+        page.save()
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
 
 
 class RelativeImageUrlTest(TestCase):
@@ -292,3 +303,13 @@ class EditorScriptTests(SimpleTestCase):
                 self.assertEqual(body.count("|"), 1, f"{label}: {spec!r} is ambiguous")
             elif "|" in spec and "\\n" not in spec:
                 self.fail(f"{label}: a bare | in {spec!r} would be read as a wrap split")
+
+
+class WikiHomeScriptTests(TestCase):
+    """The "/" shortcut moved from wiki/home.html to a static file (issue #28)."""
+
+    def test_home_loads_its_script_file(self):
+        agent = User.objects.create_user("agent5", password="x", role="agent")
+        self.client.force_login(agent)
+        resp = self.client.get(reverse("wiki:home"))
+        self.assertContains(resp, "js/wiki-home.js")

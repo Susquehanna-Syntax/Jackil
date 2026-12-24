@@ -26,6 +26,11 @@ def create_project(user, key, name, method="scrum", **fields) -> Project:
     """Admin-only project creation, with the three default columns."""
     if not is_admin(user):
         raise PermissionDenied("Only admins can create projects.")
+    return add_project(key, name, method=method, **fields)
+
+
+def add_project(key, name, method="scrum", **fields) -> Project:
+    """A project with its columns, for callers that checked who asks."""
     project = Project(key=key, name=name, method=method, **fields)
     project.clean()
     project.save()
@@ -116,6 +121,64 @@ def _unfreeze(issue) -> None:
     )
 
 
+def rename_category(user, column, category) -> int:
+    """Give one column a new category. See `recategorise_columns`."""
+    return recategorise_columns(user, column.project, {column.pk: category})
+
+
+def recategorise_columns(user, project, wanted) -> int:
+    """Apply new categories to a project's columns, all at once.
+
+    ``wanted`` maps column pk to its new category; columns left out keep
+    theirs. The result must still hold a to-do and a done column, judged on the
+    whole set so two columns can trade places in one save. Issues sitting in a
+    column that enters or leaves done are completed or reopened exactly as if
+    they had been dragged there with `move_issue`, with a "moved" event each.
+    Answers how many issues crossed the done line.
+    """
+    if not is_admin(user):
+        raise PermissionDenied("Only admins can change columns.")
+    valid = {value for value, _ in Column.CATEGORY_CHOICES}
+    with transaction.atomic():
+        columns = list(project.columns.select_for_update().order_by("order", "id"))
+        final = {column.pk: wanted.get(column.pk, column.category) for column in columns}
+        if not set(final.values()) <= valid:
+            raise ValidationError("Unknown column category.")
+        if "todo" not in final.values() or "done" not in final.values():
+            raise ValidationError("A project needs at least one to-do column and one done column.")
+        crossed = 0
+        for column in columns:
+            before, after = column.category, final[column.pk]
+            if before == after:
+                continue
+            Column.objects.filter(pk=column.pk).update(category=after)
+            column.category = after
+            entering_done = after == "done"
+            if not entering_done and before != "done":
+                continue
+            for issue in Issue.objects.filter(column=column).select_for_update().order_by("id"):
+                if entering_done:
+                    if issue.completed_at is None:
+                        issue.completed_at = timezone.now()
+                        issue.save(update_fields=["completed_at"])
+                    cost.freeze_cost(issue)
+                else:
+                    _unfreeze(issue)
+                _record(
+                    issue,
+                    "moved",
+                    user,
+                    {
+                        "from": column.pk,
+                        "to": column.pk,
+                        "from_category": before,
+                        "to_category": after,
+                    },
+                )
+                crossed += 1
+    return crossed
+
+
 def rank_between(issue, siblings, before) -> None:
     """Rank `issue` just above `before` in `siblings`, or last when None.
 
@@ -181,6 +244,20 @@ def _apply_sprint(issue, user, sprint):
         _record(issue, "sprint_added", user, {"sprint": sprint.id})
 
 
+def follow_parent_sprint(user, issue) -> Issue | None:
+    """Put a sub-task in its parent's sprint. Returns the row only when it moved."""
+    if not is_staff(user):
+        raise PermissionDenied("Only agents and admins can change sprints.")
+    if issue.type != "subtask":
+        return None
+    # A parent is never itself a sub-task, so one hop reaches the sprint to follow.
+    parent_sprint = issue.parent.sprint if issue.parent_id is not None else None
+    if issue.sprint_id == (parent_sprint.pk if parent_sprint else None):
+        return None
+    _apply_sprint(issue, user, parent_sprint)
+    return issue
+
+
 def set_points(user, issue, points) -> Issue:
     """Set story points. Sub-tasks carry none — they roll up into their parent."""
     if not is_staff(user):
@@ -195,39 +272,51 @@ def set_points(user, issue, points) -> Issue:
 
 
 def start_sprint(user, sprint, start_date, end_date) -> Sprint:
-    """Start a sprint. One active sprint per project."""
+    """Start a sprint. Only planned sprints start; one active sprint per project."""
     if not is_staff(user):
         raise PermissionDenied("Only agents and admins can start sprints.")
-    active = Sprint.objects.filter(project=sprint.project, state="active").exclude(pk=sprint.pk)
-    if active.exists():
-        raise ValidationError("This project already has an active sprint.")
-    if sprint.state == "closed":
-        raise ValidationError("A closed sprint cannot be started.")
-    sprint.state = "active"
-    sprint.start_date = start_date
-    sprint.end_date = end_date
-    sprint.started_at = timezone.now()
-    sprint.save(update_fields=["state", "start_date", "end_date", "started_at"])
-    return sprint
+    with transaction.atomic():
+        locked = Sprint.objects.select_for_update().get(pk=sprint.pk)
+        if locked.state == "closed":
+            raise ValidationError("A closed sprint cannot be started.")
+        if locked.state != "planned":
+            raise ValidationError("Only a planned sprint can be started.")
+        active = Sprint.objects.filter(project=locked.project, state="active").exclude(pk=locked.pk)
+        if active.exists():
+            raise ValidationError("This project already has an active sprint.")
+        locked.state = "active"
+        locked.start_date = start_date
+        locked.end_date = end_date
+        locked.started_at = timezone.now()
+        locked.save(update_fields=["state", "start_date", "end_date", "started_at"])
+    return locked
 
 
 def complete_sprint(user, sprint, move_open_to=None) -> Sprint:
-    """Close a sprint; open work goes to `move_open_to` or back to the backlog."""
+    """Close an active sprint; open work goes to `move_open_to` or back to the backlog."""
     if not is_staff(user):
         raise PermissionDenied("Only agents and admins can complete sprints.")
-    if move_open_to is not None:
-        if move_open_to.project_id != sprint.project_id:
-            raise ValidationError("The next sprint belongs to another project.")
-        if move_open_to.state == "closed":
-            raise ValidationError("Open work cannot move into a closed sprint.")
-    open_issues = list(sprint.issues.exclude(column__category="done"))
-    now = timezone.now()
-    sprint.state = "closed"
-    sprint.closed_at = now
-    sprint.save(update_fields=["state", "closed_at"])
-    for issue in open_issues:
-        _apply_sprint(issue, user, move_open_to)
-    return sprint
+    with transaction.atomic():
+        locked = Sprint.objects.select_for_update().get(pk=sprint.pk)
+        if locked.state == "planned":
+            raise ValidationError("A sprint that has not started cannot be completed.")
+        if locked.state == "closed":
+            raise ValidationError("This sprint is already complete.")
+        if move_open_to is not None:
+            if move_open_to.project_id != locked.project_id:
+                raise ValidationError("The next sprint belongs to another project.")
+            if move_open_to.pk == locked.pk:
+                raise ValidationError("Open work cannot move into the sprint being completed.")
+            if move_open_to.state == "closed":
+                raise ValidationError("Open work cannot move into a closed sprint.")
+        open_issues = list(locked.issues.exclude(column__category="done"))
+        now = timezone.now()
+        locked.state = "closed"
+        locked.closed_at = now
+        locked.save(update_fields=["state", "closed_at"])
+        for issue in open_issues:
+            _apply_sprint(issue, user, move_open_to)
+    return locked
 
 
 def record_event(user, issue, kind, data) -> None:

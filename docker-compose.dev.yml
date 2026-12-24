@@ -1,0 +1,64 @@
+services:
+  web:
+    build: .
+    container_name: jackil_web
+    # The checkout belongs to you, not to the image's own user.
+    user: "0"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+      - static_volume:/app/staticfiles
+    environment:
+      - JACKIL_DEBUG=1
+      - JACKIL_SECRET_KEY=dev-only-not-secret
+      # Jackil reads JACKIL_DB_HOST/JACKIL_DB_NAME/JACKIL_DB_USER/JACKIL_DB_PASSWORD/JACKIL_DB_PORT (no DATABASE_URL).
+      - JACKIL_DB_HOST=db
+      - JACKIL_ALLOWED_HOSTS=localhost,127.0.0.1
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  scheduler:
+    build: .
+    container_name: jackil_scheduler
+    # The checkout belongs to you, not to the image's own user.
+    user: "0"
+    # Skip entrypoint.sh: web runs migrate and collectstatic, and two containers
+    # migrating at once can collide. Jobs that start before the tables exist
+    # log the error and run again on the next interval.
+    entrypoint: []
+    command: ["python", "manage.py", "run_scheduler"]
+    volumes:
+      - .:/app
+    environment:
+      - JACKIL_DEBUG=1
+      - JACKIL_SECRET_KEY=dev-only-not-secret
+      # Jackil reads JACKIL_DB_HOST/JACKIL_DB_NAME/JACKIL_DB_USER/JACKIL_DB_PASSWORD/JACKIL_DB_PORT (no DATABASE_URL).
+      - JACKIL_DB_HOST=db
+    depends_on:
+      web:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: jackil_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=jackil
+      - POSTGRES_USER=jackil
+      - POSTGRES_PASSWORD=jackil123
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jackil"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  static_volume:

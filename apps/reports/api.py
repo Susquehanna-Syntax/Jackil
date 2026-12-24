@@ -12,7 +12,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from apps.dashboards.permissions import IsStaffRole
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.licensing.gates import business_page
+from apps.reports.access import may_use
 from apps.reports.compute import compute, csv_for, validate_report, visible_reports
 from apps.reports.models import Report
 from apps.reports.widgets import GROUPS, REPORT_WIDGETS
@@ -59,9 +60,9 @@ def _row(report, user):
     }
 
 
-def _visible(report_id, user):
-    """The report *report_id* names, when *user* may see it; else ``None``."""
-    return visible_reports(user).filter(id=report_id).first()
+def _visible(report_id, request):
+    """The report *report_id* names, when the caller may see it; else ``None``."""
+    return visible_reports(request.user, request.organization).filter(id=report_id).first()
 
 
 def _set_sources(report, data):
@@ -82,16 +83,19 @@ def _source_ids(changes, related, key):
 def report_index(request):
     """Every report the caller can see, and the way to make a new one."""
     if request.method == "GET":
-        return Response([_row(r, request.user) for r in visible_reports(request.user)])
+        return Response(
+            [_row(r, request.user) for r in visible_reports(request.user, request.organization)]
+        )
 
     data = request.data
-    errors = validate_report(data, request.user)
+    errors = validate_report(data, request.user, request.organization)
     if errors:
         return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
 
     cards = data.get("widgets") or []
     report = Report.objects.create(
         owner=request.user,
+        organization=request.organization,
         name=str(data.get("name") or "").strip(),
         description=data.get("description") or "",
         shared=bool(data.get("shared")),
@@ -106,7 +110,7 @@ def report_index(request):
 @permission_classes([IsStaffRole])
 def report_detail(request, report_id):
     """One report. Reading follows visibility; writing is owner-only."""
-    report = _visible(report_id, request.user)
+    report = _visible(report_id, request)
     if report is None:
         return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -131,7 +135,7 @@ def report_detail(request, report_id):
         "projects": _source_ids(changes, report.projects, "projects"),
         "saved_views": _source_ids(changes, report.saved_views, "saved_views"),
     }
-    errors = validate_report(merged, request.user)
+    errors = validate_report(merged, request.user, request.organization)
     if errors:
         return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -169,7 +173,7 @@ def widget_catalog(request):
             "y_label": entry["y_label"],
             "how": entry["how"],
             "size": entry["size"],
-            "available": _is_available(entry, user),
+            "available": may_use(entry, user, request.organization),
         }
     return Response({"groups": GROUPS, "widgets": widgets})
 
@@ -178,7 +182,7 @@ def widget_catalog(request):
 @permission_classes([IsStaffRole])
 def report_data(request, report_id, index):
     """Card *index* of *report*, as a contract envelope."""
-    report = _visible(report_id, request.user)
+    report = _visible(report_id, request)
     if report is None:
         return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -194,7 +198,10 @@ def report_data(request, report_id, index):
 @permission_classes([IsStaffRole])
 def report_data_csv(request, report_id, index):
     """Card *index* of *report*, as a downloadable CSV file."""
-    report = _visible(report_id, request.user)
+    gated = business_page(request, "csv_export", what="CSV export")
+    if gated is not None:
+        return gated
+    report = _visible(report_id, request)
     if report is None:
         return HttpResponse("Not found.", status=status.HTTP_404_NOT_FOUND)
 
@@ -209,12 +216,3 @@ def report_data_csv(request, report_id, index):
     response = HttpResponse(body, content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
-
-
-def _is_available(entry, user):
-    needs = entry.get("needs")
-    if needs == "cost":
-        return can_see_cost(user)
-    if needs == "rates":
-        return can_see_rates(user)
-    return True

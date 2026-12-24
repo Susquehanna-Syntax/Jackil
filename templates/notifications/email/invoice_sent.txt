@@ -1,0 +1,12 @@
+{% load crm_tags %}{% autoescape off %}{% if ours.name %}{{ ours.name }}: {% endif %}{% if invoice.credit_of_id %}credit note{% else %}invoice{% endif %} {{ invoice.name }}
+
+Hello,
+
+{% if invoice.credit_of_id %}Attached is credit note {{ invoice.name }} over {{ invoice.total|money }}, for invoice {{ invoice.credit_of.name }}.{% else %}Attached is invoice {{ invoice.name }} over {{ invoice.total|money }}, due on {{ invoice.due_date|date:"j F Y" }}.{% endif %}
+
+You can also read it here:
+
+{{ url }}
+{% if ours.name %}
+{{ ours.name }}
+{% endif %}{% endautoescape %}

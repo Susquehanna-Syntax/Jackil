@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{% translate "CRM settings" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:quote_list' %}">← {% translate "Quotes" %}</a>
+<div class="page-title">{% translate "CRM settings" %}</div>
+<div class="crm-sub">{% translate "How your company appears on quotes and invoices, and how it bills" %}</div>
+<form method="post" class="crm-form" enctype="multipart/form-data">{% csrf_token %}
+  {% if own.logo %}<div class="form-card"><img class="crm-logo" src="{% url 'crm:settings_logo' %}" alt="{% translate 'Your logo' %}"></div>{% endif %}
+  {% include "crm/_fields.html" %}
+  <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
+</form>
+<section class="form-card crm-form">
+  <div class="crm-card-head"><h2 class="form-card-title">{% translate "Card payments" %}</h2><a href="{% url 'crm:stripe' %}" class="btn btn-outline">{% if own.stripe_secret_key %}{% translate "Change" %}{% else %}{% translate "Connect Stripe" %}{% endif %}</a></div>
+  <p class="form-card-hint">{% if own.stripe_secret_key %}{% translate "On: clients can pay their invoices by card." %}{% else %}{% translate "Off. With a Stripe account, clients can pay their invoices by card." %}{% endif %}</p>
+</section>
+<section class="form-card crm-form">
+  <div class="crm-card-head"><h2 class="form-card-title">{% translate "Accounting" %}</h2><a href="{% url 'crm:accounting' %}" class="btn btn-outline">{% if books %}{% translate "Open" %}{% else %}{% translate "Connect" %}{% endif %}</a></div>
+  <p class="form-card-hint">{% if books %}{% blocktranslate with service=books.get_provider_display name=books.name %}Invoices and payments go to {{ name }} in {{ service }}.{% endblocktranslate %}{% else %}{% translate "Not connected. Invoices and payments can go to QuickBooks or Xero by themselves." %}{% endif %}</p>
+</section>
+<section class="form-card crm-form">
+  <div class="crm-card-head"><h2 class="form-card-title">{% translate "Tax rates" %}</h2><a href="{% url 'crm:tax_rate_create' %}" class="btn btn-outline">{% translate "New tax rate" %}</a></div>
+  {% if rates %}<table class="rt-table crm-table"><tbody>{% for rate in rates %}<tr><td><a href="{% url 'crm:tax_rate_edit' rate.pk %}">{{ rate.name }}</a></td><td>{{ rate.percent|plain }}%</td><td>{% if rate.is_default %}<span class="pill tc-lav">{% translate "On new lines" %}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="form-card-hint">{% translate "None yet, so new lines have no tax." %}</p>{% endif %}
+</section>
+{% endblock %}

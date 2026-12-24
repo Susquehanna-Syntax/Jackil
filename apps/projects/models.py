@@ -8,16 +8,40 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.managers import TenantManager, TenantQuerySet
+from apps.tenancy.models import default_organization_id
+
 #: "NET", "IT2", "SUPPORT24" — a letter, then up to nine letters or digits.
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 
 #: Issue types that may be a sub-task's parent.
 PARENT_TYPES_FOR_SUBTASK = ("story", "task", "bug")
 
+#: Child types each issue type may hold.
+CHILD_TYPES_FOR_TYPE = {
+    "epic": ("story", "task", "bug"),
+    "story": ("subtask",),
+    "task": ("subtask",),
+    "bug": ("subtask",),
+    "subtask": (),
+}
+
+#: Message per issue type when one of its current children no longer fits.
+CHILD_CLASH_MESSAGES = {
+    "epic": "An epic can hold stories, tasks or bugs; move its child issues first.",
+    "story": "A story can only hold sub-tasks; move its child issues first.",
+    "task": "A task can only hold sub-tasks; move its child issues first.",
+    "bug": "A bug can only hold sub-tasks; move its child issues first.",
+    "subtask": "A sub-task cannot have child issues; move them first.",
+}
+
 
 class Project(models.Model):
     METHOD_CHOICES = [("scrum", "Scrum"), ("kanban", "Kanban")]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     key = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=160)
     description = models.TextField(blank=True, default="")
@@ -35,6 +59,8 @@ class Project(models.Model):
     is_archived = models.BooleanField(default=False)
     next_number = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]
@@ -84,6 +110,10 @@ class Sprint(models.Model):
 
     def __str__(self):
         return f"{self.project.key}: {self.name}"
+
+
+class IssueQuerySet(TenantQuerySet):
+    organization_path = "project__organization"
 
 
 class Issue(models.Model):
@@ -146,6 +176,8 @@ class Issue(models.Model):
         max_digits=8, decimal_places=3, null=True, blank=True
     )
 
+    objects = IssueQuerySet.as_manager()
+
     class Meta:
         unique_together = [("project", "number")]
         ordering = ["rank", "number"]
@@ -177,6 +209,13 @@ class Issue(models.Model):
                 errors["parent"] = "A story, task or bug can only sit under an epic."
         elif self.type == "subtask":
             errors["parent"] = "A sub-task must sit under a story, task or bug."
+
+        if self.pk is not None:
+            # The row's own children have to still fit the type it now claims.
+            allowed = CHILD_TYPES_FOR_TYPE[self.type]
+            if self.children.exclude(type__in=allowed).exists():
+                errors["type"] = CHILD_CLASH_MESSAGES[self.type]
+
         if errors:
             raise ValidationError(errors)
 
@@ -219,6 +258,8 @@ class IssueEvent(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+        # The audit log reads every project's events by time.
+        indexes = [models.Index(fields=["created_at"])]
 
     def __str__(self):
         return f"{self.kind} on {self.issue.key}"

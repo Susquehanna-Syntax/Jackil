@@ -1,0 +1,6 @@
+{% autoescape off %}[{{ ticket.display_key }}] An SLA target is near: {{ ticket.title }}
+
+{% for target in targets %}The {{ target.kind }} target is {{ target.percent }}% used. Due: {{ target.due }}
+{% endfor %}
+{{ url }}
+{% endautoescape %}

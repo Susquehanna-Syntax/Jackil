@@ -1,0 +1,38 @@
+{% load i18n %}
+<div class="form-card ticket-related">
+  <div class="form-card-title">{% translate "Related tickets" %}</div>
+  {% if ticket.parent %}
+  <div class="form-label">{% translate "Parent" %}</div>
+  <div class="related-row">
+    {% include "tickets/_related_link.html" with other=ticket.parent %}
+    <form method="post" action="{% url 'tickets:ticket_parent' ticket.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-ghost btn-sm">{% translate "Remove" %}</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if children %}
+  <div class="form-label">{% translate "Children" %}</div>
+  {% for child in children %}<div class="related-row">{% include "tickets/_related_link.html" with other=child %}</div>{% endfor %}
+  {% endif %}
+  {% if merged_from %}
+  <div class="form-label">{% translate "Merged into this one" %}</div>
+  {% for source in merged_from %}<div class="related-row">{% include "tickets/_related_link.html" with other=source %}</div>{% endfor %}
+  {% endif %}
+  {% if not ticket.merged_into_id %}
+  {% if not ticket.parent %}
+  <form method="post" action="{% url 'tickets:ticket_parent' ticket.pk %}" class="related-parent">
+    {% csrf_token %}
+    <label class="form-label" for="parent_key">{% translate "Make it a child of" %}</label>
+    <div class="related-row">
+      <input type="text" name="parent" id="parent_key" class="form-input" placeholder="{{ ticket.organization.ticket_key_prefix }}-12" required>
+      <button type="submit" class="btn btn-outline btn-sm">{% translate "Set" %}</button>
+    </div>
+  </form>
+  {% endif %}
+  <div class="ticket-detail-actions">
+    <a class="btn btn-outline btn-sm" href="{% url 'tickets:ticket_merge' %}?ids={{ ticket.pk }}">{% translate "Merge" %}…</a>
+    <a class="btn btn-outline btn-sm" href="{% url 'tickets:ticket_split' ticket.pk %}">{% translate "Split" %}…</a>
+  </div>
+  {% endif %}
+</div>

@@ -5,6 +5,28 @@
 
 <div class="section-heading">{% if inbox %}Edit inbox{% else %}New inbox{% endif %}</div>
 
+{% if inbox and inbox.oauth_provider %}
+<div class="form-card">
+  <div class="form-card-title">{{ inbox.oauth_provider.label }}</div>
+  <p class="form-card-hint">Connected as <strong>{{ inbox.oauth_account }}</strong>. The SMTP and IMAP servers below are not used.</p>
+  <form method="post" action="{% url 'inbox:oauth_disconnect' inbox.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline">Disconnect</button>
+  </form>
+</div>
+{% elif inbox and sign_in_with %}
+<div class="form-card">
+  <div class="form-card-title">Sign in without a password</div>
+  <p class="form-card-hint">Read and send this inbox's mail with a sign-in at its provider instead of a password. Save your changes first.</p>
+  <form method="post" action="{% url 'inbox:oauth_connect' inbox.pk %}">
+    {% csrf_token %}
+    {% for provider in sign_in_with %}
+    <button type="submit" name="provider" value="{{ provider.key }}" class="btn btn-outline">Connect {{ provider.label }}</button>
+    {% endfor %}
+  </form>
+</div>
+{% endif %}
+
 <form method="post" class="inbox-form">
   {% csrf_token %}
 
@@ -23,6 +45,16 @@
       {% include "console/_check.html" with field=form.active %}
     </div>
     {% include "console/_field.html" with field=form.signature %}
+  </div>
+
+  <div class="form-card">
+    <div class="form-card-title">Routing defaults</div>
+    <p class="form-card-hint">Applied to tickets created from incoming email on this inbox. Replies on existing threads keep their current routing.</p>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.default_department %}
+      {% include "console/_field.html" with field=form.default_priority %}
+      {% include "console/_field.html" with field=form.default_assignee %}
+    </div>
   </div>
 
   <div class="form-card">

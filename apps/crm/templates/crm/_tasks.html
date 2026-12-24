@@ -1,0 +1,16 @@
+{% load i18n %}
+<table class="rt-table crm-table">
+  <tbody>
+    {% for task in tasks %}
+    <tr>
+      <td><a href="{% url 'crm:activity_edit' task.pk %}">{{ task.subject }}</a>
+        <div class="crm-sub">{% if from_list %}<a href="{% url 'crm:company_detail' task.organization.slug %}">{{ task.organization.name }}</a>{% else %}{% firstof task.owner.get_full_name task.owner.username "—" %}{% endif %}{% if task.contact %} · {{ task.contact.get_full_name|default:task.contact.username }}{% endif %}</div></td>
+      <td>{{ task.due_at|date:"j M Y, H:i" }}{% if task.overdue %} <span class="pill tc-coral">{% translate "Overdue" %}</span>{% endif %}</td>
+      <td class="crm-end">
+        <form method="post" action="{% url 'crm:follow_up_done' task.pk %}">{% csrf_token %}{% if from_list %}<input type="hidden" name="list" value="1">{% endif %}
+          <button class="btn btn-outline">{% translate "Done" %}</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

@@ -3,6 +3,9 @@
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import default_organization_id
+
 ACCENTS = [
     ("lavender", "Lavender"),
     ("sky", "Sky"),
@@ -17,11 +20,16 @@ RESERVED_SLUGS = ["new", "admin", "api", "static"]
 
 
 class Portal(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=60, unique=True)
     intro = models.TextField(blank=True, default="")
     is_published = models.BooleanField(default=False)
-    #: Exactly one portal is the default; ``save()`` keeps that invariant.
+    #: Anyone with the address may read it. Without this people sign in first.
+    is_public = models.BooleanField(default=False)
+    #: One portal per organization is the default; ``save()`` keeps it that way.
     is_default = models.BooleanField(default=False)
     department = models.ForeignKey(
         "accounts.Department",
@@ -48,6 +56,8 @@ class Portal(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["-is_default", "name"]
 
@@ -57,7 +67,9 @@ class Portal(models.Model):
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         if self.is_default:
-            Portal.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
+            Portal.objects.exclude(pk=self.pk).filter(
+                is_default=True, organization=self.organization_id
+            ).update(is_default=False)
 
     def clean(self):
         super().clean()

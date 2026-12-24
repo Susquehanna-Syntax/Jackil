@@ -56,6 +56,17 @@
       <label class="check-field">{{ form.allow_new_users }} <span>{{ form.allow_new_users.label }}</span></label>
     </div>
 
+    <div class="form-group">
+      <label class="check-field">{{ form.link_synced_accounts }} <span>Sign people in to the account the directory sync made for them</span></label>
+      <div class="form-card-hint">On the first sign-in only, by the person’s id in the directory. Accounts that have a password, or were here before the sync, are never used.</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_directory_id_attribute">Directory id attribute</label>
+      {{ form.directory_id_attribute }}
+      <div class="form-card-hint">Entra ID sends this one by itself. For LDAP, have your provider send the objectGUID or entryUUID as text.</div>
+    </div>
+
     <button type="submit" class="btn btn-lav">Save</button>
   </form>
 
@@ -70,7 +81,8 @@
     <div style="font-size:13px; word-break:break-all;">{{ acs_url }}</div>
 
     <p style="margin:18px 0 0;">
-      <a class="btn btn-outline" href="{{ metadata_url }}">Metadata XML</a>
+      {% if metadata_ready %}<a class="btn btn-outline" href="{{ metadata_url }}">Metadata XML</a>
+      {% else %}<span class="form-card-hint">Metadata XML is available once SAML is on and the fields above are filled in.</span>{% endif %}
     </p>
   </div>
 </div>

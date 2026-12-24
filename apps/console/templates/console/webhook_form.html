@@ -7,22 +7,38 @@
   <div class="form-card">
     {% include "console/_field.html" with field=form.name %}
     <div style="margin-top:14px;">{% include "console/_field.html" with field=form.url %}</div>
-    <div class="form-grid-2" style="margin-top:14px;">
-      {% include "console/_field.html" with field=form.event %}
-      <div></div>
+    <div class="form-group" style="margin-top:14px;">
+      <div class="form-label">Events</div>
+      <div class="check-list">
+        {% for box in form.events %}
+        <label class="check-field">{{ box.tag }} <span>{{ box.choice_label }}</span></label>
+        {% endfor %}
+      </div>
+      {% for error in form.events.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
     </div>
     <div class="form-check-row" style="margin-top:14px;">
       {% include "console/_check.html" with field=form.is_active %}
     </div>
+    {% if webhook %}
+    <p style="color: var(--text-3); font-size: 13px; margin-top: 14px;">
+      {% if webhook.secret_hint %}Signing secret ends <code>…{{ webhook.secret_hint }}</code>.{% else %}The signing secret cannot be decrypted, so deliveries fail. Rotate it.{% endif %} Deliveries are signed with it as
+      <code>X-Jackil-Signature</code>; the full secret is shown only when it is created or rotated.
+    </p>
+    {% endif %}
   </div>
   <div class="inbox-form-actions">
     {% if webhook %}
-    <form method="post" action="{% url 'console:webhook_delete' webhook.pk %}" onsubmit="return confirm('Delete this webhook?');" style="display:inline;">
-      {% csrf_token %}<button type="submit" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</button>
-    </form>
+    <button type="submit" form="delete-form" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</button>
+    <button type="submit" form="rotate-form" class="btn btn-ghost">Rotate secret</button>
     {% endif %}
     <a href="{% url 'console:api_home' %}" class="btn btn-outline">Cancel</a>
     <button type="submit" class="btn btn-mint">Save webhook</button>
   </div>
 </form>
+{% if webhook %}
+{% comment %}Outside the form above: HTML has no nested forms, and a browser would end
+   it early, leaving Save outside any form.{% endcomment %}
+<form method="post" id="delete-form" action="{% url 'console:webhook_delete' webhook.pk %}" data-danger data-confirm="Delete this webhook?">{% csrf_token %}</form>
+<form method="post" id="rotate-form" action="{% url 'console:webhook_rotate_secret' webhook.pk %}" data-danger data-confirm="Replace the signing secret? Deliveries are signed with the new one at once, so update the receiver.">{% csrf_token %}</form>
+{% endif %}
 {% endblock %}

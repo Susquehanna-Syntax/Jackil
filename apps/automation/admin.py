@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AutomationRule, Macro
+from .models import AssignmentGroup, AutomationRule, Macro
 
 
 @admin.register(Macro)
@@ -12,3 +12,8 @@ class MacroAdmin(admin.ModelAdmin):
 class AutomationRuleAdmin(admin.ModelAdmin):
     list_display = ["name", "trigger", "is_active", "order", "run_count"]
     list_filter = ["trigger", "is_active"]
+
+
+@admin.register(AssignmentGroup)
+class AssignmentGroupAdmin(admin.ModelAdmin):
+    list_display = ["name", "strategy"]

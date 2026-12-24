@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Accounting" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:settings' %}">← {% translate "CRM settings" %}</a>
+<div class="page-title">{% translate "Accounting" %}</div>
+<div class="crm-sub">{% translate "Invoices, credit notes and payments go to your books by themselves. Nothing is read back from there." %}</div>
+{% for service in services %}<section class="form-card crm-form">
+  <div class="crm-card-head"><h2 class="form-card-title">{{ service.name }}</h2>
+  {% if service.ready and callback %}<form method="post" action="{% url 'crm:accounting_connect' %}">{% csrf_token %}<input type="hidden" name="provider" value="{{ service.provider }}"><button class="btn btn-lav">{% translate "Connect" %}</button></form>{% endif %}</div>
+  {% if service.ready and callback %}<p class="form-card-hint">{% blocktranslate with name=service.name %}You sign in at {{ name }} and pick the company.{% endblocktranslate %}</p>
+  {% else %}<p class="form-card-hint">{% blocktranslate with name=service.name prefix=service.prefix %}Make an app in the developer portal of {{ name }}, then set <code>{{ prefix }}_CLIENT_ID</code>, <code>{{ prefix }}_CLIENT_SECRET</code> and <code>OAUTH_REDIRECT_BASE</code> and restart Jackil.{% endblocktranslate %}</p>{% endif %}
+  {% if callback %}<dl class="crm-facts"><dt>{% translate "Redirect address" %}</dt><dd><code>{{ callback }}</code></dd></dl>{% endif %}
+</section>{% endfor %}
+{% endblock %}

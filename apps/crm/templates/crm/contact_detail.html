@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ person.get_full_name|default:person.username }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ person.get_full_name|default:person.username }}</div>
+    <div class="crm-sub">{{ profile.job_title }}
+      {% if profile.primary %}<span class="pill tc-lav">{% translate "Primary" %}</span>{% endif %}
+      {% if profile.billing_contact %}<span class="pill tc-sky">{% translate "Billing" %}</span>{% endif %}</div>
+  </div>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:contact_edit' person.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'crm:follow_up_create' company.slug %}?contact={{ person.pk }}" class="btn btn-outline">{% translate "New follow-up" %}</a>
+    <a href="{% url 'crm:activity_log' company.slug %}?contact={{ person.pk }}" class="btn btn-lav">{% translate "Log activity" %}</a>
+  </div>
+</div>
+
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    {% if tasks %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Follow-ups" %}</h2>
+      {% include "crm/_tasks.html" %}
+    </section>{% endif %}
+    {% if activities %}<section class="form-card">
+      <h2 class="form-card-title">{% translate "Activity" %}</h2>
+      <ol class="crm-timeline">{% for row in activities %}<li>{% include "crm/timeline/activity.html" %}<time datetime="{{ row.done_at|date:'c' }}">{{ row.done_at|date:"j M Y, H:i" }}</time></li>{% endfor %}</ol>
+    </section>{% endif %}
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Their tickets" %}</h2>
+      {% include "crm/_tickets.html" %}
+    </section>
+  </div>
+  <aside class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Details" %}</h2>
+      <dl class="crm-facts">
+        <dt>{% translate "Email" %}</dt><dd><a href="mailto:{{ person.email }}">{{ person.email }}</a></dd>
+        {% if person.phone %}<dt>{% translate "Phone" %}</dt><dd>{{ person.phone }}</dd>{% endif %}
+        {% if profile.mobile %}<dt>{% translate "Mobile" %}</dt><dd>{{ profile.mobile }}</dd>{% endif %}
+        <dt>{% translate "Marketing email" %}</dt><dd>{% if profile.marketing_opt_in %}{% translate "Agreed" %}{% else %}{% translate "Not agreed" %}{% endif %}</dd>
+      </dl>
+    </section>
+    {% if profile.notes %}<section class="form-card"><h2 class="form-card-title">{% translate "Notes" %}</h2>{{ profile.notes|linebreaks }}</section>{% endif %}
+  </aside>
+</div>
+{% endblock %}

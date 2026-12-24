@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Deals" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Deals" %}</div>
+    <div class="crm-sub">{% translate "Work you hope to win" %}</div>
+  </div>
+  <a href="{% url 'crm:deal_create' %}" class="btn btn-lav">{% translate "New deal" %}</a>
+</div>
+{% include "crm/_tabs.html" %}
+<div class="crm-tools fade-in d1">{% translate "Search deals or companies" as placeholder %}{% include "crm/_find.html" %}{% include "crm/_deal_views.html" %}</div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_deals.html" with deals=page with_company=True %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}
+  <div class="empty-state"><h3>{% if q or state or owner %}{% translate "Nothing matches" %}{% else %}{% translate "No open deals" %}{% endif %}</h3><p>{% if q or state or owner %}{% translate "Try another search or filter." %}{% else %}{% translate "Add one when a company asks for something." %}{% endif %}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

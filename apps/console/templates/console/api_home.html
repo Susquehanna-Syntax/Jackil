@@ -8,6 +8,13 @@
 </div>
 {% endif %}
 
+{% if new_secret %}
+<div class="api-key-reveal">
+  <div class="api-key-reveal-label">Webhook signing secret — copy it now, it won't be shown again in full:</div>
+  <code class="api-key-reveal-value">{{ new_secret }}</code>
+</div>
+{% endif %}
+
 <div class="settings-section-head">
   <div class="section-heading" style="margin-bottom: 0;">API Keys</div>
   <form method="post" action="{% url 'console:key_create' %}" style="display:flex; gap:8px;">
@@ -34,7 +41,7 @@
       </div>
     </div>
     <div class="inbox-row-meta">
-      <form method="post" action="{% url 'console:key_delete' k.pk %}" onsubmit="return confirm('Revoke this API key?');">
+      <form method="post" action="{% url 'console:key_delete' k.pk %}" data-danger data-confirm="Revoke this API key?">
         {% csrf_token %}<button type="submit" class="btn btn-outline btn-sm" style="color: var(--coral-ink);">Revoke</button>
       </form>
     </div>
@@ -57,7 +64,9 @@
   </a>
 </div>
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 16px;">
-  Jackil POSTs a JSON payload to your URL when the chosen event fires.
+  Jackil POSTs a JSON payload to your URL when one of the chosen events happens. Every delivery is signed
+  with the webhook's secret: check <code>X-Jackil-Signature</code>, <code>X-Jackil-Timestamp</code>
+  and <code>X-Jackil-Delivery</code> as described in the README.
 </p>
 
 {% if webhooks %}
@@ -69,8 +78,8 @@
         <svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
       </div>
       <div>
-        <div class="inbox-name">{{ w.name }}<span class="tag tag-open">{{ w.get_event_display }}</span></div>
-        <div class="inbox-addr">{{ w.url }}{% if w.last_status %} · last: {{ w.last_status }}{% endif %}</div>
+        <div class="inbox-name">{{ w.name }}{% for label in w.event_labels %}<span class="tag tag-open">{{ label }}</span>{% endfor %}</div>
+        <div class="inbox-addr">{{ w.url }}{% if w.last_status %} · last: {{ w.last_status }}{% endif %} · {% if w.secret_hint %}secret …{{ w.secret_hint }}{% else %}secret unreadable: rotate it{% endif %}</div>
       </div>
     </div>
     <div class="inbox-row-meta"><span class="btn btn-outline btn-sm">Edit</span></div>

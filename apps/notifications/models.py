@@ -10,6 +10,12 @@ class Notification(models.Model):
     )
     verb = models.CharField(max_length=255)
     ticket = models.ForeignKey("tickets.Ticket", on_delete=models.CASCADE, null=True, blank=True)
+    #: Whose it is about, when no ticket says so.
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    #: The page it is about, as a path here, when that is not a ticket.
+    link = models.CharField(max_length=255, blank=True, default="")
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

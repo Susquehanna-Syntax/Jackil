@@ -10,14 +10,14 @@
 
   <div class="page-title">{{ title }}</div>
 
-  <form method="post" style="max-width: 640px;" enctype="multipart/form-data">
+  <form method="post" class="form-wide" enctype="multipart/form-data">
     {% csrf_token %}
 
     {% if form.non_field_errors %}
     <div class="message message-error">{{ form.non_field_errors }}</div>
     {% endif %}
 
-    <div class="form-card">
+    <div class="form-card form-fields">
       {% for field in form %}
       {% if field.name != "attributes_text" %}
       <div class="form-group">

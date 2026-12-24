@@ -8,6 +8,10 @@ from .registry import LinkTarget, Resolver, register_type
 
 #: A path ending /tickets/<digits>/, with or without a scheme and host.
 _TICKET_URL = re.compile(r"(?:^|/)tickets/(\d+)/$")
+#: A typed ticket key, "TKT-1042".
+_KEY_TERM = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
+#: Digits that can still fit a pk column; longer numbers name nothing.
+_MAX_PK_DIGITS = 18
 
 VIGIL_KINDS = ("host", "task", "playbook", "run", "automation")
 
@@ -23,6 +27,12 @@ def _months(value) -> str:
     return timezone.localdate(value).strftime("%d %b %Y")
 
 
+def existing_pks(model, ids: list[str]) -> set[str]:
+    """The ids that are the pk of a row, in any organization."""
+    numeric = [int(i) for i in ids if i.isdigit()]
+    return {str(pk) for pk in model.objects.filter(pk__in=numeric).values_list("pk", flat=True)}
+
+
 class TicketResolver(Resolver):
     def resolve(self, ids: list[str], user) -> dict[str, LinkTarget]:
         from apps.tickets.models import Ticket
@@ -34,26 +44,31 @@ class TicketResolver(Resolver):
                 targets[str(ticket.pk)] = _target(ticket)
         return targets
 
+    def existing(self, ids: list[str], reader) -> set[str]:
+        from apps.tickets.models import Ticket
+
+        return existing_pks(Ticket, ids)
+
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         from apps.tickets.models import Ticket
 
         term = q.strip()
         if not term:
             return []
-        ordered = list(Ticket.objects.filter(title__icontains=term).order_by("-created_at"))
-        digits = term[1:] if term.startswith("#") else term
-        if digits.isdigit():
-            exact = Ticket.objects.filter(pk=int(digits)).first()
-            # The number the user typed is a better answer than a title that
-            # happens to contain the same digits.
-            if exact is not None:
-                ordered = [exact] + [t for t in ordered if t.pk != exact.pk]
+        own = Ticket.objects.for_user(user)
+        ordered = list(own.filter(title__icontains=term).order_by("-created_at"))
+        exact = _named_tickets(term, own)
+        # The key or number the user typed is a better answer than a title that
+        # happens to contain the same digits.
+        ordered = exact + [t for t in ordered if t not in exact]
         return [_target(t) for t in ordered if _visible(t, user)][:limit]
 
     def recent(self, user, limit: int) -> list[LinkTarget]:
         from apps.tickets.models import Ticket
 
-        tickets = [t for t in Ticket.objects.order_by("-updated_at") if _visible(t, user)]
+        tickets = [
+            t for t in Ticket.objects.for_user(user).order_by("-updated_at") if _visible(t, user)
+        ]
         return [_target(t) for t in tickets[:limit]]
 
     def preview(self, id: str, user) -> LinkTarget | None:
@@ -83,11 +98,22 @@ def _visible(ticket, user) -> bool:
     return can_view_ticket(user, ticket)
 
 
+def _named_tickets(term: str, tickets) -> list:
+    """Which of *tickets* a typed term names exactly: by key ("TKT-42", any
+    case; one per organization at most) or by number ("42", "#42")."""
+    if _KEY_TERM.fullmatch(term.upper()):
+        return list(tickets.filter(key=term.upper()))
+    digits = term[1:] if term.startswith("#") else term
+    if digits.isdigit() and len(digits.lstrip("0")) <= _MAX_PK_DIGITS:
+        return list(tickets.filter(pk=int(digits)))
+    return []
+
+
 def _target(ticket) -> LinkTarget:
     return LinkTarget(
         type="ticket",
         id=str(ticket.pk),
-        label=f"#{ticket.pk} {ticket.title}",
+        label=f"{ticket.display_key} {ticket.title}",
         url=reverse("tickets:ticket_detail", args=[ticket.pk]),
         status=ticket.get_status_display(),
         tone="ok" if ticket.status in ("resolved", "closed") else "info",

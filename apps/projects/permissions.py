@@ -1,8 +1,10 @@
 """Projects: who may see the tracker, and who may see what anything costs."""
 
-from apps.accounts.models import User
+from django.shortcuts import get_object_or_404
 
-from .models import CostSettings
+from apps.tenancy.access import staff_of
+
+from .models import CostSettings, Issue, Project
 
 
 def can_see_projects(user) -> bool:
@@ -28,6 +30,17 @@ def can_see_rates(user) -> bool:
     return getattr(user, "role", None) == "admin"
 
 
-def staff_users():
+def staff_users(organization):
     """Everyone who may be a lead, an assignee or a filter choice."""
-    return User.objects.filter(role__in=["agent", "admin"]).order_by("username")
+    return staff_of(organization).order_by("username")
+
+
+def project_or_404(request, key):
+    return get_object_or_404(Project.objects.for_org(request.organization), key=key.upper())
+
+
+def issue_or_404(request, ref, *related):
+    """The issue ``(KEY, n)`` of the current organization."""
+    key, number = ref
+    issues = Issue.objects.for_org(request.organization).select_related("project", *related)
+    return get_object_or_404(issues, project__key=key.upper(), number=number)

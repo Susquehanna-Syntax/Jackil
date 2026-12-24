@@ -8,9 +8,11 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 
 from apps.dashboards.contract import envelope
+from apps.licensing.gates import business_page
+from apps.reports.csvsafe import safe_row
 
 from . import metrics, permissions
-from .models import CostSettings, Project, Sprint
+from .models import CostSettings, Sprint
 from .shell import project_shell
 
 #: The days cumulative-flow accepts; anything else is clamped into this range.
@@ -25,7 +27,7 @@ def reports_page(request, key):
     """The reports screen: one card per report, each painted from its endpoint."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     can_see_rates = permissions.can_see_rates(request.user)
     groupings = list(COST_GROUPINGS)
     if can_see_rates:
@@ -50,7 +52,7 @@ def reports_data(request, key, name):
     """One report's widget envelope; the page fetches each card separately."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
 
     if name == "burndown":
         return JsonResponse(envelope("series", _burndown(project, request.GET.get("sprint"))))
@@ -74,7 +76,10 @@ def reports_cost_csv(request, key):
     """The cost table as a downloadable file; the same permission rules apply."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    gated = business_page(request, "csv_export", what="CSV export")
+    if gated is not None:
+        return gated
+    project = permissions.project_or_404(request, key)
     by = request.GET.get("by", "epic")
     try:
         payload = metrics.cost_breakdown(project, by, request.user)
@@ -84,9 +89,9 @@ def reports_cost_csv(request, key):
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{project.key}-cost-{by}.csv"'
     writer = csv.writer(response)
-    writer.writerow(payload["columns"])
+    writer.writerow(safe_row(payload["columns"]))
     for row in payload["rows"]:
-        writer.writerow(row)
+        writer.writerow(safe_row(row))
     return response
 
 

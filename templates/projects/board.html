@@ -26,7 +26,9 @@
   </div>
 </div>
 
-<div id="bd-columns"
+{# One drag area, so that a row of the backlog can be dropped on the board and back. #}
+<div data-drag-area>
+<div id="bd-columns" data-drag-strip
      class="bd-columns fade-in d3"
      data-data-url="{{ data_url }}"
      data-move-url="{{ move_url }}"
@@ -57,8 +59,9 @@
     </aside>
   </div>
 </section>
-{% include "projects/_backlog_modals.html" %}
 {% endif %}
+</div>
+{% if backlog_data_url %}{% include "projects/_backlog_modals.html" %}{% endif %}
 
 <div class="modal-overlay" id="bd-move-modal" aria-hidden="true">
   <div class="modal">

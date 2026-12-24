@@ -1,5 +1,7 @@
 """The reports API and the two pages: visibility, ownership, data and CSV."""
 
+from unittest import mock
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -18,7 +20,7 @@ class ApiVisibilityTests(ReportTestCase):
         shared = self.report([{"kind": "status_mix"}], owner=self.colleague, shared=True)
         hidden = self.report([{"kind": "status_mix"}], owner=self.colleague)
 
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         body = self.client.get("/reports/api/").json()
 
         listed = {row["id"] for row in body}
@@ -35,7 +37,7 @@ class ApiCreateTests(ReportTestCase):
     def setUp(self):
         super().setUp()
         self.client = APIClient()
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
 
     def test_create_rejects_a_range_the_model_does_not_offer(self):
         resp = self.client.post(
@@ -70,7 +72,7 @@ class ApiOwnershipTests(ReportTestCase):
     def test_only_the_owner_can_patch_or_delete(self):
         report = self.report([{"kind": "status_mix"}], owner=self.agent, shared=True)
         url = f"/reports/api/{report.id}/"
-        self.client.force_authenticate(self.colleague)
+        self.client.force_login(self.colleague)
 
         self.assertEqual(self.client.get(url).status_code, 200)
         patch = self.client.patch(url, {"name": "Hijacked"}, format="json")
@@ -84,7 +86,7 @@ class ApiOwnershipTests(ReportTestCase):
     def test_patch_merges_and_validates(self):
         report = self.report([{"kind": "status_mix"}], owner=self.agent, description="notes")
         url = f"/reports/api/{report.id}/"
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
 
         bad = self.client.patch(url, {"range_days": 3}, format="json")
         self.assertEqual(bad.status_code, 400)
@@ -99,7 +101,7 @@ class ApiOwnershipTests(ReportTestCase):
 
     def test_delete_removes_the_report(self):
         report = self.report([{"kind": "status_mix"}], owner=self.agent)
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         self.assertEqual(self.client.delete(f"/reports/api/{report.id}/").status_code, 204)
         self.assertFalse(Report.objects.filter(id=report.id).exists())
 
@@ -110,7 +112,7 @@ class WidgetCatalogTests(ReportTestCase):
         self.client = APIClient()
 
     def test_widget_catalog_marks_cost_cards_unavailable_for_agents(self):
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         body = self.client.get("/reports/api/widgets/").json()
 
         self.assertEqual(body["groups"][0], "tickets")
@@ -120,17 +122,25 @@ class WidgetCatalogTests(ReportTestCase):
         self.assertEqual(body["widgets"]["status_mix"]["size"], {"w": 6, "h": 4})
 
         admin = make_user("chief", "admin")
-        self.client.force_authenticate(admin)
+        self.client.force_login(admin)
         as_admin = self.client.get("/reports/api/widgets/").json()
         self.assertTrue(as_admin["widgets"]["cost_by_project"]["available"])
 
 
 class ReportDataTests(ReportTestCase):
     def setUp(self):
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
         super().setUp()
         self.client = APIClient()
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         self.report = self.report([{"kind": "status_mix"}, {"kind": "unknown_kind"}])
+
+    def empty_day_report(self):
+        return Report.objects.create(
+            owner=self.agent, name="Empty days", range_days=7, widgets=[{"kind": "sla_compliance"}]
+        )
 
     def test_report_data_returns_an_envelope(self):
         resp = self.client.get(f"/reports/api/{self.report.id}/data/0/")
@@ -139,6 +149,12 @@ class ReportDataTests(ReportTestCase):
         self.assertEqual(body["version"], 1)
         self.assertEqual(body["shape"], "series")
         self.assertEqual(body["data"]["kind"], "bar")
+
+    def test_report_data_carries_an_empty_day_as_json_null(self):
+        report = self.empty_day_report()
+        resp = self.client.get(f"/reports/api/{report.id}/data/0/")
+        values = resp.json()["data"]["series"][0]["values"]
+        self.assertIsNone(values[0])
 
     def test_report_data_404s_a_card_index_that_is_not_there(self):
         resp = self.client.get(f"/reports/api/{self.report.id}/data/9/")
@@ -166,7 +182,7 @@ class CustomerLockoutTests(ReportTestCase):
         super().setUp()
         self.report = self.report([{"kind": "status_mix"}], owner=self.agent, shared=True)
         self.client = APIClient()
-        self.client.force_authenticate(self.customer)
+        self.client.force_login(self.customer)
 
     def test_customers_get_403_everywhere(self):
         api_urls = [
@@ -212,13 +228,11 @@ class PagesTests(ReportTestCase):
         self.assertEqual(body.count('class="rv-body"'), 2)
         self.assertIn('data-report="' + str(report.id) + '"', body)
 
-    def test_new_report_button_creates_and_redirects(self):
-        resp = self.client.post("/reports/new/")
-        self.assertEqual(resp.status_code, 302)
-        created = Report.objects.filter(owner=self.agent, name="Untitled report")
-        self.assertEqual(created.count(), 1)
-        self.assertEqual(created.first().widgets, DEFAULT_CARDS)
-        self.assertEqual(resp["Location"], f"/reports/{created.first().id}/")
+    def test_a_new_report_begins_with_a_few_charts(self):
+        page = self.client.get("/reports/new/").context
+        self.assertEqual(
+            [card["kind"] for card in page["cards"]], [card["kind"] for card in DEFAULT_CARDS]
+        )
 
 
 class EmptyListTests(TestCase):
@@ -229,4 +243,4 @@ class EmptyListTests(TestCase):
     def test_list_page_offers_to_make_the_first_report(self):
         Report.objects.all().delete()
         body = self.client.get("/reports/").content.decode()
-        self.assertIn("No reports yet. Make one to start.", body)
+        self.assertIn("No reports yet", body)

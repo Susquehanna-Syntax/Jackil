@@ -1,0 +1,17 @@
+{% load i18n %}{# A search box and the filters of one list, applied as you type. *filters* is the template with the rest. #}
+<form class="filter-bar" method="get" data-live-filter role="search">
+  <input type="search" name="q" value="{{ q }}" class="form-input" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}" autocomplete="off">
+  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+  {% if statuses %}<select name="status" class="form-select" aria-label="{% translate 'Status' %}">
+    <option value="">{% translate "Any status" %}</option>
+    {% for value, label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>{% endif %}
+  {% if states %}<select name="state" class="form-select" aria-label="{% translate 'State' %}">
+    {% for value, label in states %}<option value="{{ value }}"{% if value == state %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>{% endif %}
+  {% if owners %}<select name="owner" class="form-select" aria-label="{% translate 'Looked after by' %}">
+    <option value="">{% translate "Anybody's" %}</option>
+    {% for person in owners %}<option value="{{ person.pk }}"{% if person.pk|stringformat:"d" == owner %} selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}
+  </select>{% endif %}
+  <noscript><button class="btn btn-outline">{% translate "Filter" %}</button></noscript>
+</form>

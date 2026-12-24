@@ -3,9 +3,13 @@
 import csv
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock
+from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.models import Department, User
@@ -21,6 +25,12 @@ from apps.reports.compute import (
     window,
 )
 from apps.reports.models import Report
+from apps.reports.queries import (
+    agent_performance,
+    agent_performance_card,
+    backlog_age,
+    department_breakdown,
+)
 from apps.reports.widgets import GROUPS, QUERIES, REPORT_WIDGETS
 from apps.tickets.models import SavedView, Ticket, TicketRating
 from apps.wiki.models import Page, PageVersion, Space
@@ -81,6 +91,61 @@ class ReportTestCase(TestCase):
         return report
 
 
+class TicketDaysTests(TestCase):
+    """A day with nothing to measure is blank, not zero — the contract allows
+    ``null`` in a series and every painter already skips those points."""
+
+    def setUp(self):
+        self.agent = User.objects.create_user("days-agent", "da@x.com", "pw", role="agent")
+        self.customer = User.objects.create_user("days-cust", "dc@x.com", "pw", role="customer")
+        self.now = timezone.make_aware(datetime(2026, 10, 15, 9, 0))
+
+    def closed(self):
+        """One ticket that met its deadline; the fixture keeps every other
+        day of the window empty."""
+        due = self.now + timedelta(hours=1)
+        t = Ticket.objects.create(title="Met", status="closed", created_by=self.customer)
+        backdate(t, created_at=self.now - timedelta(days=2), closed_at=self.now)
+        Ticket.objects.filter(pk=t.pk).update(resolution_due=due)
+        return t
+
+    def report(self, kind):
+        report = Report.objects.create(owner=self.agent, name="Days", range_days=7)
+        report.widgets = [{"kind": kind}]
+        report.save()
+        return report
+
+    def values(self, kind, today=None):
+        data = compute(self.report(kind), 0, self.agent, today=today or TODAY)["data"]
+        return data["series"][0]["values"]
+
+    def test_sla_days_without_closures_are_blank(self):
+        self.closed()
+        values = self.values("sla_compliance")
+        self.assertEqual(values[-1], 100.0)
+        self.assertEqual(values[:-1], [None] * 6, "an empty day must not read as 0%")
+
+    def test_csat_days_without_ratings_are_blank(self):
+        ticket = self.closed()
+        TicketRating.objects.create(ticket=ticket, score=5, created_at=self.now)
+        with mock.patch("apps.licensing.service.has_feature", return_value=True):
+            values = self.values("csat")
+        self.assertEqual(values[-1], 5.0)
+        self.assertEqual(values[:-1], [None] * 6, "an empty day must not read as a 0/5 score")
+
+    def test_sla_table_leaves_an_unmeasured_day_blank(self):
+        report = self.report("sla_compliance")
+        report.widgets = [{"kind": "sla_compliance", "chart": "table"}]
+        report.save()
+        rows = compute(report, 0, self.agent, today=TODAY)["data"]["rows"]
+        self.assertEqual(rows[0], [(TODAY - timedelta(days=6)).isoformat(), ""])
+
+    def test_sla_csv_leaves_an_unmeasured_day_blank(self):
+        report = self.report("sla_compliance")
+        lines = list(csv.reader(csv_for(report, 0, self.agent, today=TODAY).splitlines()))
+        self.assertEqual(lines[1][-1], "")
+
+
 class RegistryTests(TestCase):
     def test_registry_entries_have_vigils_keys(self):
         keys = {
@@ -95,7 +160,7 @@ class RegistryTests(TestCase):
             "size",
             "group",
         }
-        optional = {"source", "needs", "money"}
+        optional = {"source", "needs", "money", "per_person"}
         for kind, entry in REPORT_WIDGETS.items():
             with self.subTest(kind=kind):
                 extra = set(entry) - keys
@@ -109,6 +174,9 @@ class RegistryTests(TestCase):
 
 class ComputeEnvelopeTests(ReportTestCase):
     def setUp(self):
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
         super().setUp()
         self.admin = make_user("coral", "admin")
 
@@ -140,6 +208,12 @@ class ComputeEnvelopeTests(ReportTestCase):
 
 
 class DaysFamilyTests(ReportTestCase):
+    def setUp(self):
+        super().setUp()
+        business = mock.patch("apps.licensing.service.has_feature", return_value=True)
+        business.start()
+        self.addCleanup(business.stop)
+
     def test_ticket_volume_counts_created_and_resolved_per_day(self):
         start = TODAY - timedelta(days=6)
         self.dated_ticket(self.now, title="a")
@@ -171,7 +245,9 @@ class DaysFamilyTests(ReportTestCase):
         data = compute(report, 0, self.agent, today=TODAY)["data"]
         self.assertEqual(data["series"][0]["name"], "Within SLA (%)")
         self.assertEqual(data["series"][0]["values"][-1], 50.0)
-        self.assertEqual(data["series"][0]["values"][0], 0)
+        # A day with no closures has no share to report, so the point is
+        # missing rather than 0%.
+        self.assertIsNone(data["series"][0]["values"][0])
 
     def test_medians_skip_tickets_without_the_timestamp(self):
         self.dated_ticket(
@@ -190,7 +266,14 @@ class DaysFamilyTests(ReportTestCase):
         Ticket.objects.filter(pk=no_close.pk).update(created_at=self.now, resolution_due=None)
         report = self.report([{"kind": "resolution_time"}])
         data = compute(report, 0, self.agent, today=TODAY)
-        self.assertEqual(data["data"]["series"][0]["values"][-1], 0)
+        # Nothing measurable that day: a missing point, not "0 hours".
+        self.assertIsNone(data["data"]["series"][0]["values"][-1])
+
+    def test_empty_days_have_no_median(self):
+        for kind in ("first_response_time", "resolution_time"):
+            report = self.report([{"kind": kind}])
+            values = compute(report, 0, self.agent, today=TODAY)["data"]["series"][0]["values"]
+            self.assertTrue(all(v is None for v in values), kind)
 
     def test_csat_average_per_day(self):
         rated = self.ticket(title="rated")
@@ -204,7 +287,9 @@ class DaysFamilyTests(ReportTestCase):
         values = compute(report, 0, self.agent, today=TODAY)["data"]["series"][0]["values"]
         self.assertEqual(values[-1], 4.0)
         self.assertEqual(values[-2], 5.0)
-        self.assertEqual(values[0], 0)
+        # A day with no ratings has no average, so the point is missing rather
+        # than a 0 that reads as the worst score on the scale.
+        self.assertIsNone(values[0])
 
 
 class RowsFamilyTests(ReportTestCase):
@@ -216,7 +301,7 @@ class RowsFamilyTests(ReportTestCase):
         report = self.report([{"kind": "status_mix", "chart": "table"}])
         rows = compute(report, 0, self.agent, today=TODAY)["data"]
         self.assertEqual(rows["columns"], ["Status", "Tickets"])
-        self.assertEqual([r[1] for r in rows["rows"]], [1, 0, 1, 0, 1])
+        self.assertEqual([r[1] for r in rows["rows"]], [1, 0, 1, 0, 0, 1])
 
         report = self.report([{"kind": "priority_mix"}])
         data = compute(report, 0, self.agent, today=TODAY)["data"]
@@ -236,6 +321,150 @@ class RowsFamilyTests(ReportTestCase):
         self.assertEqual(data["series"][0]["values"][0], 2)
         # Zero-load agents follow, alphabetical by display name.
         self.assertEqual(data["labels"][1:], ["colleague", "Zed"])
+
+
+class AgentPerformanceTests(ReportTestCase):
+    def setUp(self):
+        super().setUp()
+        self.start = TODAY - timedelta(days=6)
+
+    def test_agent_performance_counts_resolved_in_window(self):
+        self.closed_ticket(
+            title="fast", assigned_to=self.agent, created_at=self.now - timedelta(hours=4)
+        )
+        self.closed_ticket(
+            title="slow", assigned_to=self.agent, created_at=self.now - timedelta(hours=8)
+        )
+        self.closed_ticket(title="theirs", assigned_to=self.colleague)
+        self.closed_ticket(
+            title="before",
+            assigned_to=self.agent,
+            created_at=self.now - timedelta(days=42),
+            closed_at=self.now - timedelta(days=40),
+        )
+        User.objects.create_user("Zed", "zed@x.com", "pw", role="agent")
+
+        rows = agent_performance(
+            Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+        )
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual(by_name["agent"]["resolved"], 2)
+        self.assertEqual(by_name["agent"]["median_hours"], 6.0)
+        self.assertEqual(by_name["colleague"]["resolved"], 1)
+        self.assertEqual(by_name["Zed"]["resolved"], 0)
+        # Most resolved first, then by name, like agent load.
+        self.assertEqual([row["name"] for row in rows], ["agent", "colleague", "Zed"])
+
+    def test_avg_csat_none_without_ratings(self):
+        rows = agent_performance(
+            Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+        )
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertIsNone(row["avg_csat"])
+
+        for score in (4, 5):
+            rated = self.ticket(title=f"rated {score}", assigned_to=self.agent)
+            TicketRating.objects.create(ticket=rated, score=score)
+            TicketRating.objects.filter(ticket=rated).update(created_at=self.now)
+
+        by_name = {
+            row["name"]: row
+            for row in agent_performance(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
+        }
+        self.assertEqual(by_name["agent"]["avg_csat"], 4.5)
+        self.assertIsNone(by_name["colleague"]["avg_csat"])
+
+    def test_the_card_leaves_unmeasured_values_empty_and_needs_csat_for_scores(self):
+        with patch("apps.reports.queries.feature_enabled", return_value=True):
+            labels, series = agent_performance_card(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
+        values = dict(series)
+        empty = [None] * len(labels)
+        self.assertEqual((values["SLA met (%)"], values["Avg CSAT"]), (empty, empty))
+        with patch("apps.reports.queries.feature_enabled", return_value=False):
+            _, series = agent_performance_card(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
+        self.assertNotIn("Avg CSAT", dict(series))
+
+    def test_sla_met_percent_uses_service(self):
+        self.closed_ticket(
+            title="met", assigned_to=self.agent, resolution_due=self.now + timedelta(hours=1)
+        )
+        self.closed_ticket(
+            title="breached", assigned_to=self.agent, resolution_due=self.now - timedelta(hours=1)
+        )
+        self.closed_ticket(title="no due", assigned_to=self.agent)
+
+        by_name = {
+            row["name"]: row
+            for row in agent_performance(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
+        }
+        self.assertEqual(by_name["agent"]["resolved"], 3)
+        self.assertEqual(by_name["agent"]["sla_met_percent"], 50.0)
+        self.assertIsNone(by_name["colleague"]["sla_met_percent"], "nothing judged is not 0%")
+
+        # The percent comes from the SLA service, not a raw due-date compare.
+        with patch("apps.reports.queries.resolution_status", return_value="met"):
+            by_name = {
+                row["name"]: row
+                for row in agent_performance(
+                    Ticket.objects.all(),
+                    self.start,
+                    TODAY,
+                    staff=staff_users(self.agent.organization),
+                )
+            }
+        self.assertEqual(by_name["agent"]["sla_met_percent"], 100.0)
+
+    def test_backlog_age_buckets(self):
+        self.dated_ticket(self.now - timedelta(hours=2), title="fresh", status="open")
+        self.dated_ticket(self.now - timedelta(days=2), title="waiting", status="in_progress")
+        self.dated_ticket(self.now - timedelta(days=5), title="stale", status="pending")
+        self.dated_ticket(self.now - timedelta(days=10), title="ancient", status="open")
+        self.dated_ticket(self.now - timedelta(days=30), title="done", status="closed")
+
+        rows = backlog_age(Ticket.objects.all(), self.now)
+        self.assertEqual([row["bucket"] for row in rows], ["0-1d", "1-3d", "3-7d", "7d+"])
+        self.assertEqual([row["count"] for row in rows], [1, 1, 1, 1])
+
+    def test_department_breakdown_counts(self):
+        sales = Department.objects.create(name="Sales")
+        support = Department.objects.create(name="Support")
+        self.dated_ticket(self.now, title="new-sales", department=sales)
+        self.dated_ticket(self.now, title="open-support", department=support)
+        self.dated_ticket(self.now, title="no-dept")
+        self.closed_ticket(title="resolved-support", department=support)
+        self.dated_ticket(self.now - timedelta(days=40), title="before", department=sales)
+
+        self.closed_ticket(
+            title="long-gone",
+            department=support,
+            created_at=self.now - timedelta(days=90),
+            closed_at=self.now - timedelta(days=80),
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            rows = department_breakdown(Ticket.objects.all(), self.start, TODAY)
+        # One query, and long-closed history never leaves the database.
+        self.assertEqual(len(queries), 1)
+        self.assertIn("WHERE", queries[0]["sql"])
+        self.assertEqual([row["department"] for row in rows], ["Sales", "Support", "Unassigned"])
+        self.assertEqual(
+            rows[0], {"department": "Sales", "created": 1, "resolved": 0, "open_now": 2}
+        )
+        self.assertEqual(
+            rows[1], {"department": "Support", "created": 2, "resolved": 1, "open_now": 1}
+        )
+        self.assertEqual(
+            rows[2], {"department": "Unassigned", "created": 1, "resolved": 0, "open_now": 1}
+        )
 
 
 class CostProjectTestCase(ReportTestCase):
@@ -439,7 +668,7 @@ class CsvTests(ReportTestCase):
         self.assertEqual(len(lines), 1 + report.range_days)
         self.assertEqual(lines[-1], [TODAY.isoformat(), "1", "0"])
 
-        staff = list(staff_users())
+        staff = list(staff_users(self.agent.organization))
         rows = self.report([{"kind": "agent_load", "chart": "table"}])
         lines = list(csv.reader(csv_for(rows, 0, self.agent, today=TODAY).splitlines()))
         self.assertEqual(lines[0], ["Agent", "Open tickets"])
@@ -474,11 +703,13 @@ class ValidateReportTests(ReportTestCase):
         return payload
 
     def test_validate_report_accepts_a_good_payload(self):
-        self.assertEqual(validate_report(self.payload(), self.agent), [])
+        self.assertEqual(validate_report(self.payload(), self.agent, self.agent.organization), [])
 
     def test_validate_refuses_unknown_kind_bad_chart_bad_size_and_out_of_range(self):
         errors = validate_report(
-            self.payload(name="  ", range_days=8, widgets=[{"kind": "nope"}]), self.agent
+            self.payload(name="  ", range_days=8, widgets=[{"kind": "nope"}]),
+            self.agent,
+            self.agent.organization,
         )
         self.assertIn("Give the report a name.", errors)
         self.assertIn("Pick a range of 7, 14, 30, 90, 180 or 365 days.", errors)
@@ -494,6 +725,7 @@ class ValidateReportTests(ReportTestCase):
                 ],
             ),
             self.agent,
+            self.agent.organization,
         )
         self.assertIn("Names are at most 120 characters.", errors)
         self.assertIn("Card 1: that chart does not suit this card.", errors)
@@ -502,7 +734,9 @@ class ValidateReportTests(ReportTestCase):
         self.assertIn("Card 3: width is 1 to 12 and height 1 to 24.", errors)
 
         too_many = validate_report(
-            self.payload(widgets=[{"kind": "ticket_volume"}] * 13), self.agent
+            self.payload(widgets=[{"kind": "ticket_volume"}] * 13),
+            self.agent,
+            self.agent.organization,
         )
         self.assertEqual(too_many, ["A report holds at most 12 cards."])
 
@@ -510,11 +744,17 @@ class ValidateReportTests(ReportTestCase):
         errors = validate_report(
             self.payload(widgets=[{"kind": "cost_by_project"}, {"kind": "cost_per_point"}]),
             self.agent,
+            self.agent.organization,
         )
         self.assertIn("Card 1: you can't add cost cards.", errors)
         self.assertIn("Card 2: only admins can add cost-per-point cards.", errors)
         self.assertEqual(
-            validate_report(self.payload(widgets=[{"kind": "cost_by_project"}]), self.admin), []
+            validate_report(
+                self.payload(widgets=[{"kind": "cost_by_project"}]),
+                self.admin,
+                self.admin.organization,
+            ),
+            [],
         )
 
         mine = SavedView.objects.create(owner=self.agent, query="status=open")
@@ -524,10 +764,16 @@ class ValidateReportTests(ReportTestCase):
         theirs_private = SavedView.objects.create(owner=self.colleague, query="status=open")
         # Shared with you or your own: nothing to refuse. Saving a private view
         # of someone else's would be lending them your filters, so it is refused.
-        usable = validate_report(self.payload(saved_views=[mine.pk, theirs_shared.pk]), self.agent)
+        usable = validate_report(
+            self.payload(saved_views=[mine.pk, theirs_shared.pk]),
+            self.agent,
+            self.agent.organization,
+        )
         self.assertEqual(usable, [])
 
-        errors = validate_report(self.payload(saved_views=[theirs_private.pk]), self.agent)
+        errors = validate_report(
+            self.payload(saved_views=[theirs_private.pk]), self.agent, self.agent.organization
+        )
         self.assertEqual(errors, ["A saved view in the sources is not yours to use."])
 
     def test_validate_refuses_sources_that_do_not_exist(self):
@@ -535,11 +781,15 @@ class ValidateReportTests(ReportTestCase):
         project = service.create_project(self.admin, "NET", "Field Networking", "scrum")
         self.assertEqual(
             validate_report(
-                self.payload(departments=[sales.pk], projects=[project.pk]), self.admin
+                self.payload(departments=[sales.pk], projects=[project.pk]),
+                self.admin,
+                self.admin.organization,
             ),
             [],
         )
-        errors = validate_report(self.payload(departments=[sales.pk + 9999]), self.agent)
+        errors = validate_report(
+            self.payload(departments=[sales.pk + 9999]), self.agent, self.agent.organization
+        )
         self.assertEqual(
             errors, ["A department, project or saved view in the sources does not exist."]
         )
@@ -612,9 +862,9 @@ class VisibilityTests(ReportTestCase):
         theirs_shared = self.report([], name="Theirs", owner=self.colleague, shared=True)
         theirs_private = self.report([], name="Private", owner=self.colleague, shared=False)
 
-        self.assertIn(mine, list(visible_reports(self.agent)))
-        self.assertNotIn(theirs_private, list(visible_reports(self.agent)))
-        visible_colleague = list(visible_reports(self.colleague))
+        self.assertIn(mine, list(visible_reports(self.agent, self.agent.organization)))
+        self.assertNotIn(theirs_private, list(visible_reports(self.agent, self.agent.organization)))
+        visible_colleague = list(visible_reports(self.colleague, self.colleague.organization))
         self.assertIn(theirs_shared, visible_colleague)
         self.assertNotIn(mine, visible_colleague)
-        self.assertEqual(list(visible_reports(self.customer)), [])
+        self.assertEqual(list(visible_reports(self.customer, self.customer.organization)), [])

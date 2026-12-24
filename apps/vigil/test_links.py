@@ -4,16 +4,39 @@ from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
+from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.items import views as items_views
 from apps.items.models import Item, ItemKind
+from apps.links.models import DynamicLink
 from apps.links.registry import get_resolver
-from apps.links.service import add_link, links_for
+from apps.links.service import add_link, links_for, remove_link
 from apps.tickets.models import Ticket
+from apps.vigil import client as vigil_client
 from apps.vigil import hosts as vigil_hosts
 from apps.vigil import links as vigil_links
 from apps.vigil.client import VigilUnavailable
 from apps.vigil.links import DOWN_KEY, VigilResolver
+from apps.vigil.models import VigilConnection
+from apps.wiki.models import Page, Space
+
+
+class CompositePatch:
+    """Several patches used as one ``with`` block."""
+
+    def __init__(self, *patches):
+        self.patches = patches
+
+    def __enter__(self):
+        for patcher in self.patches:
+            patcher.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        for patcher in reversed(self.patches):
+            patcher.__exit__(*exc)
+        return False
 
 
 class FakeClient:
@@ -43,6 +66,16 @@ class FakeClient:
             raise self.host
         return self.host
 
+
+DEVICE_ITEM = {
+    "type": "device",
+    "id": "7",
+    "label": "switch-04",
+    "sub": "10.20.9.4",
+    "status": "Online",
+    "tone": "ok",
+    "url": "https://vigil.example.gov/#open/device/7",
+}
 
 HOST_ITEM = {
     "type": "host",
@@ -143,6 +176,55 @@ class ResolverTests(TestCase):
 
         self.assertEqual(target.tone, "")
 
+    def test_a_url_that_is_not_an_http_url_or_a_path_is_dropped(self):
+        for url, kept in (
+            ("https://vigil.example.gov/#open/host/42", "https://vigil.example.gov/#open/host/42"),
+            ("http://vigil.example.gov/host/42", "http://vigil.example.gov/host/42"),
+            ("/tickets/1/", "/tickets/1/"),
+            ("  /tickets/1/  ", "/tickets/1/"),
+            ("javascript:alert(1)", ""),
+            ("JavaScript:alert(1)", ""),
+            ("data:text/html;base64,PHNjcmlwdD4=", ""),
+            ("//vigil.example.gov/host/42", ""),
+            ("HTTPS:vigil.example.gov/host/42", ""),
+            ("/https://vigil.example.gov/", "/https://vigil.example.gov/"),
+            ("java\nscript:alert(1)", ""),
+            ("", ""),
+        ):
+            with self.subTest(url=url):
+                item = dict(HOST_ITEM, url=url)
+                fake = FakeClient(items={"42": item})
+                with patch.object(vigil_links, "get_client", return_value=fake):
+                    target = VigilResolver("host").resolve(["42"], self.agent)["42"]
+
+                self.assertEqual(target.url, kept)
+
+    def test_a_search_result_url_is_filtered_the_same_way(self):
+        fake = FakeClient(results=[dict(HOST_ITEM, url="javascript:alert(1)")])
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            targets = VigilResolver("host").search("mail", self.agent, 5)
+
+        self.assertEqual([t.url for t in targets], [""])
+
+    def test_a_wiki_chip_for_a_host_without_a_safe_url_is_not_a_link(self):
+        from apps.wiki.markdown import render
+
+        fake = FakeClient(items={"42": dict(HOST_ITEM, url="javascript:alert(1)")})
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            html = str(render("[[vigil:host:42]]", user=self.agent))
+
+        self.assertIn('<span class="dl-chip tc-mint">mail-01<small>Online</small></span>', html)
+        self.assertNotIn("javascript:", html.lower())
+
+    def test_a_wiki_chip_for_a_host_with_a_usable_url_is_still_a_link(self):
+        from apps.wiki.markdown import render
+
+        fake = FakeClient(items={"42": HOST_ITEM})
+        with patch.object(vigil_links, "get_client", return_value=fake):
+            html = str(render("[[vigil:host:42]]", user=self.agent))
+
+        self.assertIn('href="https://vigil.example.gov/#open/host/42"', html)
+
     def test_from_url_reads_a_vigil_deep_link_for_its_kind_only(self):
         with patch.object(vigil_links, "VigilConnection") as connection:
             connection.get_solo.return_value.base_url = "https://vigil.example.gov"
@@ -212,6 +294,17 @@ class ItemHostTests(TestCase):
         self.assertContains(response, "Open in Vigil")
         self.assertEqual(fake.detail_calls, [("host", "42")])
 
+    def test_item_offers_no_open_in_vigil_link_for_an_unsafe_host_url(self):
+        self.client.force_login(self.agent)
+        item = self.make_item(vigil_host_id="42")
+        fake = FakeClient(host=dict(HOST_ITEM, url="javascript:alert(1)"))
+        with patch.object(vigil_hosts, "get_client", return_value=fake):
+            response = self.client.get(f"/items/{item.pk}/")
+
+        self.assertContains(response, "mail-01")
+        self.assertNotIn("Open in Vigil", response.content.decode())
+        self.assertNotIn("javascript:", response.content.decode().lower())
+
     def test_item_suggests_a_host_by_attribute_and_links_it(self):
         self.client.force_login(self.agent)
         item = self.make_item(attributes={"Host": "mail-01"})
@@ -265,9 +358,36 @@ class ItemHostTests(TestCase):
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Vigil host cleared."), messages)
 
-    def test_link_host_with_vigil_down_still_links_and_says_the_id(self):
+    def test_a_get_does_not_clear_the_linked_host(self):
         self.client.force_login(self.agent)
-        item = self.make_item()
+        item = self.make_item(vigil_host_id="42")
+        with patch.object(vigil_hosts, "get_client", return_value=None):
+            response = self.client.get(f"/items/{item.pk}/vigil-host/")
+
+        self.assertEqual(response.status_code, 405)
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+
+    def test_linking_a_host_vigil_does_not_have_is_refused(self):
+        self.client.force_login(self.agent)
+        # The link can be typed in by hand on the edit form too, so Vigil not
+        # having a host is an answer this view must give.
+        item = self.make_item(vigil_host_id="42")
+        fake = FakeClient(host=None)
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "99"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "42")
+        self.assertEqual(fake.detail_calls, [("host", "99")])
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "No Vigil host with that id."), messages)
+
+    def test_a_host_id_that_is_already_linked_survives_vigil_being_down(self):
+        self.client.force_login(self.agent)
+        item = self.make_item(vigil_host_id="42")
         fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
         with patch("apps.items.views.get_client", return_value=fake):
             response = self.client.post(
@@ -278,3 +398,225 @@ class ItemHostTests(TestCase):
         self.assertEqual(item.vigil_host_id, "42")
         messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
         self.assertIn(("success", "Linked to Vigil host 42."), messages)
+
+    def test_linking_a_new_host_needs_vigil_to_answer(self):
+        self.client.force_login(self.agent)
+        item = self.make_item()
+        fake = FakeClient(host=VigilUnavailable("Can't reach Vigil at vigil.example.gov."))
+        with patch("apps.items.views.get_client", return_value=fake):
+            response = self.client.post(
+                f"/items/{item.pk}/vigil-host/", {"host_id": "42"}, follow=True
+            )
+
+        item.refresh_from_db()
+        self.assertEqual(item.vigil_host_id, "")
+        messages = [(m.level_tag, str(m)) for m in response.context["messages"]]
+        self.assertIn(("error", "Can't reach Vigil at vigil.example.gov."), messages)
+
+
+class DownClient:
+    """A configured connection whose every read fails, and counts the attempts."""
+
+    MESSAGE = "Can't reach Vigil at vigil.example.gov."
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    @property
+    def ping_calls(self) -> int:
+        return len([call for call in self.calls if call[0] == "capabilities"])
+
+    @property
+    def read_calls(self) -> int:
+        """Everything that would knock on a door Vigil isn't answering."""
+        return len(self.calls)
+
+    def _fail(self, name, *args):
+        self.calls.append((name, *args))
+        raise VigilUnavailable(self.MESSAGE)
+
+    def capabilities(self) -> set[str]:
+        return self._fail("capabilities")
+
+    def resolve(self, type, ids):
+        return self._fail("resolve", type, tuple(ids))
+
+    def search(self, q, type=None):
+        return self._fail("search", q, type)
+
+    def detail(self, type, id):
+        return self._fail("detail", type, id)
+
+
+class UpClient:
+    """A Vigil that answers and says it has no devices — nothing to hide."""
+
+    def __init__(self, capabilities=frozenset({"assets"}), items=None, results=None):
+        self.caps = set(capabilities)
+        self.items = items or {}
+        self.results = results or []
+        self.calls: list[tuple] = []
+
+    def capabilities(self) -> set[str]:
+        self.calls.append(("capabilities",))
+        return set(self.caps)
+
+    def resolve(self, type, ids):
+        self.calls.append(("resolve", type, tuple(ids)))
+        return {i: self.items[i] for i in ids if i in self.items}
+
+    def search(self, q, type=None):
+        self.calls.append(("search", q, type))
+        return list(self.results)
+
+
+class UpWithDevices(UpClient):
+    def __init__(self, items=None, results=None):
+        super().__init__(capabilities=frozenset({"devices"}), items=items, results=results)
+
+
+def connect(client):
+    """Point every module that asks at the fake client."""
+    return CompositePatch(
+        patch.object(vigil_client, "get_client", return_value=client),
+        patch.object(vigil_links, "get_client", return_value=client),
+        patch.object(items_views, "get_client", return_value=client),
+        patch.object(vigil_hosts, "get_client", return_value=client),
+    )
+
+
+class VigilDownTests(TestCase):
+    """Issue #60: with Vigil unreachable, pages stay fast and links stay visible.
+
+    Every test uses a configured ``VigilConnection`` — what the running app
+    sees — and replaces only its HTTP layer, so the outage is real as far as
+    Jackil's own code is concerned.
+    """
+
+    def setUp(self):
+        cache.clear()
+        self.agent = make_user("aria", "agent")
+        self.items_url = reverse("items:item_list")
+        connection = VigilConnection.get_solo()
+        connection.base_url = "https://vigil.example.gov"
+        connection.enabled = True
+        connection.set_key("vjk_abc123")
+        connection.save()
+
+    def device_link(self, item_id="7"):
+        ticket = Ticket.objects.create(
+            title="Switch port is down", description="body", created_by=self.agent
+        )
+        link = DynamicLink(
+            source_type="ticket",
+            source_id=str(ticket.pk),
+            target_type="vigil:device",
+            target_id=item_id,
+            relation="relates_to",
+            created_by=self.agent,
+        )
+        link.save()
+        return ticket, link
+
+    def test_capabilities_failure_sets_down_and_stops_pinging(self):
+        fake = DownClient()
+        with connect(fake):
+            self.assertEqual(vigil_client.vigil_capabilities(), set())
+            self.assertEqual(vigil_client.vigil_capabilities(), set())
+
+        self.assertEqual(fake.ping_calls, 1)
+        self.assertEqual(cache.get(DOWN_KEY), DownClient.MESSAGE)
+
+    def test_device_link_shows_unavailable_while_down(self):
+        ticket, _ = self.device_link()
+        fake = DownClient()
+        with connect(fake):
+            views = links_for("ticket", str(ticket.pk), self.agent)
+
+        # Issue repro: this used to be an empty list, so the link disappeared.
+        self.assertEqual(len(views), 1)
+        self.assertFalse(views[0].other.available)
+        self.assertEqual(views[0].other.status, "Vigil unavailable")
+        self.assertEqual(fake.ping_calls, 1, "one ping tells the whole page")
+
+    def test_device_link_can_be_removed_while_down(self):
+        _, link = self.device_link()
+        fake = DownClient()
+        with connect(fake):
+            remove_link(self.agent, link.pk)
+
+        self.assertFalse(DynamicLink.objects.filter(pk=link.pk).exists())
+
+    def test_ticket_render_pings_vigil_at_most_once_while_down(self):
+        ticket, _ = self.device_link()
+        page = Page.objects.create(
+            space=Space.objects.create(name="Down test space"),
+            title="Switch port care",
+            body="restart the port",
+        )
+        add_link(self.agent, ("ticket", str(ticket.pk)), ("page", str(page.pk)), "relates_to")
+        self.client.force_login(self.agent)
+        url = reverse("tickets:ticket_detail", args=[ticket.pk])
+        fake = DownClient()
+        with connect(fake):
+            first = self.client.get(url)
+            second = self.client.get(url)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertIn("Switch port care", first.content.decode())
+        self.assertLessEqual(fake.read_calls, 1, f"pings: {fake.calls}")
+
+    def test_vigil_without_devices_still_hides_device_links(self):
+        ticket, _ = self.device_link()
+        fake = UpClient()
+        with connect(fake):
+            views = links_for("ticket", str(ticket.pk), self.agent)
+            listed = get_resolver("vigil:device").listed(self.agent)
+
+        self.assertEqual(views, [])
+        self.assertFalse(listed)
+        self.assertIsNone(cache.get(DOWN_KEY), "an answer that lacks devices is not an outage")
+
+    def test_device_link_shows_when_vigil_has_devices(self):
+        # The pair to the two above: an answering Vigil with the capability
+        # still shows the chip, so nothing here hides what works.
+        ticket, _ = self.device_link()
+        fake = UpWithDevices(items={"7": DEVICE_ITEM})
+        with connect(fake):
+            views = links_for("ticket", str(ticket.pk), self.agent)
+            listed = get_resolver("vigil:device").listed(self.agent)
+
+        self.assertEqual([view.other.label for view in views], ["switch-04"])
+        self.assertTrue(listed)
+
+    def test_picker_lists_the_device_tab_and_no_results_while_down(self):
+        # The tab stays so the person can see what is missing; searching a
+        # Vigil that isn't answering gives nothing rather than a second ping.
+        fake = DownClient()
+        with connect(fake):
+            self.assertTrue(get_resolver("vigil:device").listed(self.agent))
+            self.assertEqual(get_resolver("vigil:device").search("swi", self.agent, 5), [])
+
+        # The outage is already known by the time search is asked — only the
+        # tab question costs a ping. (Re-run after `listed` clears the flag;
+        # an unanswered capability check records one.)
+        cache.delete(DOWN_KEY)
+        with connect(fake):
+            get_resolver("vigil:device").listed(self.agent)
+            calls_after_listed = len(fake.calls)
+            self.assertEqual(get_resolver("vigil:device").search("swi", self.agent, 5), [])
+
+        self.assertEqual(len(fake.calls), calls_after_listed)
+
+    def test_items_page_pings_once_and_keeps_the_device_tab_while_down(self):
+        # The Items list asks about the Devices tab before its own outage
+        # check; one failed ping has to be enough for the whole page.
+        self.client.force_login(self.agent)
+        fake = DownClient()
+        with connect(fake):
+            response = self.client.get(f"{self.items_url}?kind=vigil-device&q=switch&partial=1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Vigil unavailable")
+        self.assertLessEqual(fake.read_calls, 1, f"pings: {fake.calls}")

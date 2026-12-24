@@ -13,6 +13,12 @@
     <form method="post" style="margin-top: 8px;">
       {% csrf_token %}
 
+      {% if messages %}
+      {% for message in messages %}
+      <div class="message message-{{ message.tags }}" style="margin-bottom: 16px;">{{ message }}</div>
+      {% endfor %}
+      {% endif %}
+
       {% if form.errors %}
       <div class="message message-error" style="margin-bottom: 16px;">
         Please correct the error below.

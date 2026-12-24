@@ -31,21 +31,40 @@ class HelpFrontDoorTests(TestCase):
         self.customer = User.objects.create_user("door-cust", "d@x.com", "pw", role="customer")
         self.client.force_login(self.customer)
 
-    def test_help_redirects_to_the_default_portal(self):
+    def test_help_shows_the_default_portal_beside_the_sidebar(self):
         response = self.client.get(reverse("help:home"))
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, "/portal/help/")
+        self.assertContains(response, "How can we <em>help?</em>")
+        self.assertContains(response, 'class="sidebar"')
+        self.assertContains(response, 'data-suggest="/help/suggest/"')
 
-    def test_help_keeps_the_search_query_for_the_portal_search(self):
-        portal = self.client.get(reverse("help:home"), {"q": "Printer"})
-        self.assertEqual(portal.status_code, 302)
-        self.assertEqual(portal.url, "/portal/help/?q=Printer")
-
-        home_page = self.client.get(portal["Location"])
-        self.assertContains(home_page, 'value="Printer"')
-
-        results = self.client.get(reverse("portals:portal_search", args=["help"]), {"q": "Printer"})
+    def test_a_search_there_stays_beside_the_sidebar(self):
+        results = self.client.get(reverse("help:home"), {"q": "Printer"})
         self.assertContains(results, "for “Printer”")
+        self.assertContains(results, 'class="sidebar"')
+
+    def test_the_link_of_a_help_center_has_no_sidebar_for_anyone(self):
+        staff = User.objects.create_user("door-staff", "s@x.com", "pw", role="admin")
+        for user in (self.customer, staff):
+            self.client.force_login(user)
+            for page in (
+                self.client.get("/portal/help/"),
+                self.client.get("/portal/help/search/", {"q": "Printer"}),
+            ):
+                self.assertContains(page, "Help center")
+                self.assertNotContains(page, 'class="sidebar"')
+                self.assertNotContains(page, "Arrange this page")
+
+    def test_a_guide_opened_from_the_link_stays_there_and_one_from_inside_stays_inside(self):
+        space = Space.objects.create(name="Door guides")
+        Page.objects.create(space=space, title="Open the door", is_published_to_help_center=True)
+        for home, guide, inside in (
+            ("/portal/help/", "/portal/help/a/open-the-door/", False),
+            ("/help/", "/help/a/open-the-door/", True),
+        ):
+            self.assertContains(self.client.get(home), f'href="{guide}"')
+            page = self.client.get(guide)
+            self.assertContains(page, f'<a href="{home}"')
+            self.assertEqual('class="sidebar"' in page.content.decode(), inside)
 
     def test_help_keeps_its_own_page_when_there_is_no_published_default_portal(self):
         Portal.objects.filter(is_default=True).update(is_published=False)
@@ -156,11 +175,14 @@ class PortalHomeTests(TestCase):
         self.assertContains(page, "No guides published yet.")
 
     def test_my_tickets_follows_show_my_tickets_and_the_role(self):
-        Ticket.objects.create(title="Leaky tap", description="x", created_by=self.customer)
+        ticket = Ticket.objects.create(title="Leaky tap", description="x", created_by=self.customer)
+        self.assertRegex(ticket.key, r"^TKT-\d+$")
 
         page = self.portal_page(self.customer)
         self.assertContains(page, "Your requests")
         self.assertContains(page, "Leaky tap")
+        self.assertContains(page, f"{ticket.key} Leaky tap")
+        self.assertNotContains(page, f"#{ticket.pk} Leaky tap")
 
         self.portal.show_my_tickets = False
         self.portal.save()
@@ -217,7 +239,9 @@ class PortalSearchTests(TestCase):
         page = self.search(self.customer, data={"q": "Pothole"})
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "1 result for “Pothole”")
-        self.assertContains(page, reverse("help:article", args=[self.public.slug]))
+        self.assertContains(
+            page, reverse("portals:portal_article", args=[self.portal.slug, self.public.slug])
+        )
         self.assertNotContains(page, "contractor phone number")
 
         staff_page = self.search(self.agent, data={"q": "Pothole"})
@@ -341,12 +365,18 @@ class HelpCenterRedesignTests(TestCase):
 
     def test_agents_do_not_get_the_arrange_bar(self):
         self.client.force_login(self.agent)
-        page = self.client.get(reverse("portals:portal", args=["it-help"]))
-        self.assertNotContains(page, "Arrange this page")
+        for page in (
+            self.client.get(reverse("portals:portal", args=["it-help"])),
+            self.client.get(reverse("help:home")),
+        ):
+            self.assertNotContains(page, "Arrange this page")
+        arrange = self.client.get(reverse("console:portal_arrange", args=[self.portal.pk]))
+        self.assertNotEqual(arrange.status_code, 200)
 
-    def test_admins_see_the_arrange_bar(self):
+    def test_admins_arrange_any_of_them_inside_jackil(self):
         self.client.force_login(self.admin)
-        page = self.client.get(reverse("portals:portal", args=["it-help"]))
+        page = self.client.get(reverse("console:portal_arrange", args=[self.portal.pk]))
+        self.assertContains(page, 'class="sidebar"')
         self.assertContains(page, "Arrange this page")
         self.assertContains(page, 'data-pins-url="/portal/it-help/pins/"')
 

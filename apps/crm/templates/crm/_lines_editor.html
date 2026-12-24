@@ -1,0 +1,18 @@
+{% load i18n %}
+  <div class="form-card">
+    <div class="crm-card-head">
+      <h2 class="form-card-title">{% if monthly_only %}{% translate "Services every month" %}{% else %}{% translate "Lines" %}{% endif %}</h2>
+      <div class="crm-buttons">
+        {% if catalog %}<select class="form-select" id="crm-pick" aria-label="{% translate 'Add from the catalog' %}">
+          <option value="">{% translate "Add from the catalog" %}</option>
+          {% for item in catalog %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+        </select>{% endif %}
+        <button type="button" class="btn btn-outline" id="crm-add">{% translate "Add a line" %}</button>
+      </div>
+    </div>
+    <div id="crm-lines">{% for line in lines %}{% include "crm/_line.html" %}{% endfor %}</div>
+    <dl class="crm-totals" id="crm-totals" aria-live="polite">
+      {% if not monthly_only and not one_sum %}<dt>{% translate "One-time, with tax" %}</dt><dd data-total="once"></dd>{% endif %}
+      <dt>{% if one_sum %}{% translate "Total, with tax" %}{% else %}{% translate "Every month, with tax" %}{% endif %}</dt><dd data-total="monthly"></dd>
+    </dl>
+  </div>

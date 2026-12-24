@@ -1,5 +1,8 @@
 from django.db import models
-from django.utils.text import slugify
+
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import default_organization_id
+from apps.tenancy.slugs import free_slug
 
 
 class CustomField(models.Model):
@@ -12,6 +15,9 @@ class CustomField(models.Model):
         ("date", "Date"),
     ]
 
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     label = models.CharField(max_length=120)
     key = models.SlugField(max_length=140, unique=True, blank=True)
     field_type = models.CharField(max_length=20, choices=FIELD_TYPES, default="text")
@@ -24,6 +30,8 @@ class CustomField(models.Model):
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["order", "label"]
 
@@ -32,13 +40,7 @@ class CustomField(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.key:
-            base = slugify(self.label)[:140] or "field"
-            key = base
-            n = 1
-            while CustomField.objects.exclude(pk=self.pk).filter(key=key).exists():
-                n += 1
-                key = f"{base}-{n}"
-            self.key = key
+            self.key = free_slug(self, self.label, "field", field="key")
         super().save(*args, **kwargs)
 
     @property
@@ -47,17 +49,39 @@ class CustomField(models.Model):
 
 
 class RequestForm(models.Model):
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=140, unique=True, blank=True)
     description = models.CharField(max_length=255, blank=True, default="")
     intro = models.TextField(blank=True, default="")
+    ticket_type = models.CharField(
+        max_length=20,
+        choices=[
+            ("incident", "Incident"),
+            ("request", "Request"),
+            ("change", "Change"),
+        ],
+        default="request",
+    )
     department = models.ForeignKey(
         "accounts.Department", on_delete=models.SET_NULL, null=True, blank=True
     )
     fields = models.ManyToManyField(CustomField, through="RequestFormField", blank=True)
+    # Tickets from this form wait until these people approve them.
+    approval_required = models.BooleanField(default=False)
+    approvers = models.ManyToManyField("accounts.User", blank=True, related_name="+")
+    approval_mode = models.CharField(
+        max_length=3,
+        choices=[("any", "One of them is enough"), ("all", "Everybody has to approve")],
+        default="any",
+    )
     is_active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["order", "name"]
@@ -67,13 +91,7 @@ class RequestForm(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base = slugify(self.name)[:140] or "form"
-            slug = base
-            n = 1
-            while RequestForm.objects.exclude(pk=self.pk).filter(slug=slug).exists():
-                n += 1
-                slug = f"{base}-{n}"
-            self.slug = slug
+            self.slug = free_slug(self, self.name, "form")
         super().save(*args, **kwargs)
 
     def ordered_fields(self):
@@ -97,7 +115,7 @@ class TicketFieldValue(models.Model):
     ticket = models.ForeignKey(
         "tickets.Ticket", on_delete=models.CASCADE, related_name="field_values"
     )
-    field = models.ForeignKey(CustomField, on_delete=models.CASCADE)
+    field = models.ForeignKey(CustomField, on_delete=models.PROTECT)
     value = models.TextField(blank=True, default="")
 
     class Meta:

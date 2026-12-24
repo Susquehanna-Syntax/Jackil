@@ -64,6 +64,29 @@ class WikiAccessTest(TestCase):
         self.assertNotIn('data-tip="Wiki"', body)
 
 
+class NoSpaceTest(TestCase):
+    """A new organization has no space, so there is nowhere to put a page."""
+
+    def setUp(self):
+        Space.objects.all().delete()  # the default organization starts with one
+
+    def new_page(self, role, method="get", data=None):
+        user = User.objects.create_user(role, password="x", role=role)
+        self.client.force_login(user)
+        return getattr(self.client, method)(reverse("wiki:page_new"), data)
+
+    def test_an_admin_is_sent_to_add_a_space(self):
+        self.assertRedirects(self.new_page("admin"), reverse("wiki:space_create"))
+
+    def test_an_agent_is_sent_to_the_wiki(self):
+        self.assertRedirects(self.new_page("agent"), reverse("wiki:home"))
+
+    def test_a_space_that_does_not_exist_shows_the_form_again(self):
+        Space.objects.create(name="Ops")
+        response = self.new_page("agent", "post", {"title": "Hi", "body": "x", "space": "gone"})
+        self.assertContains(response, "Pick the space this page lives in.")
+
+
 class PageSaveTest(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -232,6 +255,13 @@ class VersionTest(TestCase):
     def setUpTestData(cls):
         cls.agent = User.objects.create_user("agent1", password="x", role="agent")
         cls.space = Space.objects.create(name="Ops")
+
+    def test_one_version_has_nothing_to_compare_with(self):
+        page = Page.objects.create(space=self.space, title="New", body="x")
+        save_version(page, self.agent)
+        self.client.force_login(self.agent)
+        response = self.client.get(reverse("wiki:page_history", args=[page.slug]))
+        self.assertNotContains(response, "Compare latest")
 
     def make_versions(self):
         """A page saved three times, each save snapshotted: versions 1..3."""

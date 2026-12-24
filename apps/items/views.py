@@ -7,12 +7,19 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from apps.links.models import DynamicLink
 from apps.tickets.models import Ticket
 from apps.ui.live import render_live
 from apps.vigil import client as vigil_client
-from apps.vigil.client import VigilRejected, VigilUnavailable, get_client, vigil_capabilities
+from apps.vigil.client import (
+    DOWN_SECONDS,
+    VigilRejected,
+    VigilUnavailable,
+    get_client,
+    vigil_capabilities,
+)
 from apps.vigil.devices import can_write_devices, device_payload
 from apps.vigil.errors import error_lines
 from apps.vigil.hosts import host_for, suggest_host
@@ -64,7 +71,9 @@ def _vigil_tab(slug: str) -> dict | None:
     """The Hosts/Devices tab definition, or None when this Vigil lacks it."""
     if get_client() is None:
         return None
-    if slug == "vigil-device" and "devices" not in vigil_capabilities():
+    # While Vigil is down the tab stays, showing it as unavailable, rather
+    # than reading a failed capability ping as "this Vigil has no devices".
+    if slug == "vigil-device" and "devices" not in vigil_capabilities() and not cache.get(DOWN_KEY):
         return None
     tab = VIGIL_TABS[slug]
     return {
@@ -86,9 +95,12 @@ def _vigil_rows(slug: str, q: str):
     tab = VIGIL_TABS[slug]
     if len(q) < 2:
         return [], tab["hint"]
+    if cache.get(DOWN_KEY):
+        return [], "Vigil unavailable"
     try:
         found = client.search(q, type=tab["type"])
-    except VigilUnavailable:
+    except VigilUnavailable as exc:
+        cache.set(DOWN_KEY, str(exc), DOWN_SECONDS)
         return [], "Vigil unavailable"
     rows = []
     for item in found:
@@ -105,7 +117,12 @@ def _vigil_rows(slug: str, q: str):
     return rows, ""
 
 
-def _open_ticket_item_ids():
+def _item_or_404(request, pk):
+    items = Item.objects.for_org(request.organization)
+    return get_object_or_404(items.select_related("kind", "owner", "department"), pk=pk)
+
+
+def _open_ticket_item_ids(own_items):
     """Item pks with a link, in either direction, to a ticket still open.
 
     Two queries, one per direction; the join runs on the link table's own
@@ -113,7 +130,7 @@ def _open_ticket_item_ids():
     rather than by a foreign key. The id sets are built separately so an Item
     pk can never be matched against a ticket number that happens to equal it.
     """
-    item_pks = {str(pk) for pk in Item.objects.values_list("pk", flat=True)}
+    item_pks = {str(pk) for pk in own_items.values_list("pk", flat=True)}
     as_source = DynamicLink.objects.filter(
         source_type="item",
         target_type="ticket",
@@ -136,52 +153,54 @@ def _open_ticket_item_ids():
     }
 
 
-@login_required
-def item_list(request):
-    if not can_view_items(request.user):
-        raise PermissionDenied
-
-    query = request.GET.get("q", "").strip()
-    kind_slug = request.GET.get("kind", "").strip()
-    vigil_kind = kind_slug if kind_slug in VIGIL_TABS else ""
-    chips = [
+def _item_chips(request):
+    """The filter buttons above the list, and which are on."""
+    return [
         {"name": name, "label": label, "checked": bool(request.GET.get(name))}
         for name, label in CHIP_LABELS
     ]
 
-    vigil_rows, vigil_hint = ([], "")
+
+def _apply_item_chips(request, items, chips, own_items):
+    """Narrow the list by each filter button that is on."""
+    checked = {chip["name"] for chip in chips if chip["checked"]}
+    today = date.today()
+    if "warranty" in checked:
+        items = items.filter(
+            warranty_end__gte=today,
+            warranty_end__lte=today + timedelta(days=WARRANTY_WINDOW_DAYS),
+        )
+    if "mine" in checked:
+        items = items.filter(owner=request.user)
+    if "unowned" in checked:
+        items = items.filter(owner__isnull=True)
+    if "open_tickets" in checked:
+        items = items.filter(pk__in=_open_ticket_item_ids(own_items))
+    return items
+
+
+def _filter_item_list(request, own_items, query, kind_slug, chips, vigil_kind):
+    """The organization's items, after the search, the kind and the filter buttons."""
+    items = own_items.select_related("kind", "owner", "department")
     if vigil_kind:
-        vigil_rows, vigil_hint = _vigil_rows(vigil_kind, query)
+        return items
+    if query:
+        items = items.filter(
+            Q(name__icontains=query) | Q(vendor__icontains=query) | Q(notes__icontains=query)
+        )
+    if kind_slug:
+        items = items.filter(kind__slug=kind_slug)
+    return _apply_item_chips(request, items, chips, own_items)
 
-    items = Item.objects.select_related("kind", "owner", "department")
-    if not vigil_kind:
-        if query:
-            items = items.filter(
-                Q(name__icontains=query) | Q(vendor__icontains=query) | Q(notes__icontains=query)
-            )
-        if kind_slug:
-            items = items.filter(kind__slug=kind_slug)
-        checked = {chip["name"] for chip in chips if chip["checked"]}
-        today = date.today()
-        if "warranty" in checked:
-            items = items.filter(
-                warranty_end__gte=today,
-                warranty_end__lte=today + timedelta(days=WARRANTY_WINDOW_DAYS),
-            )
-        if "mine" in checked:
-            items = items.filter(owner=request.user)
-        if "unowned" in checked:
-            items = items.filter(owner__isnull=True)
-        if "open_tickets" in checked:
-            items = items.filter(pk__in=_open_ticket_item_ids())
 
-    kinds = list(ItemKind.objects.all())
+def _item_tabs(own_items, kinds, kind_slug, vigil_kind):
+    """One tab for each kind, with its count."""
     counts = {kind.pk: kind.items.count() for kind in kinds}
     tabs = [
         {
             "label": "All",
             "colour": "all",
-            "count": Item.objects.count(),
+            "count": own_items.count(),
             "url": "?",
             "active": not kind_slug,
             "value": "",
@@ -203,6 +222,27 @@ def item_list(request):
         }
         for kind in kinds
     ]
+    return tabs
+
+
+@login_required
+def item_list(request):
+    if not can_view_items(request.user):
+        raise PermissionDenied
+
+    query = request.GET.get("q", "").strip()
+    kind_slug = request.GET.get("kind", "").strip()
+    vigil_kind = kind_slug if kind_slug in VIGIL_TABS else ""
+    chips = _item_chips(request)
+
+    vigil_rows, vigil_hint = ([], "")
+    if vigil_kind:
+        vigil_rows, vigil_hint = _vigil_rows(vigil_kind, query)
+
+    own_items = Item.objects.for_org(request.organization)
+    items = _filter_item_list(request, own_items, query, kind_slug, chips, vigil_kind)
+    kinds = list(ItemKind.objects.for_org(request.organization))
+    tabs = _item_tabs(own_items, kinds, kind_slug, vigil_kind)
 
     ctx = {
         "items": items,
@@ -223,7 +263,7 @@ def item_list(request):
 def item_detail(request, pk):
     if not can_view_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item.objects.select_related("kind", "owner", "department"), pk=pk)
+    item = _item_or_404(request, pk)
     ctx = {
         "item": item,
         "attributes": sorted((item.attributes or {}).items()),
@@ -239,26 +279,41 @@ def item_detail(request, pk):
 
 
 @login_required
+@require_POST
 def item_link_host(request, pk):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
-    host_id = (request.POST.get("host_id") or "").strip()
-    item.vigil_host_id = host_id[:64]
-    item.save(update_fields=["vigil_host_id", "updated_at"])
-    if host_id:
-        client = get_client()
-        label = host_id
-        if client is not None:
-            try:
-                host = client.detail("host", host_id)
-            except VigilUnavailable:
-                host = None
-            if host:
-                label = str(host.get("label") or host_id)
-        messages.success(request, f"Linked to Vigil host {label}.")
-    else:
+    item = _item_or_404(request, pk)
+    host_id = (request.POST.get("host_id") or "").strip()[:64]
+    if not host_id:
+        item.vigil_host_id = ""
+        item.save(update_fields=["vigil_host_id", "updated_at"])
         messages.success(request, "Vigil host cleared.")
+        return redirect(item)
+
+    client = get_client()
+    label = host_id
+    if client is not None:
+        # A host Vigil does not have cannot be linked. An unreachable Vigil
+        # refuses a new id too; only the id this Item already carries survives
+        # it, so an outage cannot quietly drop a link.
+        known = host_id == item.vigil_host_id
+        try:
+            found = client.detail("host", host_id)
+            if found is None and not known:
+                messages.error(request, "No Vigil host with that id.")
+                return redirect(item)
+        except VigilUnavailable as exc:
+            if not known:
+                messages.error(request, str(exc))
+                return redirect(item)
+            found = None
+        if isinstance(found, dict):
+            label = str(found.get("label") or "").strip() or host_id
+
+    item.vigil_host_id = host_id
+    item.save(update_fields=["vigil_host_id", "updated_at"])
+    messages.success(request, f"Linked to Vigil host {label}.")
     return redirect(item)
 
 
@@ -266,7 +321,7 @@ def item_link_host(request, pk):
 def item_create(request):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    form = ItemForm(request.POST or None)
+    form = ItemForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         kind = form.cleaned_data["kind"]
         # The connection is looked up once, so the answer cannot change
@@ -305,8 +360,8 @@ def _create_in_vigil(request, form, client):
 def item_edit(request, pk):
     if not can_edit_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
-    form = ItemForm(request.POST or None, instance=item)
+    item = _item_or_404(request, pk)
+    form = ItemForm(request.POST or None, instance=item, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, f"Dynamic Item “{item.name}” updated.")
@@ -318,7 +373,7 @@ def item_edit(request, pk):
 def item_delete(request, pk):
     if not can_delete_items(request.user):
         raise PermissionDenied
-    item = get_object_or_404(Item, pk=pk)
+    item = _item_or_404(request, pk)
     if request.method == "POST":
         name = item.name
         item.delete()
@@ -335,13 +390,13 @@ def item_delete(request, pk):
 def kind_list(request):
     if not can_manage_kinds(request.user):
         raise PermissionDenied
-    form = ItemKindForm(request.POST or None)
+    form = ItemKindForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         kind = form.save()
         messages.success(request, f"Kind “{kind.name}” added.")
         return redirect("items:kind_list")
     ctx = {
-        "kinds": ItemKind.objects.annotate(item_count=Count("items")),
+        "kinds": ItemKind.objects.for_org(request.organization).annotate(item_count=Count("items")),
         "form": form,
     }
     return render(request, "items/kinds.html", ctx)
@@ -351,7 +406,7 @@ def kind_list(request):
 def kind_delete(request, pk):
     if not can_manage_kinds(request.user):
         raise PermissionDenied
-    kind = get_object_or_404(ItemKind, pk=pk)
+    kind = get_object_or_404(ItemKind.objects.for_org(request.organization), pk=pk)
     if request.method == "POST":
         if kind.items.exists():
             messages.error(request, f"“{kind.name}” still has Dynamic Items. Move them first.")

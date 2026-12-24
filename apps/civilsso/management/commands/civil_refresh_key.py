@@ -12,4 +12,11 @@ class Command(BaseCommand):
         pem = client.get_public_key(force_fetch=True)
         if not pem:
             raise CommandError("could not fetch a key from Civil")
-        self.stdout.write(self.style.SUCCESS("Civil public key refreshed"))
+        from apps.civilsso.models import CachedCivilKey
+
+        if CachedCivilKey.current_pq():
+            self.stdout.write(
+                self.style.SUCCESS("Civil public key refreshed, with its post-quantum key")
+            )
+        else:
+            self.stdout.write(self.style.SUCCESS("Civil public key refreshed"))

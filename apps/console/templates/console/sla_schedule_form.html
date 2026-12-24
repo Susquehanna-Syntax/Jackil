@@ -1,0 +1,59 @@
+{% extends "console/settings_base.html" %}
+
+{% block settings_content %}
+<a href="{% url 'console:sla_schedule_list' %}" class="btn btn-ghost" style="margin-bottom: 16px;">&larr; Back to schedules</a>
+
+<div class="section-heading">{% if schedule %}Edit schedule{% else %}New schedule{% endif %}</div>
+
+<form method="post" class="inbox-form">
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+  <div class="message message-error">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <div class="form-card">
+    <div class="form-card-title">Schedule</div>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.name %}
+      {% include "console/_field.html" with field=form.mode %}
+      {% include "console/_field.html" with field=form.workday_start %}
+      {% include "console/_field.html" with field=form.workday_end %}
+      {% include "console/_field.html" with field=form.timezone %}
+    </div>
+    <div class="form-group" style="margin-top: 14px;">
+      <span class="form-label">{{ form.workdays.label }}</span>
+      <div class="weekday-row">
+        {% for num, label in form.fields.workdays.choices %}
+        <label class="weekday-chip"><input type="checkbox" name="workdays" value="{{ num }}"{% if num|stringformat:"d" in form.workdays.value %} checked{% endif %}><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+      {% if form.workdays.errors %}<div class="field-error">{{ form.workdays.errors|striptags }}</div>{% endif %}
+    </div>
+    <div class="form-check-row">
+      {% include "console/_check.html" with field=form.is_active %}
+    </div>
+  </div>
+
+  <div class="form-card">
+    <div class="form-card-title">Holidays</div>
+    <p class="form-card-hint">One <code>date,name</code> line per holiday. Dates use the schedule's time zone; saving replaces this schedule's holiday list.</p>
+    {% include "console/_field.html" with field=form.holidays %}
+  </div>
+
+  <div class="inbox-form-actions">
+    <a href="{% url 'console:sla_schedule_list' %}" class="btn btn-outline">Cancel</a>
+    <button type="submit" class="btn btn-mint">
+      <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      Save schedule
+    </button>
+  </div>
+</form>
+
+{% if schedule %}
+<form method="post" action="{% url 'console:sla_schedule_delete' schedule.pk %}" data-danger data-confirm="Delete this schedule and its holidays?">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-ghost" style="color: var(--coral-ink);">Delete schedule</button>
+</form>
+{% endif %}
+{% endblock %}

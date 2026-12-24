@@ -84,7 +84,7 @@ class VigilWidgetsTests(TestCase):
         self.addCleanup(patcher.stop)
 
     def _login(self, user):
-        self.api.force_authenticate(user)
+        self.api.force_login(user)
 
     def test_catalog_lists_vigil_widgets_in_their_own_group(self):
         self._login(self.agent)
@@ -171,6 +171,14 @@ class VigilWidgetsTests(TestCase):
         envelope = remote_widget_data("vigil:gone", {}, self.agent)
         self.assertEqual(envelope["shape"], "stat")
         self.assertEqual(envelope["data"]["label"], "This Vigil widget no longer exists.")
+
+    def test_remote_widget_href_that_is_not_a_link_shape_is_dropped(self):
+        self.client_obj.payload = {
+            "shape": "stat",
+            "data": {"value": 3, "label": "Alerts firing", "href": "javascript:alert(1)"},
+        }
+        envelope = remote_widget_data("vigil:stat", {}, self.agent)
+        self.assertEqual(envelope["data"]["href"], "")
 
     def test_bad_remote_payload_becomes_a_message(self):
         for payload in (

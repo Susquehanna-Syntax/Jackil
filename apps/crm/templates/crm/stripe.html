@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Card payments" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:settings' %}">← {% translate "CRM settings" %}</a>
+<div class="page-title">{% translate "Card payments" %}</div>
+<div class="crm-sub">{% translate "Clients pay on Stripe's own page. Card numbers never reach Jackil." %}</div>
+{% if problem %}<div class="message message-error" role="alert">{{ problem }}</div>
+{% endif %}
+<section class="form-card crm-form">
+  {% if on and not problem %}<p><span class="pill tc-mint">{% if test_mode %}{% translate "Connected, in test mode: no real money moves" %}{% else %}{% translate "Connected" %}{% endif %}</span></p>{% endif %}
+  <h2 class="form-card-title">{% translate "In Stripe" %}</h2>
+  <p class="form-card-hint">{% translate "Add a webhook with this address and these events, then copy its signing secret." %}</p>
+  <dl class="crm-facts">
+    <dt>{% translate "Address" %}</dt><dd><code>{{ webhook }}</code></dd>
+    <dt>{% translate "Events" %}</dt>{% for event in events %}<dd><code>{{ event }}</code></dd>{% endfor %}
+  </dl>
+</section>
+<form method="post" class="crm-form">{% csrf_token %}
+  {% if on %}<p class="form-card-hint">{% translate "A field you leave empty keeps what it has." %}</p>{% endif %}
+  {% include "crm/_fields.html" %}
+  <button type="submit" class="btn btn-lav">{% if on %}{% translate "Save" %}{% else %}{% translate "Connect" %}{% endif %}</button>
+</form>
+{% if on %}<form method="post" class="crm-form" data-danger data-confirm="{% translate 'Turn card payments off? Payment pages that are open now would not be heard of any more.' %}">{% csrf_token %}<input type="hidden" name="turn_off" value="1"><button type="submit" class="btn btn-outline">{% translate "Turn off" %}</button></form>{% endif %}
+{% endblock %}

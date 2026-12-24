@@ -1,29 +1,34 @@
 """Pure report queries over a source queryset and a date window.
 
 Every function takes the report's source — a ticket queryset for ticket
-kinds, a project queryset for project kinds, ``None`` for wiki kinds — and
+kinds, a project queryset for project kinds, a page queryset for wiki kinds — and
 returns either ``(labels, series)`` for the days and groups families —
 labels plus series, each a ``(name, values)`` pair — or ``rows``, a list of
 ``(label, number)``, for the rows family.
 """
 
 import statistics
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.projects import metrics
 from apps.projects.cost import total_cost
 from apps.projects.models import Issue, Project, Sprint
-from apps.projects.permissions import staff_users
 from apps.projects.views import display_name
 from apps.sla.service import resolution_status
 from apps.tickets.models import Ticket, TicketRating
-from apps.wiki.models import Page, PageVersion
+from apps.wiki.models import PageVersion
+from config.features import feature_enabled
 
 RESOLVED_STATUSES = ("resolved", "closed")
 OPEN_STATUSES = tuple(value for value, _ in Ticket.STATUS_CHOICES if value not in RESOLVED_STATUSES)
+#: The label a ticket without a department is grouped under, as elsewhere.
+UNASSIGNED_LABEL = "Unassigned"
+#: Backlog-age bucket labels, oldest last.
+BACKLOG_BUCKETS = ("0-1d", "1-3d", "3-7d", "7d+")
 #: Done issues with one of these types carry a price; epics and sub-tasks don't.
 PRICED_TYPES = ("story", "task", "bug")
 #: The cost cards show twelve sprints at most.
@@ -81,12 +86,13 @@ def _closed_in(tickets, start, end):
 
 
 def _median_hours(pairs):
-    """Median hours from created_at to *until*, or 0 with no data."""
+    """Median hours from created_at to *until*, or None with no data: a 0
+    would plot as an instant response."""
     hours = [
         (until - created).total_seconds() / 3600 for created, until in pairs if until is not None
     ]
     if not hours:
-        return 0
+        return None
     return round(statistics.median(hours), 1)
 
 
@@ -103,7 +109,11 @@ def ticket_volume(tickets, start, end):
 
 
 def sla_compliance(tickets, start, end):
-    """Share of per-day closures that met their resolution due date."""
+    """Share of per-day closures that met their resolution due date.
+
+    A day with nothing to measure is ``None`` rather than 0: an empty day is
+    not a day of total failure, and every painter drops a missing point.
+    """
     labels = _days(start, end)
     closed = _group_by_day(_closed_in(tickets, start, end), lambda t: t.closed_at)
     values = []
@@ -117,7 +127,7 @@ def sla_compliance(tickets, start, end):
                 total += 1
                 if status == "met":
                     met += 1
-        values.append(round(met * 100 / total, 1) if total else 0)
+        values.append(round(met * 100 / total, 1) if total else None)
     return labels, [("Within SLA (%)", values)]
 
 
@@ -144,7 +154,11 @@ def resolution_time(tickets, start, end):
 
 
 def csat(tickets, start, end):
-    """Mean CSAT score per day of the rating's creation."""
+    """Mean CSAT score per day of the rating's creation.
+
+    A day with no ratings is ``None`` rather than 0: a zero would plot as the
+    worst score on a 1–5 scale.
+    """
     labels = _days(start, end)
     buckets = {}
     for rating in TicketRating.objects.filter(
@@ -156,7 +170,7 @@ def csat(tickets, start, end):
     values = []
     for label in labels:
         scores = buckets.get(label, [])
-        values.append(round(sum(scores) / len(scores), 1) if scores else 0)
+        values.append(round(sum(scores) / len(scores), 1) if scores else None)
     return labels, [("Average score", values)]
 
 
@@ -178,10 +192,10 @@ def priority_mix(tickets, start=None, end=None):
     return [(label, counts[value]) for value, label in Ticket.PRIORITY_CHOICES]
 
 
-def agent_load(tickets, start=None, end=None):
+def agent_load(tickets, start=None, end=None, *, staff):
     """Open tickets assigned per agent/admin, most loaded first."""
     loads = {}
-    for user in staff_users():
+    for user in staff:
         loads[user.pk] = [display_name(user), 0]
     for pk in (
         tickets.filter(status__in=OPEN_STATUSES)
@@ -191,8 +205,120 @@ def agent_load(tickets, start=None, end=None):
         if pk in loads:
             loads[pk][1] += 1
     rows = [(name, count) for name, count in loads.values()]
+    # The highest count first, then by name.
     rows.sort(key=lambda row: (-row[1], row[0]))
     return rows
+
+
+def agent_performance(tickets, start, end, *, staff):
+    """One dict per agent and admin, most resolved first, then by name.
+
+    Each row carries: display name, tickets closed inside the window, the
+    median hours those took, the percent of them the SLA service called
+    met or breached that were met, and the average score of the ratings
+    their tickets received in the window — ``None`` when there are none.
+    """
+    resolved = list(_closed_in(tickets, start, end))
+    ratings = TicketRating.objects.filter(
+        ticket__in=tickets, created_at__date__range=(start, end)
+    ).select_related("ticket")
+    rows = []
+    for user in staff:
+        mine = [t for t in resolved if t.assigned_to_id == user.pk]
+        judged = [s for s in (resolution_status(t) for t in mine) if s in ("met", "breached")]
+        met = sum(1 for s in judged if s == "met")
+        scores = [r.score for r in ratings if r.ticket.assigned_to_id == user.pk]
+        rows.append(
+            {
+                "name": display_name(user),
+                "resolved": len(mine),
+                "median_hours": _median_hours([(t.created_at, t.closed_at) for t in mine]),
+                "sla_met_percent": round(met * 100 / len(judged), 1) if judged else None,
+                "avg_csat": round(sum(scores) / len(scores), 1) if scores else None,
+            }
+        )
+    # The most resolved first, then by name.
+    rows.sort(key=lambda row: (-row["resolved"], row["name"]))
+    return rows
+
+
+def agent_performance_card(tickets, start, end, *, staff):
+    """The registry shape of agent_performance: agent labels, four series."""
+    rows = agent_performance(tickets, start, end, staff=staff)
+    series = [
+        ("Resolved", [row["resolved"] for row in rows]),
+        ("Median hours", [row["median_hours"] for row in rows]),
+        ("SLA met (%)", [row["sla_met_percent"] for row in rows]),
+    ]
+    # Ratings are part of SQSY Business, like the Satisfaction card.
+    if feature_enabled("csat"):
+        series.append(("Avg CSAT", [row["avg_csat"] for row in rows]))
+    return [row["name"] for row in rows], series
+
+
+def backlog_age(tickets, now):
+    """One dict per age bucket over the open backlog, by ``created_at``.
+
+    A ticket is in the backlog while it is open, in progress or pending;
+    *now* is the instant its age is measured from.
+    """
+    counts = dict.fromkeys(BACKLOG_BUCKETS, 0)
+    for created_at in tickets.filter(status__in=OPEN_STATUSES).values_list("created_at", flat=True):
+        age = now - created_at
+        if age < timedelta(days=1):
+            counts["0-1d"] += 1
+        elif age < timedelta(days=3):
+            counts["1-3d"] += 1
+        elif age < timedelta(days=7):
+            counts["3-7d"] += 1
+        else:
+            counts["7d+"] += 1
+    return [{"bucket": label, "count": counts[label]} for label in BACKLOG_BUCKETS]
+
+
+def backlog_age_card(tickets, start=None, end=None):
+    """The registry shape of backlog_age: the backlog as it stands right now."""
+    return [(row["bucket"], row["count"]) for row in backlog_age(tickets, timezone.now())]
+
+
+def department_breakdown(tickets, start, end):
+    """One dict per department — Unassigned included — in name order.
+
+    Each row counts the tickets created inside the window, the tickets
+    closed inside it, and the tickets still open now.
+    """
+    labels = set(_days(start, end))
+    groups = {}
+    # Only tickets that can count anywhere: still open, or created or closed
+    # near the window. A day of slack each side covers the local-day labels;
+    # the exact test is still the label check below.
+    near = timezone.make_aware(datetime.combine(start - timedelta(days=1), time.min))
+    relevant = tickets.filter(
+        Q(status__in=OPEN_STATUSES) | Q(created_at__gte=near) | Q(closed_at__gte=near)
+    )
+    for ticket in relevant.select_related("department"):
+        name = ticket.department.name if ticket.department_id else UNASSIGNED_LABEL
+        group = groups.setdefault(
+            name, {"department": name, "created": 0, "resolved": 0, "open_now": 0}
+        )
+        if _day(ticket.created_at) in labels:
+            group["created"] += 1
+        if ticket.status in RESOLVED_STATUSES and _day(ticket.closed_at) in labels:
+            group["resolved"] += 1
+        if ticket.status in OPEN_STATUSES:
+            group["open_now"] += 1
+    return [groups[name] for name in sorted(groups)]
+
+
+def department_breakdown_card(tickets, start, end):
+    """The registry shape of department_breakdown: department labels, three series."""
+    rows = department_breakdown(tickets, start, end)
+    series = [
+        ("Created", [row["created"] for row in rows]),
+        ("Resolved", [row["resolved"] for row in rows]),
+        ("Open now", [row["open_now"] for row in rows]),
+    ]
+    return [row["department"] for row in rows], series
 
 
 def _cents(amount):
@@ -273,24 +399,29 @@ def cost_per_point(projects, start=None, end=None):
         for person in order
         if points[person.pk] > 0
     ]
+    # The most points first.
     rows.sort(key=lambda row: -row[1])
     return rows
 
 
-def wiki_activity(source, start, end):
+def wiki_activity(pages, start, end):
     """Pages created and pages edited per day inside the report's window."""
     labels = _days(start, end)
     return labels, [
-        ("Created", _counts_per_day(Page.objects.all(), "created_at", start, end, labels)),
+        ("Created", _counts_per_day(pages, "created_at", start, end, labels)),
         (
             "Edited",
             _counts_per_day(
-                PageVersion.objects.filter(number__gt=1), "created_at", start, end, labels
+                PageVersion.objects.filter(number__gt=1, page__in=pages),
+                "created_at",
+                start,
+                end,
+                labels,
             ),
         ),
     ]
 
 
-def wiki_top_pages(source, start=None, end=None):
+def wiki_top_pages(pages, start=None, end=None):
     """Rows of (page title, views) for the ten most-read pages."""
-    return [(page.title, page.views) for page in Page.objects.order_by("-views", "title")[:10]]
+    return [(page.title, page.views) for page in pages.order_by("-views", "title")[:10]]

@@ -1,0 +1,8 @@
+{% load i18n %}
+<div class="crm-tools fade-in d2"><span></span><a href="{% url 'crm:contact_create' company.slug %}" class="btn btn-lav">{% translate "New contact" %}</a></div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_people.html" with people=page %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}<div class="empty-state"><h3>{% if q %}{% translate "Nothing matches" %}{% else %}{% translate "Nobody here yet. Someone who emails the help desk shows up too." %}{% endif %}</h3></div>{% endif %}
+</div>

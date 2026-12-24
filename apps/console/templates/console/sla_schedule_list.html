@@ -1,0 +1,47 @@
+{% extends "console/settings_base.html" %}
+
+{% block settings_content %}
+<div class="settings-section-head">
+  <div class="section-heading" style="margin-bottom: 0;">SLA Schedules</div>
+  <a href="{% url 'console:sla_schedule_create' %}" class="btn btn-lav">
+    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Schedule
+  </a>
+</div>
+
+<p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
+  Assign a schedule to each SLA policy, or leave it blank to use the organization's active schedule.
+  Holidays belong to the schedule that lists them.
+</p>
+
+<p><a href="{% url 'console:sla_policy_list' %}" class="btn btn-ghost">&larr; All policies</a></p>
+
+{% if schedules %}
+<div class="inbox-list">
+  {% for schedule in schedules %}
+  <div class="inbox-row">
+    <div class="inbox-row-main">
+      <div>
+        <div class="inbox-name">
+          {{ schedule.name }}
+          {% if schedule.is_active %}<span class="tag tag-open">Active</span>{% endif %}
+        </div>
+        <div class="inbox-addr">
+          {{ schedule.get_mode_display }} &middot; {{ schedule.holidays.count }} holiday{{ schedule.holidays.count|pluralize }}
+        </div>
+      </div>
+    </div>
+    <div class="inbox-row-meta">
+      <a href="{% url 'console:sla_schedule_edit' schedule.pk %}" class="btn btn-outline btn-sm">Edit</a>
+      <form method="post" action="{% url 'console:sla_schedule_delete' schedule.pk %}" style="display:inline;" data-danger data-confirm="Delete this schedule and its holidays?">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p style="color: var(--text-3); font-size: 13px;">No SLA schedules yet.</p>
+{% endif %}
+{% endblock %}

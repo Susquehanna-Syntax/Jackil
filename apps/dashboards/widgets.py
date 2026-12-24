@@ -4,7 +4,9 @@ One registry, read by the API, so the catalog and the per-widget settings form
 are generated rather than hand-maintained in two places. Sizes are Gridstack
 grid units on a 12-column grid.
 
-``group`` places a widget in the Add-widget rail: tickets, sla, work, people.
+``group`` places a widget in the Add-widget rail, see ``GROUPS``.
+``needs`` is there when not every agent may have it: "crm" is for whoever sees
+the CRM, and those kinds are not in anybody else's catalog.
 ``shape`` is the phase-02 data contract's rendering shape: stat, list, table,
 gauge, series.
 
@@ -209,6 +211,90 @@ WIDGET_REGISTRY: dict[str, dict] = {
             "project": {"type": "project", "label": "Project", "default": ""},
         },
     },
+    "crm_pipeline": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "table",
+        "label": "Pipeline value",
+        "description": "What the open deals are worth, in full and by their chance of winning.",
+        "w": 4,
+        "h": 3,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_win_rate": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "gauge",
+        "label": "Win rate",
+        "description": "Share of the deals closed in the last 90 days that were won.",
+        "w": 3,
+        "h": 4,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_mrr": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "stat",
+        "label": "Monthly recurring revenue",
+        "description": "What the running contracts bring in every month, before tax.",
+        "w": 3,
+        "h": 2,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_received": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "stat",
+        "label": "Received this month",
+        "description": "Payments that came in this month, less refunds.",
+        "w": 3,
+        "h": 2,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_overdue": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "stat",
+        "label": "Overdue invoices",
+        "description": "What clients should have paid by now.",
+        "w": 3,
+        "h": 2,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_top_clients": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "table",
+        "label": "Top clients",
+        "description": "Who paid the most in the last 12 months.",
+        "w": 4,
+        "h": 4,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
+    "crm_utilization": {
+        "group": "crm",
+        "needs": "crm",
+        "shape": "table",
+        "label": "Utilization",
+        "description": "Billable share of the hours each person logged this month.",
+        "w": 4,
+        "h": 4,
+        "min_w": 2,
+        "min_h": 2,
+        "settings": {},
+    },
     # The registry's shape is the default only: the real one comes from the
     # report card's own envelope, which widget_data passes through untouched.
     "report_chart": {
@@ -228,7 +314,7 @@ WIDGET_REGISTRY: dict[str, dict] = {
 
 SHAPES = ("stat", "list", "table", "gauge", "series")
 
-GROUPS = ("tickets", "sla", "work", "people", "projects")
+GROUPS = ("tickets", "sla", "work", "people", "projects", "crm")
 
 #: Settings every widget has, whatever its kind. The card title lives here
 #: rather than in each of the nine entries: a dashboard may hold three ticket

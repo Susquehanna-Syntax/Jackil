@@ -1,0 +1,11 @@
+{% load i18n crm_tags %}
+<table class="rt-table crm-table">
+  <thead><tr>{% translate "Invoice" as l %}{% sort_by "name" l %}{% if with_company %}{% translate "Company" as l %}{% sort_by "company" l %}{% endif %}{% translate "Status" as l %}{% sort_by "status" l %}{% translate "Due" as l %}{% sort_by "due" l %}{% translate "Total" as l %}{% sort_by "total" l "crm-end" %}</tr></thead>
+  <tbody>{% for invoice in invoices %}<tr>
+    <td><a href="{% url 'crm:invoice_detail' invoice.pk %}">{{ invoice.name }}</a></td>
+    {% if with_company %}<td><a href="{% url 'crm:company_detail' invoice.organization.slug %}">{{ invoice.organization.name }}</a></td>{% endif %}
+    <td>{% include "crm/_invoice_status.html" %}</td>
+    <td>{% if invoice.due_date and not invoice.credit_of_id %}{{ invoice.due_date|date:"j M Y" }}{% else %}—{% endif %}</td>
+    <td class="crm-end">{% if invoice.credit_of_id %}-{% endif %}{{ invoice.total|money }}{% if invoice.state == "partial" or invoice.state == "overdue" %}<div class="crm-sub">{% blocktranslate with amount=invoice.balance|money %}{{ amount }} open{% endblocktranslate %}</div>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table>

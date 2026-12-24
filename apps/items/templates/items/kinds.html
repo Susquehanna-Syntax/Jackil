@@ -51,10 +51,7 @@
         <label class="form-label" for="{{ form.icon_color.id_for_label }}">Colour</label>
         {{ form.icon_color }}
       </div>
-      <div class="form-group">
-        <label class="form-label" for="{{ form.is_device_like.id_for_label }}">Kept in Vigil as a device</label>
-        {{ form.is_device_like }}
-      </div>
+      <div class="form-group"><label class="check-field">{{ form.is_device_like }} <span>Kept in Vigil as a device</span></label></div>
       <div class="form-group">
         <label class="form-label" for="{{ form.vigil_device_type.id_for_label }}">Vigil device type</label>
         {{ form.vigil_device_type }}

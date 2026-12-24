@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load i18n crm_tags %}
+
+{% block title %}{% translate "Deals" %} — Jackil{% endblock %}
+
+{% block content %}
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Deals" %}</div>
+    <div class="crm-sub">{% translate "What open deals should bring: each amount times its stage's chance of winning" %}</div>
+  </div>
+</div>
+{% include "crm/_tabs.html" %}
+<div class="crm-tools fade-in d1">{% include "crm/_deal_views.html" %}</div>
+<div class="form-card crm-card fade-in d2">
+  <table class="rt-table crm-table">
+    <thead><tr><th>{% translate "Expected to close" %}</th><th class="crm-end">{% translate "Deals" %}</th><th class="crm-end">{% translate "One-time" %}</th><th class="crm-end">{% translate "Monthly" %}</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr><td>{% if row.month %}{{ row.month|date:"F Y" }}{% else %}{{ row.label }}{% endif %}</td><td class="crm-end">{{ row.deals }}</td><td class="crm-end">{{ row.one_time|money }}</td><td class="crm-end">{{ row.monthly|money }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th>{% translate "Total" %}</th><th class="crm-end">{{ total.deals }}</th><th class="crm-end">{{ total.one_time|money }}</th><th class="crm-end">{{ total.monthly|money }}</th></tr></tfoot>
+  </table>
+</div>
+{% endblock %}

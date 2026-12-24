@@ -74,12 +74,16 @@ const JackilWiki = {
   },
 };
 
-document.querySelectorAll('[data-wt-root]').forEach((root) => {
-  JackilWiki.initTree(root);
-  const scope = root.closest('.wk-side') || document;
-  const input = scope.querySelector('[data-wt-filter]');
-  if (input) JackilWiki.initFilter(input, root);
-});
+function wikiTrees() {
+  document.querySelectorAll('[data-wt-root]').forEach((root) => {
+    JackilWiki.initTree(root);
+    const scope = root.closest('.wk-side') || document;
+    const input = scope.querySelector('[data-wt-filter]');
+    if (input) JackilWiki.initFilter(input, root);
+  });
+}
+wikiTrees();
+document.addEventListener('jackil:page', wikiTrees);
 // Most pages open with their own title as a heading; the page already shows
 // it above, so the copy in the body goes.
 const wikiTitle = document.querySelector('.wk-title');

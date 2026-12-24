@@ -1,0 +1,9 @@
+{% load i18n %}
+{# Who a ticket is for. `person` is the one chosen now, `nobody` the text of the empty choice. #}
+<div class="form-group">
+  <label class="form-label" for="id_requester">{% translate "Requester" %}</label>
+  <select name="requester" id="id_requester" class="form-select" data-pick data-url="{% url 'tickets:user_search' %}?requester=1&amp;q=">
+    <option value="">{{ nobody }}</option>
+    {% if person %}<option value="{{ person.pk }}" selected data-color="{{ person.avatar_color|default:'lavender' }}">{{ person.get_full_name|default:person.username }}{% if person.email %} ({{ person.email }}){% endif %}</option>{% endif %}
+  </select>
+</div>

@@ -1,0 +1,18 @@
+{% comment %}Paging controls for a paginated ticket list. ``tickets`` is a
+Paginator page; the template tag builds its links from the current
+querystring so filters and saved-view selections survive paging.{% endcomment %}
+{% load pager_tags %}
+{% if tickets.paginator.num_pages > 1 %}
+<div class="pager">
+  <span>Showing {{ tickets.start_index }}&ndash;{{ tickets.end_index }} of {{ tickets.paginator.count }}</span>
+  <span class="pager-links">
+    {% if tickets.has_previous %}
+    <a class="btn btn-outline btn-sm" href="?{% page_link tickets tickets.previous_page_number %}">Previous</a>
+    {% endif %}
+    <span>Page {{ tickets.number }} of {{ tickets.paginator.num_pages }}</span>
+    {% if tickets.has_next %}
+    <a class="btn btn-outline btn-sm" href="?{% page_link tickets tickets.next_page_number %}">Next</a>
+    {% endif %}
+  </span>
+</div>
+{% endif %}

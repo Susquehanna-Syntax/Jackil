@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}{% if contract.pk %}{{ contract.number }}{% else %}{% translate "New contract" %}{% endif %} — Jackil{% endblock %}
+
+{% block content %}
+{% if contract.pk %}<a class="crm-back" href="{% url 'crm:contract_detail' contract.pk %}">← {{ contract.number }}</a>
+{% else %}<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>{% endif %}
+<div class="page-title">{% if contract.pk %}{% blocktranslate with name=contract.number %}Edit {{ name }}{% endblocktranslate %}{% else %}{% blocktranslate with name=company.name %}New contract for {{ name }}{% endblocktranslate %}{% endif %}</div>
+<form method="post" class="crm-form crm-wide" id="crm-document" data-tax="{{ default_tax }}">
+  {% csrf_token %}{{ lines.management_form }}
+  {% if form.errors or lines.total_error_count %}<div class="message message-error">{% translate "Not saved yet. See below." %} {{ form.non_field_errors|striptags }} {{ lines.non_form_errors|striptags }}</div>{% endif %}
+  <div class="form-card">
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.title %}
+      {% include "console/_field.html" with field=form.kind %}
+    </div>
+  </div>
+  <div class="form-card">
+    <h2 class="form-card-title">{% translate "What is agreed" %}</h2>
+    <div class="form-grid-2">
+      <div data-only="retainer">{% include "console/_field.html" with field=form.included_hours %}</div>
+      <div data-only="block">{% include "console/_field.html" with field=form.block_hours %}</div>
+      <div data-only="retainer fixed">{% include "console/_field.html" with field=form.monthly_fee %}</div>
+      <div data-only="retainer block">{% include "console/_field.html" with field=form.hourly_rate %}</div>
+      {% include "console/_field.html" with field=form.billing_day %}
+      {% include "console/_field.html" with field=form.sla_policy %}
+    </div>
+    <label class="crm-check" data-only="retainer">{{ form.rollover_unused }} {{ form.rollover_unused.label }}</label>
+  </div>
+  <div class="form-card">
+    <h2 class="form-card-title">{% translate "How long" %}</h2>
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.start %}
+      {% include "console/_field.html" with field=form.end %}
+      {% include "console/_field.html" with field=form.renews_for %}
+      {% include "console/_field.html" with field=form.notice_days %}
+    </div>
+  </div>
+  {% include "crm/_lines_editor.html" with monthly_only=True %}
+  <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
+</form>
+<template id="crm-line">{% include "crm/_line.html" with line=lines.empty_form %}</template>
+{{ catalog|json_script:"crm-catalog" }}
+{% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/crm-lines.js' %}"></script><script src="{% static 'js/crm-contract.js' %}"></script>{% endblock %}

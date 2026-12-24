@@ -6,7 +6,7 @@
 <div class="fade-in d1">
   <div class="page-title">{{ title }}</div>
 
-  <form method="post" style="max-width: 680px;">
+  <form method="post" class="form-wide">
     {% csrf_token %}
 
     {% if form.non_field_errors %}

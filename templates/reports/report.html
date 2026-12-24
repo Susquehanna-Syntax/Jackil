@@ -5,9 +5,7 @@
 
 {% block content %}
 <div class="fade-in d1">
-  <a href="{% url 'reports:reports_home' %}" class="btn btn-ghost" style="margin-bottom: 24px;">
-    &larr; All reports
-  </a>
+  <a href="{% url 'reports:reports_home' %}" class="crm-back">← Reports</a>
 
   <div class="page-header">
     <div>
@@ -41,6 +39,54 @@
     </div>
     {% endfor %}
   </div>
+
+  {% if report.owner_id == request.user.id %}
+  <div class="form-card" style="margin-top: 28px;">
+    <div class="form-card-title">Email this report</div>
+    <div class="form-card-hint">Each chart goes along as a CSV file. It is sent from the default inbox.</div>
+
+    {% if schedules %}
+    <ul class="rl-schedules" style="margin: 12px 0; padding-left: 18px;">
+      {% for schedule in schedules %}
+      <li>
+        {% if schedule.cadence == 'weekly' %}Weekly{% if schedule.weekday_name %} on {{ schedule.weekday_name }}{% endif %}{% else %}Daily{% endif %}
+        at {{ schedule.hour|stringformat:"02d" }}:00
+        &middot; to {{ schedule.recipients }}
+        {% if not schedule.active %}<span class="pill off upper">Paused</span>{% endif %}
+        <form method="post" action="{% url 'reports:report_schedule_delete' report.id schedule.id %}" style="display:inline;" data-danger data-confirm="Stop sending this report?">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-ghost btn-sm">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="{% url 'reports:report_schedule' report.id %}">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="sched_to">Who gets it?</label>
+        <textarea class="form-input" id="sched_to" name="recipients" rows="3" placeholder="someone@example.com" required></textarea>
+        <div class="field-help">One address on each line. Not your customers: for them there are client reports.</div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="sched_day">When?</label>
+          <select class="form-select" id="sched_day" name="when">
+            <option value="daily">Every day</option>
+            {% for day in weekdays %}<option value="{{ forloop.counter0 }}">Every {{ day }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sched_hour">At what time?</label>
+          <select class="form-select" id="sched_hour" name="hour">{% for hour in hours %}<option value="{{ hour }}"{% if hour == 7 %} selected{% endif %}>{{ hour|stringformat:"02d" }}:00</option>{% endfor %}</select>
+          <div class="field-help">In {{ time_zone }} time.</div>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-lav">Start sending</button>
+    </form>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
 

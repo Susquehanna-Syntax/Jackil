@@ -80,7 +80,8 @@ def backlinks_for(page: Page) -> list[Page]:
     counts an aliased ``[[Mail server|the mail box]]`` as one too.
     """
     wanted = page.title.lower()
-    candidates = Page.objects.exclude(pk=page.pk).filter(body__icontains=f"[[{page.title}")
+    own = Page.objects.for_org(page.space.organization)
+    candidates = own.exclude(pk=page.pk).filter(body__icontains=f"[[{page.title}")
     linking = (
         other
         for other in candidates
@@ -123,7 +124,7 @@ def _link_targets(page: Page) -> set[tuple[str, str]]:
         return targets
     targets |= {
         ("page", str(other.pk))
-        for other in Page.objects.exclude(pk=page.pk)
+        for other in Page.objects.for_org(page.space.organization).exclude(pk=page.pk)
         if other.title.lower() in wanted
     }
     return targets
@@ -156,21 +157,26 @@ def _visible_targets(targets: set[tuple[str, str]], user) -> set[tuple[str, str]
     return visible
 
 
-def link_pages_of(type: str, id: str, user) -> list[Page]:
+def link_pages_of(type: str, id: str, user, views=None) -> list[Page]:
     """The pages on the far side of a Dynamic Link to this object.
 
     A link made from a wikilink is addressed by page *title* — that is what the
     text says — so the id half is matched on pk first and on title after.
+
+    ``views`` is the object's already-resolved link list. Passing it saves a
+    second trip through the resolvers, which for a Vigil-backed end means a
+    second ping of a Vigil that may not be answering.
     """
-    wanted = {view.other.id for view in links_for(type, id, user) if view.other.type == "page"}
+    ends = links_for(type, id, user) if views is None else views
+    wanted = {view.other.id for view in ends if view.other.type == "page"}
     if not wanted:
         return []
 
     numeric = [int(each) for each in wanted if each.isdigit()]
-    pages = list(Page.objects.filter(pk__in=numeric))
+    pages = list(Page.objects.for_user(user).filter(pk__in=numeric))
     titles = [each for each in wanted if not each.isdigit()]
     if titles:
-        pages += list(Page.objects.filter(title__in=titles))
+        pages += list(Page.objects.for_user(user).filter(title__in=titles))
 
     seen = {page.pk: page for page in pages}
     return sorted(seen.values(), key=lambda page: (page.title.lower(), page.pk))
@@ -188,7 +194,7 @@ def suggest_pages(ticket, user, limit: int = SUGGEST_LIMIT) -> list[Page]:
         return []
 
     linked = links_for("ticket", str(ticket.pk), user)
-    ordered = link_pages_of("ticket", str(ticket.pk), user)
+    ordered = link_pages_of("ticket", str(ticket.pk), user, views=linked)
     for other in linked:
         if other.other.type == "item" and other.other.id.isdigit():
             ordered.extend(link_pages_of("item", other.other.id, user))
@@ -220,7 +226,7 @@ def _word_matches(ticket) -> list[Page]:
         query |= Q(title__icontains=word) | Q(summary__icontains=word) | Q(body__icontains=word)
 
     scored = []
-    for page in Page.objects.filter(query):
+    for page in Page.objects.for_org(ticket.organization).filter(query):
         # A title hit needs the word on its own — "mail" in "Mailboxes" is not
         # the word "mail" — while the body is searched as it comes. A word counts
         # once per page, at the best place it appears: one word the author put in
@@ -239,10 +245,11 @@ def _word_matches(ticket) -> list[Page]:
 
     # Best score first; a tie goes to the page edited most recently, then pk so
     # that two pages saved in the same second cannot reorder between requests.
-    ranked = sorted(
-        scored, key=lambda pair: (-pair[0], -pair[1].updated_at.timestamp(), pair[1].pk)
-    )
-    return [page for _, page in ranked]
+    def rank(scored_page):
+        score, page = scored_page
+        return (-score, -page.updated_at.timestamp(), page.pk)
+
+    return [page for _, page in sorted(scored, key=rank)]
 
 
 def _title_words(title: str) -> list[str]:
@@ -268,10 +275,18 @@ class TreeNode:
 
 
 def page_tree(space) -> list[TreeNode]:
-    """The space's pages as nested nodes, each level in the editor's order."""
+    """The space's pages as nested nodes, each level in the editor's order.
+
+    A page whose parent lives in another space (left behind by a move before
+    moves carried their branch) is shown as a root here, so it never drops out
+    of every tree.
+    """
+    pages = list(space.pages.all().order_by("order", "title", "pk"))
+    here = {page.pk for page in pages}
     by_parent: dict[int | None, list[Page]] = {}
-    for page in space.pages.all().order_by("order", "title", "pk"):
-        by_parent.setdefault(page.parent_id, []).append(page)
+    for page in pages:
+        parent_id = page.parent_id if page.parent_id in here else None
+        by_parent.setdefault(parent_id, []).append(page)
 
     def build(parent_id, depth, seen):
         nodes = []
@@ -284,6 +299,29 @@ def page_tree(space) -> list[TreeNode]:
         return nodes
 
     return build(None, 0, frozenset())
+
+
+def move_branch(page: Page, from_space_id) -> int:
+    """Move every descendant of ``page`` still in ``from_space_id`` into
+    ``page``'s space. Returns how many moved.
+
+    Only the part of the branch that was in the old space follows: a page that
+    was already somewhere else stays put."""
+    children: dict[int, list[tuple[int, int]]] = {}
+    for pk, parent_id, space_id in Page.objects.values_list("pk", "parent_id", "space_id"):
+        children.setdefault(parent_id, []).append((pk, space_id))
+    moving: list[int] = []
+    frontier = [page.pk]
+    seen = {page.pk}
+    while frontier:
+        current = frontier.pop()
+        for pk, space_id in children.get(current, []):
+            if pk in seen or space_id != from_space_id:
+                continue
+            seen.add(pk)
+            moving.append(pk)
+            frontier.append(pk)
+    return Page.objects.filter(pk__in=moving).update(space_id=page.space_id)
 
 
 def reading_order(nodes: list[TreeNode]) -> list[Page]:
@@ -305,7 +343,7 @@ def neighbours(page: Page, nodes: list[TreeNode] | None = None) -> tuple[Page | 
     return (order[at - 1] if at > 0 else None, order[at + 1] if at + 1 < len(order) else None)
 
 
-def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
+def needs_attention(organization, limit: int = 6) -> list[tuple[Page, str]]:
     """Pages worth a look, each with the reason in plain words: linked to an
     open ticket first, then the stalest, then those nobody owns."""
     from apps.links.models import DynamicLink
@@ -313,9 +351,9 @@ def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
 
     open_ids = {
         str(pk)
-        for pk in Ticket.objects.exclude(status__in=("resolved", "closed")).values_list(
-            "pk", flat=True
-        )
+        for pk in Ticket.objects.for_org(organization)
+        .exclude(status__in=("resolved", "closed"))
+        .values_list("pk", flat=True)
     }
     counts: dict[int, int] = {}
     for src_type, src_id, _dst_type, dst_id in DynamicLink.objects.filter(
@@ -327,7 +365,7 @@ def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
 
     found: list[tuple[Page, str]] = []
     seen: set[int] = set()
-    pages = Page.objects.select_related("space")
+    pages = Page.objects.for_org(organization).select_related("space")
     for page in pages.filter(pk__in=counts).order_by("-updated_at"):
         n = counts[page.pk]
         found.append((page, f"linked to {n} open ticket{'s' if n != 1 else ''}"))

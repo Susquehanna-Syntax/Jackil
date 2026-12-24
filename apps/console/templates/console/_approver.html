@@ -1,0 +1,15 @@
+<div class="inbox-row">
+  <div class="inbox-row-main">
+    <div>
+      <div class="inbox-name">{% firstof person.get_full_name person.username %}</div>
+      <div class="inbox-addr">{{ person.email|default:"No email address: they are only told in Jackil" }}</div>
+    </div>
+  </div>
+  <div class="inbox-row-meta">
+    <form method="post" action="{% url 'console:approver_set' person.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="approver" value="{% if add %}1{% else %}0{% endif %}">
+      <button type="submit" class="btn btn-sm {% if add %}btn-mint{% else %}btn-ghost{% endif %}">{% if add %}Add{% else %}Remove{% endif %}</button>
+    </form>
+  </div>
+</div>

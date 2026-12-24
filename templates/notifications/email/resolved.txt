@@ -1,0 +1,14 @@
+{% autoescape off %}[{{ ticket.display_key }}] Your ticket has been resolved
+
+Hello,
+
+Your ticket "{{ ticket.title }}" has been marked as resolved. If you still
+need help, just reply to this email and the conversation will continue.
+{% if rating_links %}
+How did we do? Pick a number, 5 is best:
+{% for score, url in rating_links %}
+{{ score }}: {{ url }}{% endfor %}
+{% endif %}
+Thank you,
+Support
+{% endautoescape %}

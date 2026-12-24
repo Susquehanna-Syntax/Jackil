@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "What was sent" %} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:accounting' %}">← {% translate "Accounting" %}</a>
+<div class="page-header">
+  <div>
+    <div class="page-title">{% translate "What was sent" %}</div>
+    <div class="crm-sub">{% blocktranslate with service=books.get_provider_display %}The last 200 that went to {{ service }}, or should have{% endblocktranslate %}</div>
+  </div>
+  {% if failed %}<div class="crm-buttons"><form method="post" action="{% url 'crm:accounting_again' %}">{% csrf_token %}<button class="btn btn-lav">{% translate "Try all again" %}</button></form></div>{% endif %}
+</div>
+<nav class="crm-views" aria-label="{% translate 'State' %}" data-swap>
+  <a href="{% url 'crm:accounting_log' %}"{% if not state %} aria-current="page"{% endif %}>{% translate "All" %}</a>
+  {% for value, name in states %}<a href="?state={{ value }}"{% if state == value %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
+</nav>
+{% if others %}<div class="message">{% blocktranslate count n=others %}{{ n }} more was not sent, for a company you do not work for.{% plural %}{{ n }} more were not sent, for companies you do not work for.{% endblocktranslate %}</div>{% endif %}
+<section class="form-card crm-card">
+  {% if rows %}<table class="rt-table crm-table">
+    <thead><tr><th>{% translate "What" %}</th><th>{% translate "Company" %}</th><th>{% translate "State" %}</th><th>{% translate "When" %}</th><th></th></tr></thead>
+    <tbody>{% for row in rows %}<tr>
+      <td>{% if row.kind == "invoice" %}<a href="{% url 'crm:invoice_detail' row.object_id %}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}<div class="crm-sub">{{ row.get_kind_display }}</div></td>
+      <td>{{ row.organization.name }}</td>
+      <td><span class="pill {% if row.state == 'done' %}tc-mint{% elif row.state == 'failed' %}tc-coral{% else %}tc-sky{% endif %}">{{ row.get_state_display }}</span>{% if row.note %}<div class="crm-sub">{{ row.note }}</div>{% endif %}</td>
+      <td>{{ row.updated_at|date:"j M Y, H:i" }}</td>
+      <td class="crm-end">{% if row.state == "failed" %}<form method="post" action="{% url 'crm:accounting_settle' row.pk %}" class="crm-buttons">{% csrf_token %}<button class="btn btn-outline btn-sm">{% translate "Try again" %}</button><button name="by_hand" value="1" class="btn btn-ghost btn-sm">{% translate "Done by hand" %}</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="form-card-hint">{% translate "Nothing here." %}</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,28 +1,48 @@
 {% extends "base.html" %}
+{% load static i18n tickets_tags %}
 
-{% block title %}My Tickets — Jackil{% endblock %}
+{% block title %}{% translate "My Tickets" %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="page-header fade-in d1">
   <div>
-    <div class="page-title">My Tickets</div>
-    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;">{{ tickets|length }} ticket{{ tickets|length|pluralize }}</div>
+    <div class="page-title">{% translate "My Tickets" %}</div>
+    <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;">{% blocktranslate count counter=total %}{{ counter }} ticket{% plural %}{{ counter }} tickets{% endblocktranslate %}</div>
   </div>
   <a href="{% url 'tickets:ticket_create' %}" class="btn btn-lav">
     <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    New Ticket
+    {% translate "New Ticket" %}
   </a>
 </div>
+
+{% if to_approve %}
+<section class="to-approve fade-in d2">
+  <div class="section-heading">{% translate "Waiting for your approval" %}</div>
+  <div class="ticket-list">
+    {% for ticket in to_approve %}
+    <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="ticket-list-item">
+      <div class="ticket-list-dot" style="background: var(--{{ ticket.color_class }});"></div>
+      <div class="ticket-list-content">
+        <div class="ticket-list-title">{{ ticket.title }}</div>
+        <div class="ticket-list-meta">{{ ticket.display_key }} &middot; {% user_display ticket.created_by %} &middot; {{ ticket.created_at|date:"M d, Y" }}</div>
+      </div>
+      <span class="ticket-list-status tag tag-awaiting_approval">{% translate "Approve or reject" %}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <div class="filter-bar fade-in d2">
   <input type="text" class="form-input" placeholder="Search my tickets..." value="{{ search }}" name="search" id="search_input">
   <select class="form-select" id="status_filter">
-    <option value="">All Status</option>
-    <option value="open" {% if status == "open" %}selected{% endif %}>Open</option>
-    <option value="in_progress" {% if status == "in_progress" %}selected{% endif %}>In Progress</option>
-    <option value="pending" {% if status == "pending" %}selected{% endif %}>Pending</option>
-    <option value="resolved" {% if status == "resolved" %}selected{% endif %}>Resolved</option>
-    <option value="closed" {% if status == "closed" %}selected{% endif %}>Closed</option>
+    <option value="">{% translate "All Status" %}</option>
+    <option value="open" {% if status == "open" %}selected{% endif %}>{% translate "Open" %}</option>
+    <option value="in_progress" {% if status == "in_progress" %}selected{% endif %}>{% translate "In Progress" %}</option>
+    <option value="pending" {% if status == "pending" %}selected{% endif %}>{% translate "Pending" %}</option>
+    <option value="awaiting_approval" {% if status == "awaiting_approval" %}selected{% endif %}>{% translate "Awaiting approval" %}</option>
+    <option value="resolved" {% if status == "resolved" %}selected{% endif %}>{% translate "Resolved" %}</option>
+    <option value="closed" {% if status == "closed" %}selected{% endif %}>{% translate "Closed" %}</option>
   </select>
 </div>
 
@@ -34,7 +54,7 @@
     <div class="ticket-list-content">
       <div class="ticket-list-title">{{ ticket.title }}</div>
       <div class="ticket-list-meta">
-        #{{ ticket.pk }} &middot; {{ ticket.created_at|date:"M d, Y" }}
+        {{ ticket.display_key }} &middot; {{ ticket.created_at|date:"M d, Y" }}
       </div>
       <div class="ticket-list-assignees" style="display: flex; gap: 4px; align-items: center; margin-top: 4px;">
         {% for u in ticket.assigned_users.all %}
@@ -42,7 +62,7 @@
           {{ u.get_full_name|default:u.username }}
         </span>
         {% empty %}
-        <span style="font-size: 11px; color: var(--text-3);">Unassigned</span>
+        <span style="font-size: 11px; color: var(--text-3);">{% translate "Unassigned" %}</span>
         {% endfor %}
       </div>
     </div>
@@ -55,28 +75,15 @@
   <div class="empty-state-icon">
     <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
   </div>
-  <h3>No Tickets Yet</h3>
-  <p>Create your first IT support ticket.</p>
+  <h3>{% translate "No Tickets Yet" %}</h3>
+  <p>{% translate "Create your first IT support ticket." %}</p>
   <a href="{% url 'tickets:ticket_create' %}" class="btn btn-lav">
     <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    New Ticket
+    {% translate "New Ticket" %}
   </a>
 </div>
 {% endif %}
+{% include "partials/pager.html" %}
 
-<script>
-function applyFilters() {
-  const params = new URLSearchParams();
-  const search = document.getElementById('search_input').value;
-  const status = document.getElementById('status_filter').value;
-  if (search) params.set('search', search);
-  if (status) params.set('status', status);
-  window.location.search = params.toString();
-}
-
-document.getElementById('status_filter').addEventListener('change', applyFilters);
-document.getElementById('search_input').addEventListener('keypress', function(e) {
-  if (e.key === 'Enter') applyFilters();
-});
-</script>
+<script src="{% static 'js/tickets-customer.js' %}" defer></script>
 {% endblock %}

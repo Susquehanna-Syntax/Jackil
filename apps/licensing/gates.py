@@ -1,4 +1,4 @@
-"""The page a free Jackil shows when asked for an SQSY Business feature."""
+"""Who gets an SQSY Business feature, and the page a free Jackil shows instead."""
 
 from django.shortcuts import render
 
@@ -23,3 +23,14 @@ def business_page(request, slug: str, *, what: str):
         },
         status=402,
     )
+
+
+def crm_figures_for(user, organization) -> bool:
+    """Whether dashboards and reports of *organization* may show *user* the CRM:
+    only the consultancy's own, never one a client's staff work with too. An API
+    key speaks for one organization, and the CRM is about the others."""
+    if not organization.is_default or not feature_enabled("crm"):
+        return False
+    from apps.crm.access import sees_crm
+
+    return getattr(user, "key_organization_id", None) is None and sees_crm(user)

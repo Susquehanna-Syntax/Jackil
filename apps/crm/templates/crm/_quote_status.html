@@ -1,0 +1,1 @@
+<span class="pill {% if quote.status == "accepted" %}tc-mint{% elif quote.status == "sent" %}tc-sky{% elif quote.status == "draft" %}tc-lav{% else %}tc-rose{% endif %}">{{ quote.get_status_display }}</span>

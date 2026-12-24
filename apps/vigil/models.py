@@ -1,16 +1,17 @@
 import base64
 import hashlib
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.db import models
 
 
-def _fernet() -> Fernet:
-    key = base64.urlsafe_b64encode(
-        hashlib.sha256(("vigil-key:" + settings.SECRET_KEY).encode()).digest()
+def _fernet() -> MultiFernet:
+    """Encrypts with SECRET_KEY; also reads what the keys it replaced wrote."""
+    return MultiFernet(
+        Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"vigil-key:{key}".encode()).digest()))
+        for key in (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
     )
-    return Fernet(key)
 
 
 class VigilConnection(models.Model):

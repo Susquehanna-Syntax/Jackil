@@ -95,6 +95,34 @@ class WidgetSettingsTests(SimpleTestCase):
         self.assertIn("/dashboards/api/options/saved_view/", js)
 
 
+class MissingPointTests(SimpleTestCase):
+    """A ``null`` in a series is a day with nothing to measure. It must be
+    drawn as no mark at all: on a 0–100 SLA axis a plotted 0 claims a whole
+    day of failures that nobody had."""
+
+    def _series_svg(self):
+        js = _static("js/jackil-widgets.js")
+        svg = js[js.index("function _seriesSvg(") :]
+        return svg[: svg.index("\n}\n")]
+
+    def _line_branch(self):
+        js = _static("js/jackil-widgets.js")
+        branch = js[js.index("  } else {\n    const step = labels.length") :]
+        return branch[: branch.index("\n  }\n")]
+
+    def test_points_are_screened_before_they_reach_the_scale(self):
+        svg = self._series_svg()
+        self.assertIn("_hasPoint", svg)
+        # `|| 0` is the idiom that drew an empty day on the zero line.
+        self.assertNotIn("|| 0", svg)
+
+    def test_a_line_is_split_at_a_missing_point(self):
+        branch = self._line_branch()
+        self.assertIn("runs", branch)
+        # A lone measured day is a marker, not a one-point segment.
+        self.assertIn("segment.length > 1", branch)
+
+
 class OldDashboardGoneTests(TestCase):
     """The fixed dashboard and its profile preference are deleted, not hidden."""
 

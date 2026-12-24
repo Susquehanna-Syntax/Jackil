@@ -4,6 +4,9 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_slug
 
+from apps.tenancy.forms import TenantFormMixin
+from apps.ui.forms import PickMany
+
 from .models import RESERVED_SLUGS, Portal
 from .service import form_choices
 
@@ -25,11 +28,11 @@ def parse_status_pages(raw):
     return slugs
 
 
-class PortalForm(forms.ModelForm):
+class PortalForm(TenantFormMixin, forms.ModelForm):
     request_forms = forms.MultipleChoiceField(
         label="Request forms",
         required=False,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickMany(none="None"),
     )
     vigil_status_pages = forms.CharField(
         label="Vigil status pages",
@@ -45,6 +48,7 @@ class PortalForm(forms.ModelForm):
             "slug",
             "intro",
             "is_published",
+            "is_public",
             "is_default",
             "department",
             "request_forms",
@@ -62,7 +66,7 @@ class PortalForm(forms.ModelForm):
             "slug": forms.TextInput(attrs={"class": "form-input"}),
             "intro": forms.Textarea(attrs={"class": "form-textarea", "rows": 3}),
             "department": forms.Select(attrs={"class": "form-select"}),
-            "spaces": forms.CheckboxSelectMultiple,
+            "spaces": PickMany(none="Every space"),
             "logo_url": forms.TextInput(attrs={"class": "form-input"}),
             "accent": forms.Select(attrs={"class": "form-select"}),
             "custom_css": forms.Textarea(attrs={"class": "form-textarea", "rows": 6}),
@@ -70,10 +74,11 @@ class PortalForm(forms.ModelForm):
 
     def __init__(self, *args, styling=False, **kwargs):
         super().__init__(*args, **kwargs)
-        choices = form_choices()
+        choices = form_choices(self.instance.organization)
         self.fields["request_forms"].choices = choices
         self.fields["is_published"].label = "Published"
-        self.fields["is_default"].label = "Default portal"
+        self.fields["is_public"].label = "Anyone with the link can read it, without signing in"
+        self.fields["is_default"].label = "The one Help Center opens"
         if not self.is_bound:
             # The model keeps a list; the field edits text. Without this the
             # input shows the list's repr ("[]"), which then fails its own check.
@@ -96,7 +101,13 @@ class PortalForm(forms.ModelForm):
     def clean_request_forms(self):
         chosen = self.cleaned_data.get("request_forms", [])
         allowed = {slug for slug, _ in self.fields["request_forms"].choices}
-        return [slug for slug in chosen if slug in allowed]
+        # The order they were pinned in stays; what is new goes last.
+        pinned = self.instance.request_forms or []
+        rank = {slug: at for at, slug in enumerate(pinned)}
+        return sorted(
+            (slug for slug in chosen if slug in allowed),
+            key=lambda slug: rank.get(slug, len(rank)),
+        )
 
     def clean_vigil_status_pages(self):
         return parse_status_pages(self.cleaned_data.get("vigil_status_pages"))

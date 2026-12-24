@@ -148,7 +148,7 @@ class LinksApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         found = {(row["type"], row["label"]) for row in resp.json()["results"]}
         self.assertIn(("item", "Mail server"), found)
-        self.assertNotIn(("ticket", f"#{self.mail_ticket.pk} Mail is bouncing"), found)
+        self.assertNotIn(("ticket", f"{self.mail_ticket.key} Mail is bouncing"), found)
 
     def test_search_needs_two_characters(self):
         self.assertEqual(self._get(self.agent, "links:links-search", q="m").json()["results"], [])

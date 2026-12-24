@@ -2,6 +2,7 @@ from django.dispatch import receiver
 
 from apps.tickets.events import (
     ticket_created,
+    ticket_department_changed,
     ticket_priority_changed,
     ticket_replied,
     ticket_status_changed,
@@ -33,6 +34,16 @@ def on_ticket_priority_changed(sender, ticket, actor, old_priority, new_priority
     from .service import apply_sla
 
     apply_sla(ticket)
+
+
+@receiver(ticket_department_changed)
+def on_ticket_department_changed(sender, ticket, **kwargs):
+    """The new department may have its own policy. A finished ticket keeps the
+    deadlines it was judged by."""
+    from .service import apply_sla
+
+    if ticket.status not in ("resolved", "closed"):
+        apply_sla(ticket)
 
 
 @receiver(ticket_replied)

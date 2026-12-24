@@ -1,0 +1,3 @@
+{% load i18n crm_tags %}
+<div><span class="pill tc-mint">{% if row.amount < 0 %}{% translate "Refund" %}{% else %}{% translate "Payment" %}{% endif %}</span> <a href="{% url 'crm:invoice_detail' row.invoice_id %}">{{ row.amount|money }}</a></div>
+<div class="crm-sub">{{ row.invoice.name }} · {{ row.get_method_display }}</div>

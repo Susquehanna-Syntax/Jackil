@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}{% if quote.pk %}{{ quote.name }}{% else %}{% translate "New quote" %}{% endif %} — Jackil{% endblock %}
+
+{% block content %}
+{% if quote.pk %}<a class="crm-back" href="{% url 'crm:quote_detail' quote.pk %}">← {{ quote.name }}</a>
+{% else %}<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>{% endif %}
+<div class="page-title">{% if quote.pk %}{% blocktranslate with name=quote.name %}Edit {{ name }}{% endblocktranslate %}{% else %}{% blocktranslate with name=company.name %}New quote for {{ name }}{% endblocktranslate %}{% endif %}</div>
+<form method="post" class="crm-form crm-wide" id="crm-document" data-tax="{{ default_tax }}">
+  {% csrf_token %}{{ lines.management_form }}
+  {% if form.errors or lines.total_error_count %}<div class="message message-error">{% translate "Not saved yet. See below." %} {{ lines.non_form_errors|striptags }}</div>{% endif %}
+  <div class="form-card">
+    <div class="form-grid-2">
+      {% include "console/_field.html" with field=form.title %}
+      {% include "console/_field.html" with field=form.valid_until %}
+      {% include "console/_field.html" with field=form.contact %}
+      {% include "console/_field.html" with field=form.deal %}
+    </div>
+    {% include "console/_field.html" with field=form.intro %}
+  </div>
+  {% include "crm/_lines_editor.html" %}
+  <div class="form-card">{% include "console/_field.html" with field=form.terms %}
+    {% if form.starts_project %}<label class="crm-check">{{ form.starts_project }} {{ form.starts_project.label }}</label>{% endif %}
+  </div>
+  <button type="submit" class="btn btn-lav">{% translate "Save draft" %}</button>
+</form>
+<template id="crm-line">{% include "crm/_line.html" with line=lines.empty_form %}</template>
+{{ catalog|json_script:"crm-catalog" }}
+{% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/crm-lines.js' %}"></script>{% endblock %}

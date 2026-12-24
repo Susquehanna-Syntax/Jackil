@@ -1,0 +1,3 @@
+{% load i18n %}
+<div><span class="pill tc-peach">{% translate "Deal" %}</span> <a href="{% url 'crm:deal_detail' row.deal_id %}">{{ row.deal.title }}</a></div>
+<div class="crm-sub">{% if row.from_stage %}{{ row.from_stage }} → {{ row.to_stage }}{% else %}{{ row.to_stage }}{% endif %}{% if row.actor %} · {{ row.actor.get_full_name|default:row.actor.username }}{% endif %}</div>

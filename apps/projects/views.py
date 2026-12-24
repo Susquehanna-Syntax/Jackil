@@ -2,7 +2,8 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -46,12 +47,13 @@ def project_list(request):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
     show_archived = request.GET.get("archived") == "1"
-    projects = Project.objects.select_related("lead", "department")
+    projects = Project.objects.for_org(request.organization).select_related("lead", "department")
     projects = (
         projects.filter(is_archived=True) if show_archived else projects.filter(is_archived=False)
     )
     open_counts = dict(
-        Issue.objects.exclude(column__category="done")
+        Issue.objects.for_org(request.organization)
+        .exclude(column__category="done")
         .values("project__key")
         .annotate(n=Count("id"))
         .values_list("project__key", "n")
@@ -77,7 +79,7 @@ def project_list(request):
 def project_create(request):
     if not permissions.can_admin_projects(request.user):
         raise PermissionDenied
-    form = ProjectForm(request.POST or None)
+    form = ProjectForm(request.POST or None, organization=request.organization)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         project = service.create_project(
@@ -88,6 +90,7 @@ def project_create(request):
             lead=data.get("lead"),
             department=data.get("department"),
             description=data["description"],
+            organization=request.organization,
         )
         if data["is_archived"]:
             Project.objects.filter(pk=project.pk).update(is_archived=True)
@@ -104,13 +107,13 @@ def project_create(request):
 def project_settings(request, key):
     if not permissions.can_admin_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     new_column_form = ColumnForm()
-    form = ProjectForm(instance=project)
+    form = ProjectForm(instance=project, organization=request.organization)
     if request.method == "POST":
         posted = request.POST
         if posted.get("action") != "columns":
-            form = ProjectForm(posted, instance=project)
+            form = ProjectForm(posted, instance=project, organization=request.organization)
             if form.is_valid():
                 form.save()
                 messages.success(request, f"Project “{project.key}” updated.")
@@ -165,18 +168,40 @@ def _delete_column(request, project) -> None:
     column = get_object_or_404(Column, pk=request.POST["delete_column"], project=project)
     if column.issues.exists():
         messages.error(request, f"“{column.name}” still has issues. Move them first.")
+    elif (
+        column.category in ("todo", "done")
+        and not project.columns.exclude(pk=column.pk).filter(category=column.category).exists()
+    ):
+        messages.error(request, "A project needs at least one to-do column and one done column.")
     else:
         column.delete()
         messages.success(request, f"Column “{column.name}” deleted.")
 
 
 def _save_columns(request, project) -> None:
-    """Rename, reorder and re-categorise the columns that came back."""
+    """Rename, reorder and re-categorise the columns that came back.
+
+    Categories go first and all together through the service, which completes
+    or reopens the issues in a column that enters or leaves done and refuses a
+    set with no to-do or no done column. When it refuses, nothing is saved.
+    """
+    columns = list(project.columns.all())
+    valid = {value for value, _ in Column.CATEGORY_CHOICES}
+    wanted = {}
+    for column in columns:
+        posted = request.POST.get(f"category-{column.pk}", column.category)
+        wanted[column.pk] = posted if posted in valid else column.category
+    try:
+        service.recategorise_columns(request.user, project, wanted)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return
+
     for column in project.columns.all():
         edited = ColumnForm(
             {
                 "name": request.POST.get(f"name-{column.pk}", column.name),
-                "category": request.POST.get(f"category-{column.pk}", column.category),
+                "category": column.category,
                 "order": request.POST.get(f"order-{column.pk}", column.order),
                 "wip_limit": request.POST.get(f"wip-limit-{column.pk}", ""),
             },
@@ -191,7 +216,7 @@ def _save_columns(request, project) -> None:
 def project_detail(request, key):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     issues = project.issues.select_related("column", "assignee", "sprint")
 
     issue_type = request.GET.get("type", "").strip()
@@ -233,7 +258,7 @@ def project_detail(request, key):
         "query": query,
         "statuses": Column.CATEGORY_CHOICES,
         "types": Issue.TYPE_CHOICES,
-        "staff": permissions.staff_users(),
+        "staff": permissions.staff_users(request.organization),
         "can_see_cost": permissions.can_see_cost(request.user),
         **project_shell(request, project, "board"),
     }
@@ -244,7 +269,7 @@ def project_detail(request, key):
 def issue_create(request, key):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     form = IssueForm(request.POST or None, project=project, initial=_create_initial(request))
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
@@ -285,7 +310,8 @@ def _create_initial(request):
     parent_key = request.GET.get("parent", "").strip().upper()
     prefix, dash, number = parent_key.rpartition("-")
     if dash and number.isdigit():
-        parent = Issue.objects.filter(project__key=prefix, number=int(number)).first()
+        issues = Issue.objects.for_org(request.organization)
+        parent = issues.filter(project__key=prefix, number=int(number)).first()
         if parent is not None:
             initial["parent"] = parent.pk
     return initial
@@ -295,13 +321,8 @@ def _create_initial(request):
 def issue_detail(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related(
-            "project", "column", "assignee", "reporter", "sprint", "parent"
-        ),
-        project__key=key.upper(),
-        number=number,
+    issue = permissions.issue_or_404(
+        request, ref, "column", "assignee", "reporter", "sprint", "parent"
     )
     children = list(issue.children.select_related("column").order_by("number"))
     events = list(issue.events.select_related("actor").order_by("-created_at", "-id")[:40])
@@ -313,7 +334,9 @@ def issue_detail(request, ref):
         "comment_url": sub_url(issue, "issue_comment"),
         "parent_url": issue_url(issue.parent) if issue.parent else "",
         "is_done": issue.is_done,
-        "description_html": render_markdown(issue.description, user=request.user),
+        "description_html": render_markdown(
+            issue.description, user=request.user, organization=request.organization
+        ),
         "type_tone": TYPE_TONE.get(issue.type, "tc-sky"),
         "priority_tone": PRIORITY_TONE.get(issue.priority, "tc-sky"),
         "assignee": display_name(issue.assignee),
@@ -329,7 +352,9 @@ def issue_detail(request, ref):
             {
                 "author": display_name(comment.author),
                 "created_at": comment.created_at,
-                "body_html": render_markdown(comment.body, user=request.user),
+                "body_html": render_markdown(
+                    comment.body, user=request.user, organization=request.organization
+                ),
             }
             for comment in issue.comments.select_related("author")
         ],
@@ -356,15 +381,11 @@ def project_columns(project):
 def issue_edit(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     project = issue.project
     points_before = issue.story_points
     sprint_before = issue.sprint_id
     assignee_before = issue.assignee_id
-    was_subtask = issue.type == "subtask"
     # The form gets its own copy: validating writes the posted values onto its
     # instance, and the service must see the old points and sprint to record
     # what changed.
@@ -374,10 +395,11 @@ def issue_edit(request, ref):
         data = form.cleaned_data
         for field in ("type", "title", "description", "priority", "labels", "parent"):
             setattr(issue, field, data[field])
-        issue.save()
-        _apply_changes(
-            request, issue, data, points_before, sprint_before, assignee_before, was_subtask
-        )
+        with transaction.atomic():
+            # The row must carry the new type before the service reads
+            # ``issue.type``, and nothing may survive a later failure.
+            issue.save()
+            _apply_changes(request, issue, data, points_before, sprint_before, assignee_before)
         messages.success(request, f"Issue {issue.key} updated.")
         return redirect("projects:issue_detail", ref=(project.key, issue.number))
     return render(
@@ -394,16 +416,19 @@ def issue_edit(request, ref):
     )
 
 
-def _apply_changes(
-    request, issue, data, points_before, sprint_before, assignee_before, was_subtask
-):
+def _apply_changes(request, issue, data, points_before, sprint_before, assignee_before):
     """Points and sprint go through the service so the trail keeps them."""
     sprint = data.get("sprint")
     points = data.get("story_points")
-    if was_subtask:
-        # The form carries neither for a sub-task, so nothing here can change them.
-        sprint = Sprint.objects.filter(pk=sprint_before).first()
-        points = points_before
+    if data["type"] == "subtask":
+        # A sub-task carries no points and follows its parent's sprint, so the
+        # posted values are meaningless here. The type is already saved on this
+        # instance, so points_before is the only place the old value survives.
+        if points_before is not None:
+            issue.story_points = None
+            issue.save(update_fields=["story_points"])
+            service.record_event(request.user, issue, "points", {"from": points_before, "to": None})
+        service.follow_parent_sprint(request.user, issue)
     else:
         if points != points_before:
             service.set_points(request.user, issue, points)
@@ -421,10 +446,7 @@ def _apply_changes(
 def issue_move(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     if request.method == "POST":
         posted = request.POST.get("column", "").strip()
         target = (
@@ -444,10 +466,7 @@ def issue_move(request, ref):
 def issue_comment(request, ref):
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    key, number = ref
-    issue = get_object_or_404(
-        Issue.objects.select_related("project"), project__key=key.upper(), number=number
-    )
+    issue = permissions.issue_or_404(request, ref)
     if request.method == "POST":
         body = request.POST.get("body", "").strip()
         if body:

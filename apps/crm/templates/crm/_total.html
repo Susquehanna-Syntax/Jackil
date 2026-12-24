@@ -1,0 +1,5 @@
+{% load i18n crm_tags %}
+      <dl class="crm-facts">
+        {% if quote.total_one_time or not quote.total_monthly %}<dt>{% translate "One-time" %}</dt><dd>{{ quote.total_one_time|money }}{% if quote.tax_one_time %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_one_time|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
+        {% if quote.total_monthly %}<dt>{% translate "Every month" %}</dt><dd>{{ quote.total_monthly|money }}{% if quote.tax_monthly %}<div class="crm-sub">{% blocktranslate with tax=quote.tax_monthly|money %}with {{ tax }} tax{% endblocktranslate %}</div>{% endif %}</dd>{% endif %}
+      </dl>

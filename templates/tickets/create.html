@@ -1,21 +1,22 @@
 {% extends "base.html" %}
+{% load customfields_tags i18n static %}
 
-{% block title %}New Ticket — Jackil{% endblock %}
+{% block title %}{% translate "New Ticket" %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
   <a href="{% url 'tickets:ticket_list' %}" class="btn btn-ghost" style="margin-bottom: 24px;">
-    &larr; Back to Tickets
+    &larr; {% translate "Back to Tickets" %}
   </a>
 
-  <div class="page-title">Create Ticket</div>
-  <div style="font-size: 14px; color: var(--text-2); margin-bottom: 24px;">Fill in the details to submit a new IT ticket.</div>
+  <div class="page-title">{% translate "Create Ticket" %}</div>
+  <div style="font-size: 14px; color: var(--text-2); margin-bottom: 24px;">{% translate "Fill in the details to submit a new IT ticket." %}</div>
 
   {% if request_forms %}
-  <div class="form-group" style="max-width: 640px;">
-    <label class="form-label" for="form_picker">Request type</label>
-    <select id="form_picker" class="form-select" onchange="if(this.value){location.href='?form='+this.value}else{location.href='?'}">
-      <option value="">General ticket</option>
+  <div class="form-group ticket-form-kind">
+    <label class="form-label" for="form_picker">{% translate "Request type" %}</label>
+    <select id="form_picker" class="form-select">
+      <option value="">{% translate "General ticket" %}</option>
       {% for f in request_forms %}
       <option value="{{ f.slug }}" {% if selected_form and selected_form.slug == f.slug %}selected{% endif %}>{{ f.name }}</option>
       {% endfor %}
@@ -23,7 +24,7 @@
   </div>
   {% endif %}
 
-  <form method="post" style="max-width: 640px;">
+  <form method="post" class="form-wide">
     {% csrf_token %}
     {% if selected_form %}<input type="hidden" name="form_slug" value="{{ selected_form.slug }}">{% endif %}
 
@@ -31,48 +32,90 @@
     <div style="background: var(--s1); border-radius: var(--r-md); padding: 14px 18px; margin-bottom: 20px; font-size: 13px; color: var(--text-2); line-height: 1.6;">{{ selected_form.intro|linebreaks }}</div>
     {% endif %}
 
+    <div class="form-side">
+    <div class="form-card">
     <div class="form-group">
-      <label class="form-label" for="id_title">Title</label>
-      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" required>
+      <label class="form-label" for="id_title">{% translate "Title" %}</label>
+      <input type="text" name="title" id="id_title" class="form-input" placeholder="e.g. WiFi not working in floor 3" value="{{ prefill_title }}" data-duplicates-url="{% url 'tickets:ticket_duplicates' %}" required>
+      <p class="field-help" id="duplicate_hint" data-text="{% translate "Looks like an open ticket" %}:" role="status" hidden></p>
     </div>
 
     <div class="form-group">
       <label class="form-label" for="id_description">Description</label>
-      <textarea name="description" id="id_description" class="form-textarea" placeholder="Describe the issue in detail..." required></textarea>
+      <textarea name="description" id="id_description" class="form-textarea" placeholder="Describe the issue in detail..." required>{{ prefill_description }}</textarea>
     </div>
 
     {% for field in form_fields %}
-    {% include "customfields/_field_input.html" with field=field %}
+    {% include "customfields/_field_input.html" with field=field value=field_values|cf_value:field %}
     {% endfor %}
 
+    </div>
+
+    {% if user.role != "customer" or departments %}<div class="form-card">
     {% if user.role != "customer" %}
+    {% translate "Yourself" as nobody %}
+    {% include "tickets/_requester.html" with person=chosen_requester %}
+
+    <details class="form-group"{% if new_contact_email or new_contact_name %} open{% endif %}>
+      <summary class="form-label">{% translate "Not in the list? Add a new contact" %}</summary>
+      <div class="form-group">
+        <label class="form-label" for="id_new_contact_name">{% translate "Name" %}</label>
+        <input type="text" name="new_contact_name" id="id_new_contact_name" class="form-input" value="{{ new_contact_name }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_new_contact_email">{% translate "Email" %}</label>
+        <input type="email" name="new_contact_email" id="id_new_contact_email" class="form-input" value="{{ new_contact_email }}">
+      </div>
+    </details>
+
     <div class="form-group">
-      <label class="form-label" for="id_priority">Priority</label>
+      <label class="form-label" for="id_source">{% translate "Source" %}</label>
+      <select name="source" id="id_source" class="form-select">
+        <option value="web" {% if selected_source == "web" %}selected{% endif %}>{% translate "Web" %}</option>
+        <option value="phone" {% if selected_source == "phone" %}selected{% endif %}>{% translate "Phone" %}</option>
+        <option value="walk_in" {% if selected_source == "walk_in" %}selected{% endif %}>{% translate "Walk in" %}</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_priority">{% translate "Priority" %}</label>
       <select name="priority" id="id_priority" class="form-select">
-        <option value="low">Low</option>
-        <option value="medium" selected>Medium</option>
-        <option value="high">High</option>
-        <option value="critical">Critical</option>
+        <option value="low">{% translate "Low" %}</option>
+        <option value="medium" selected>{% translate "Medium" %}</option>
+        <option value="high">{% translate "High" %}</option>
+        <option value="critical">{% translate "Critical" %}</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="id_ticket_type">{% translate "Type" %}</label>
+      <select name="ticket_type" id="id_ticket_type" class="form-select">
+        <option value="incident" {% if selected_type == "incident" %}selected{% endif %}>{% translate "Incident" %}</option>
+        <option value="request" {% if selected_type == "request" %}selected{% endif %}>{% translate "Request" %}</option>
+        <option value="change" {% if selected_type == "change" %}selected{% endif %}>{% translate "Change" %}</option>
       </select>
     </div>
     {% endif %}
 
     {% if departments %}
     <div class="form-group">
-      <label class="form-label" for="id_department">Department</label>
+      <label class="form-label" for="id_department">{% translate "Department" %}</label>
       <select name="department" id="id_department" class="form-select">
-        <option value="">-- None --</option>
+        <option value="">{% translate "-- None --" %}</option>
         {% for dept in departments %}
         <option value="{{ dept.pk }}">{{ dept.name }}</option>
         {% endfor %}
       </select>
     </div>
     {% endif %}
+    </div>{% endif %}
+    </div>
 
     <button type="submit" class="btn btn-lav">
       <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      Create Ticket
+      {% translate "Create Ticket" %}
     </button>
   </form>
 </div>
+<script src="{% static 'js/tickets-create.js' %}" defer></script>
 {% endblock %}

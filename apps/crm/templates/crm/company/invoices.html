@@ -1,0 +1,8 @@
+{% load i18n %}
+<div class="crm-tools fade-in d2">{% translate "Search" as placeholder %}{% include "crm/_find.html" %}<a href="{% url 'crm:invoice_create' company.slug %}" class="btn btn-lav">{% translate "New invoice" %}</a></div>
+<div data-live-results>
+  {% if page.object_list %}
+  <div class="form-card crm-card">{% include "crm/_invoices.html" with invoices=page %}</div>
+  {% include "crm/_pages.html" %}
+  {% else %}<div class="empty-state"><h3>{% if q %}{% translate "Nothing matches" %}{% else %}{% translate "No invoices yet" %}{% endif %}</h3></div>{% endif %}
+</div>

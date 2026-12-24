@@ -1,0 +1,3 @@
+{% load i18n %}
+<div><span class="pill tc-lemon">{% translate "Quote sent" %}</span> <a href="{% url 'crm:quote_detail' row.pk %}">{{ row.name }} {{ row.title }}</a></div>
+<div class="crm-sub">{{ row.get_status_display }} · {% include "crm/_amounts.html" with one_time=row.total_one_time monthly=row.total_monthly %}</div>

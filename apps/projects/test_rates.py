@@ -2,7 +2,7 @@
 
 The same flows are exercised end-to-end against the running URLconf with:
 
-    USE_SQLITE=1 SECRET_KEY=test python manage.py test apps.projects.test_rates --parallel 1
+    USE_SQLITE=1 DEBUG=1 python manage.py test apps.projects.test_rates --parallel 1
 """
 
 import re
@@ -109,9 +109,8 @@ class RatesPageTests(BacklogTest):
         self.assertEqual(self.solo().currency, "EUR")
 
     def actions(self):
-        body = self.client.get(reverse("projects:project_list")).content.decode()
-        start = body.index('<div style="display:flex; gap:8px;">')
-        return body[start : body.index("</div>", start)]
+        """The list of projects as this person gets it."""
+        return self.client.get(reverse("projects:project_list")).content.decode()
 
     def test_project_list_links_rates_for_admins_only(self):
         url = reverse("projects:rates")

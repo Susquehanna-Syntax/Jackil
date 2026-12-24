@@ -1,25 +1,25 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
-{% block title %}Assign #{{ ticket.pk }} — Jackil{% endblock %}
+{% block title %}{% blocktranslate with number=ticket.display_key %}Assign {{ number }}{% endblocktranslate %} — Jackil{% endblock %}
 
 {% block content %}
 <div class="fade-in d1">
   <a href="{% url 'tickets:ticket_detail' ticket.pk %}" class="btn btn-ghost" style="margin-bottom: 24px;">
-    &larr; Back to Ticket
+    &larr; {% translate "Back to Ticket" %}
   </a>
 
-  <div class="page-title">Assign Ticket #{{ ticket.pk }}</div>
+  <div class="page-title">{% blocktranslate with number=ticket.display_key %}Assign Ticket {{ number }}{% endblocktranslate %}</div>
   <div style="font-size: 14px; color: var(--text-2); margin-bottom: 32px;">{{ ticket.title }}</div>
 
-  <div style="max-width: 480px;">
+  <div class="form-card ticket-form-kind">
     <form method="post">
       {% csrf_token %}
 
       <div class="form-group">
-        <label class="form-label" for="id_user_id">Assign To</label>
+        <label class="form-label" for="id_user_id">{% translate "Assign To" %}</label>
         <select name="user_id" id="id_user_id" class="form-select">
-          <option value="">-- Unassign --</option>
+          <option value="">{% translate "-- Unassign --" %}</option>
           {% for agent in agents %}
           <option value="{{ agent.pk }}" {% if ticket.assigned_to and ticket.assigned_to.pk == agent.pk %}selected{% endif %}>
             {{ agent.get_full_name|default:agent.username }}{% if agent.department %} ({{ agent.department }}){% endif %}
@@ -29,7 +29,7 @@
       </div>
 
       <button type="submit" class="btn btn-lav">
-        Update Assignment
+        {% translate "Update Assignment" %}
       </button>
     </form>
   </div>

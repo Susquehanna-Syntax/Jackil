@@ -8,11 +8,15 @@ never produce an error page or lock out local sign-in.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
+from django.core.signing import BadSignature
+from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -21,14 +25,23 @@ from onelogin.saml2.settings import OneLogin_Saml2_Settings
 
 from apps.console.decorators import admin_required
 from apps.licensing.gates import business_page
+from apps.mfa import conf as mfa_conf
+from apps.mfa.views import begin as mfa_begin
 from apps.saml import service
 from apps.saml.forms import SamlConfigForm
-from apps.saml.models import SamlConfig, SamlIdentity
+from apps.saml.models import SamlConfig, SamlIdentity, SamlUsedRequest
 
 logger = logging.getLogger("saml")
 
 _NEXT_SESSION_KEY = "saml_next"
 _REQUEST_SESSION_KEY = "saml_request_id"
+_BACKEND = "django.contrib.auth.backends.ModelBackend"
+REQUEST_COOKIE = "saml_req"
+# Django's cookie signer extends this with the cookie name, so the value only
+# has to be stable across the round trip. The id is visible to the browser
+# either way; signing keeps it from being forged.
+_REQUEST_SALT = "jackil.saml.request"
+_REQUEST_TTL = 600
 
 
 def prepare_request(request):
@@ -54,9 +67,37 @@ def login_start(request):
     auth = OneLogin_Saml2_Auth(prepare_request(request), service.settings_dict(request))
     target = auth.login(return_to=nxt or None)
     # Remembered so the answer can be matched to this request: an assertion
-    # nobody here asked for (unsolicited, or replayed) is refused.
-    request.session[_REQUEST_SESSION_KEY] = auth.get_last_request_id()
-    return redirect(target)
+    # nobody here asked for (unsolicited, or replayed) is refused. The session
+    # copy serves a same-site IdP; the cookie rides an IdP's cross-site POST,
+    # which the session cookie's SameSite=Lax keeps at home.
+    request_id = auth.get_last_request_id()
+    request.session[_REQUEST_SESSION_KEY] = request_id
+    response = redirect(target)
+    _offer_request_id(response, request_id)
+    return response
+
+
+def _offer_request_id(response, request_id):
+    """Signed so the browser can't pick the id, short-lived because a stalled
+    sign-in is one to abandon, SameSite=None to ride the POST back."""
+    response.set_signed_cookie(
+        REQUEST_COOKIE,
+        request_id,
+        salt=_REQUEST_SALT,
+        max_age=_REQUEST_TTL,
+        httponly=True,
+        secure=True,
+        samesite="None",
+    )
+
+
+def _pending_request_id(request):
+    """What this browser was sent to the IdP with, or None when it can't say: no
+    cookie, one this server didn't sign, or one past its max_age."""
+    try:
+        return request.get_signed_cookie(REQUEST_COOKIE, salt=_REQUEST_SALT)
+    except (KeyError, BadSignature):
+        return None
 
 
 @csrf_exempt
@@ -65,15 +106,23 @@ def acs(request):
     """The assertion consumer service: verify, map or provision, log in."""
     if not service.active():
         raise Http404
+    return _expired(_consume(request))
+
+
+def _consume(request):
 
     def fail(reason: str):
         logger.warning("SAML sign-in failed: %s", reason)
         return redirect("/login/?saml=failed")
 
     cfg = SamlConfig.get_solo()
-    request_id = request.session.pop(_REQUEST_SESSION_KEY, None)
+    request_id = request.session.pop(_REQUEST_SESSION_KEY, None) or _pending_request_id(request)
     if not request_id:
         return fail("no sign-in was started from this browser (unsolicited or replayed response)")
+    # A request id answers one sign-in. The cookie is only cleared if the browser
+    # honours that, so the server keeps its own record of ids already used.
+    if not _use_up(request_id):
+        return fail("this sign-in request was already answered (replayed response)")
     auth = OneLogin_Saml2_Auth(prepare_request(request), service.settings_dict(request))
     try:
         auth.process_response(request_id=request_id)
@@ -90,16 +139,41 @@ def acs(request):
 
     identity = SamlIdentity.objects.filter(name_id=name_id).select_related("user").first()
     if identity is None:
-        if not cfg.allow_new_users:
-            return fail(f"{name_id} is not a known identity and new users are not allowed")
-        user = _provision_user(cfg, name_id, attributes)
+        user = _synced_account(cfg, attributes)
+        if user is None:
+            if not cfg.allow_new_users:
+                return fail(f"{name_id} is not a known identity and new users are not allowed")
+            user = _provision_user(cfg, name_id, attributes)
         identity = SamlIdentity.objects.create(user=user, name_id=name_id)
     user = identity.user
     if not user.is_active:
         return fail(f"local user {user.pk} is inactive")
 
-    login(request, user)
-    return redirect(request.session.pop(_NEXT_SESSION_KEY, "") or "/")
+    nxt = request.session.pop(_NEXT_SESSION_KEY, "") or "/"
+    if mfa_conf.required(user) and not mfa_conf.trusts_idp("saml"):
+        return mfa_begin(request, user, nxt, _BACKEND)
+    login(request, user, backend=_BACKEND)
+    return redirect(nxt)
+
+
+def _use_up(request_id) -> bool:
+    """Record *request_id* as answered; False if it already was."""
+    cutoff = timezone.now() - timedelta(seconds=_REQUEST_TTL)
+    SamlUsedRequest.objects.filter(used_at__lt=cutoff).delete()
+    try:
+        with transaction.atomic():
+            SamlUsedRequest.objects.create(request_id=request_id)
+    except IntegrityError:
+        return False
+    return True
+
+
+def _expired(answer):
+    """Expire the pending-id cookie on every answer, whatever the outcome. A
+    browser ignores an ordinary deletion for a SameSite=None cookie, so clear it
+    the way it was set; Django adds Secure itself."""
+    answer.delete_cookie(REQUEST_COOKIE, samesite="None")
+    return answer
 
 
 def metadata(request):
@@ -142,6 +216,7 @@ def _settings_view(request):
             "entity_id": service.sp_entity_id(request),
             "acs_url": service.acs_url(request),
             "metadata_url": service.sp_entity_id(request),
+            "metadata_ready": service.active(),
             "section": "saml",
         },
     )
@@ -150,6 +225,21 @@ def _settings_view(request):
 def _attribute(attributes: dict, key: str) -> str:
     values = attributes.get(key) or []
     return str(values[0]) if values else ""
+
+
+def _synced_account(cfg, attributes):
+    """The account the directory sync made for this person, unless somebody
+    has signed in to it already."""
+    from apps.imports.directory_sync import account_for
+
+    directory_id = _attribute(attributes, cfg.directory_id_attribute).strip()
+    if not cfg.link_synced_accounts or not directory_id:
+        return None
+    user = account_for(directory_id)
+    if user is None or SamlIdentity.objects.filter(user=user).exists():
+        return None
+    logger.info("linked synced user %s to its first SAML sign-in", user.pk)
+    return user
 
 
 def _provision_user(cfg, name_id: str, attributes: dict):

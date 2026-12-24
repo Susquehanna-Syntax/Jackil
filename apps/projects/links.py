@@ -3,8 +3,10 @@
 import re
 from dataclasses import replace
 
+from django.db.models import Q
 from django.urls import reverse
 
+from apps.links.builtin import existing_pks
 from apps.links.registry import LinkTarget, Resolver, register_type
 
 from .permissions import can_see_projects
@@ -16,6 +18,22 @@ _PROJECT_URL = re.compile(r"(?:^|/)projects/([A-Za-z][A-Za-z0-9]{1,9})/?$")
 _ISSUE_KEY = re.compile(r"^([A-Za-z][A-Za-z0-9]{1,9})-([0-9]+)$")
 
 
+def _named(issues, ids: list[str]) -> dict:
+    """The issues that *ids* name, by pk or by ``KEY-n``, each under its own id."""
+    found = {
+        str(issue.pk): issue for issue in issues.filter(pk__in=[int(i) for i in ids if i.isdigit()])
+    }
+    for raw in ids:
+        match = _ISSUE_KEY.match(raw)
+        if match is None:
+            continue
+        key, number = match.group(1).upper(), int(match.group(2))
+        issue = issues.filter(project__key=key, number=number).first()
+        if issue is not None:
+            found[raw] = issue
+    return found
+
+
 class IssueResolver(Resolver):
     """Ids may be a pk or the issue's own ``KEY-n``; each comes back under the
     id it was asked for, so a wiki ``[[card:NET-12]]`` keeps working."""
@@ -25,21 +43,13 @@ class IssueResolver(Resolver):
             return {}
         from .models import Issue
 
-        issues = Issue.objects.select_related("project", "column")
-        targets = {
-            str(issue.pk): _issue_target(issue)
-            for issue in issues.filter(pk__in=[int(i) for i in ids if i.isdigit()])
-        }
-        for raw in ids:
-            match = _ISSUE_KEY.match(raw)
-            if match is None:
-                continue
-            issue = issues.filter(
-                project__key=match.group(1).upper(), number=int(match.group(2))
-            ).first()
-            if issue is not None:
-                targets[raw] = _issue_target(issue)
-        return targets
+        issues = Issue.objects.for_user(user).select_related("project", "column")
+        return {id: _issue_target(issue) for id, issue in _named(issues, ids).items()}
+
+    def existing(self, ids: list[str], reader) -> set[str]:
+        from .models import Issue
+
+        return set(_named(Issue.objects.all(), ids))
 
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         if not can_see_projects(user):
@@ -49,7 +59,7 @@ class IssueResolver(Resolver):
         term = q.strip()
         if not term:
             return []
-        issues = Issue.objects.select_related("project", "column")
+        issues = Issue.objects.for_user(user).select_related("project", "column")
         match = _ISSUE_KEY.match(term)
         if match:
             issues = issues.filter(project__key=match.group(1).upper(), number=int(match.group(2)))
@@ -62,7 +72,8 @@ class IssueResolver(Resolver):
 
         if not can_see_projects(user):
             return []
-        return [_issue_target(issue) for issue in Issue.objects.order_by("-updated_at")[:limit]]
+        issues = Issue.objects.for_user(user).order_by("-updated_at")
+        return [_issue_target(issue) for issue in issues[:limit]]
 
     def preview(self, id: str, user) -> LinkTarget | None:
         from .models import Issue
@@ -70,7 +81,10 @@ class IssueResolver(Resolver):
         if not can_see_projects(user):
             return None
         issue = (
-            Issue.objects.select_related("assignee", "column", "sprint").filter(pk=id).first()
+            Issue.objects.for_user(user)
+            .select_related("assignee", "column", "sprint")
+            .filter(pk=id)
+            .first()
             if id.isdigit()
             else None
         )
@@ -114,8 +128,13 @@ class ProjectResolver(Resolver):
         numeric = [int(i) for i in ids if i.isdigit()]
         return {
             str(project.pk): _project_target(project)
-            for project in Project.objects.filter(pk__in=numeric)
+            for project in Project.objects.for_user(user).filter(pk__in=numeric)
         }
+
+    def existing(self, ids: list[str], reader) -> set[str]:
+        from .models import Project
+
+        return existing_pks(Project, ids)
 
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         if not can_see_projects(user):
@@ -125,8 +144,8 @@ class ProjectResolver(Resolver):
         term = q.strip()
         if not term:
             return []
-        projects = Project.objects.filter(key__istartswith=term) | Project.objects.filter(
-            name__icontains=term
+        projects = Project.objects.for_user(user).filter(
+            Q(key__istartswith=term) | Q(name__icontains=term)
         )
         return [_project_target(project) for project in projects[:limit]]
 
@@ -135,7 +154,8 @@ class ProjectResolver(Resolver):
 
         if not can_see_projects(user):
             return []
-        return [_project_target(project) for project in Project.objects.order_by("name")[:limit]]
+        projects = Project.objects.for_user(user).order_by("name")
+        return [_project_target(project) for project in projects[:limit]]
 
     def preview(self, id: str, user) -> LinkTarget | None:
         from .models import Project
@@ -143,7 +163,9 @@ class ProjectResolver(Resolver):
         if not can_see_projects(user):
             return None
         project = (
-            Project.objects.select_related("lead").filter(pk=id).first() if id.isdigit() else None
+            Project.objects.for_user(user).select_related("lead").filter(pk=id).first()
+            if id.isdigit()
+            else None
         )
         if project is None:
             return None

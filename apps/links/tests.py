@@ -82,7 +82,7 @@ class TicketResolverTests(TestCase):
         as_agent = get_resolver("ticket").resolve(ids, self.agent)
         self.assertEqual(set(as_agent), set(ids))
         target = as_agent[str(self.theirs.pk)]
-        self.assertEqual(target.label, f"#{self.theirs.pk} Printer jammed again")
+        self.assertEqual(target.label, f"{self.theirs.key} Printer jammed again")
         self.assertEqual(target.url, f"/tickets/{self.theirs.pk}/")
         self.assertEqual(target.status, "Open")
         self.assertEqual(target.tone, "info")
@@ -94,6 +94,12 @@ class TicketResolverTests(TestCase):
         resolver = get_resolver("ticket")
         by_number = resolver.search(f"#{self.theirs.pk}", self.agent, limit=10)
         self.assertEqual([t.id for t in by_number], [str(self.theirs.pk)])
+
+        by_key = resolver.search(self.theirs.key, self.agent, limit=10)
+        self.assertEqual([t.id for t in by_key], [str(self.theirs.pk)])
+
+        by_lower_key = resolver.search(self.theirs.key.lower(), self.agent, limit=10)
+        self.assertEqual([t.id for t in by_lower_key], [str(self.theirs.pk)])
 
         by_title = resolver.search("printer", self.agent, limit=10)
         self.assertEqual({t.id for t in by_title}, {str(self.mine.pk), str(self.theirs.pk)})
@@ -240,7 +246,7 @@ class ServiceTests(TestCase):
             [
                 ("affects", "ab-host"),
                 ("affects", "zz-host"),
-                ("part_of", f"#{self.second.pk} Ticket two"),
+                ("part_of", f"{self.second.key} Ticket two"),
             ],
         )
 

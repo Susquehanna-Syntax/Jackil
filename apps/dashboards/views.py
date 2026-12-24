@@ -4,6 +4,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.licensing.gates import crm_figures_for
+
 from .contract import WIDGET_SCHEMA_VERSION
 from .data import widget_data
 from .models import Dashboard, DashboardWidget, starter_dashboard
@@ -35,14 +37,17 @@ def _serialize(dashboard, request_user):
     }
 
 
-def _visible_dashboards(user):
-    """The caller's own dashboards, plus anything shared by anyone else."""
-    qs = Dashboard.objects.filter(owner=user)
-    if not qs.exists():
-        starter_dashboard(user)
-        qs = Dashboard.objects.filter(owner=user)
-    shared = Dashboard.objects.exclude(owner=user).filter(shared=True)
-    return list(qs) + list(shared)
+def _dashboards(request):
+    return Dashboard.objects.for_org(request.organization)
+
+
+def _visible_dashboards(request):
+    """The caller's own dashboards, plus anything shared by a colleague."""
+    own = _dashboards(request).filter(owner=request.user)
+    if not own.exists():
+        starter_dashboard(request.user, request.organization)
+    shared = _dashboards(request).exclude(owner=request.user).filter(shared=True)
+    return list(own.all()) + list(shared)
 
 
 @api_view(["GET", "POST"])
@@ -54,14 +59,14 @@ def dashboard_list(request):
     never empty.
     """
     if request.method == "GET":
-        return Response([_serialize(d, request.user) for d in _visible_dashboards(request.user)])
+        return Response([_serialize(d, request.user) for d in _visible_dashboards(request)])
 
     name = (request.data.get("name") or "").strip()
     if not name:
         return Response({"error": "name is required"}, status=status.HTTP_400_BAD_REQUEST)
     if len(name) > 120:
         return Response({"error": "name is too long (max 120)"}, status=status.HTTP_400_BAD_REQUEST)
-    if Dashboard.objects.filter(owner=request.user, name=name).exists():
+    if _dashboards(request).filter(owner=request.user, name=name).exists():
         return Response(
             {"error": f"You already have a dashboard named {name!r}"},
             status=status.HTTP_400_BAD_REQUEST,
@@ -69,8 +74,9 @@ def dashboard_list(request):
     try:
         board = Dashboard.objects.create(
             owner=request.user,
+            organization=request.organization,
             name=name,
-            is_default=not Dashboard.objects.filter(owner=request.user).exists(),
+            is_default=not _dashboards(request).filter(owner=request.user).exists(),
         )
     except IntegrityError:
         # The exists() check above is not a lock. A double-clicked Create wins
@@ -91,7 +97,7 @@ def dashboard_detail(request, dashboard_id):
     Editing is owner-only — a 404 for a stranger's dashboard, a 403 when a
     non-owner writes to a shared one.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
+    board = _dashboards(request).filter(id=dashboard_id).first()
     if board is None:
         return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
     if board.owner_id != request.user.id and not board.shared:
@@ -121,7 +127,8 @@ def dashboard_detail(request, dashboard_id):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             clash = (
-                Dashboard.objects.filter(owner=request.user, name=name)
+                _dashboards(request)
+                .filter(owner=request.user, name=name)
                 .exclude(pk=board.pk)
                 .exists()
             )
@@ -142,85 +149,57 @@ def dashboard_detail(request, dashboard_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-@api_view(["PUT"])
-@permission_classes([IsStaffRole])
-def layout_update(request, dashboard_id):
-    """Replace every widget on a dashboard in one transaction.
+def _layout_widget_spec(kind):
+    """The smallest size a widget of this kind may have, or None for an unknown kind."""
+    from apps.vigil.widgets import is_remote
 
-    Takes ``{"widgets": [{"kind", "x", "y", "w", "h", "settings"}, …]}``.
-    An unknown ``kind`` is a 400 naming it; ``w``/``h`` are clamped to the
-    registry's minimums and to the grid width.
+    if is_remote(kind):
+        # A saved Vigil tile must survive an outage: accepted by name
+        # alone, since its registry entry only exists while Vigil is
+        # readable.
+        return {"min_w": 2, "min_h": 2}
+    return WIDGET_REGISTRY.get(kind)
+
+
+def _whole_numbers(entry, first, second, default=None):
+    """Two of a widget's numbers. ValueError, with a message to show, if either is not one."""
+    try:
+        return int(entry.get(first, default)), int(entry.get(second, default))
+    except (TypeError, ValueError):
+        raise ValueError(f"{first} and {second} must be integers") from None
+
+
+def _plan_layout_widget(entry):
+    """Check one posted widget and return the row to save.
+
+    Raises ValueError with the message for the client when it cannot be placed.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
-    if board is None or (board.owner_id != request.user.id and not board.shared):
-        return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
-    if board.owner_id != request.user.id:
-        return Response(
-            {"error": "only the owner may edit this dashboard"},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+    if not isinstance(entry, dict):
+        raise ValueError("each widget must be an object")
+    kind = entry.get("kind")
+    spec = _layout_widget_spec(kind)
+    if spec is None:
+        raise ValueError(f"unknown widget kind: {kind!r}")
+    x, y = _whole_numbers(entry, "x", "y", default=0)
+    if x < 0 or y < 0:
+        raise ValueError("x and y must be non-negative")
+    # Absent geometry is refused rather than defaulted. It used to fall
+    # back to the registry's *default* size, which is larger than the
+    # minimum — so a client that omitted w (Gridstack's save() drops it
+    # when the width equals the widget's minimum) silently had every
+    # minimum-sized widget grown to catalogue size on save, and the grid
+    # reflowed around it. The server cannot know the intended size, so the
+    # honest answer is to say the request is incomplete.
+    if entry.get("w") is None or entry.get("h") is None:
+        raise ValueError("each widget must carry w and h; a widget with no size cannot be placed")
+    w, h = _whole_numbers(entry, "w", "h")
+    w = max(spec["min_w"], min(w, GRID_COLUMNS))
+    h = max(spec["min_h"], min(h, GRID_MAX_ROWS))
+    return (entry.get("id"), kind, x, y, w, h, entry.get("settings"))
 
-    widgets = request.data.get("widgets")
-    if not isinstance(widgets, list):
-        return Response({"error": "widgets must be a list"}, status=status.HTTP_400_BAD_REQUEST)
 
-    planned = []
-    for entry in widgets:
-        if not isinstance(entry, dict):
-            return Response(
-                {"error": "each widget must be an object"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        kind = entry.get("kind")
-        from apps.vigil.widgets import is_remote
-
-        if is_remote(kind):
-            # A saved Vigil tile must survive an outage: accepted by name
-            # alone, since its registry entry only exists while Vigil is
-            # readable.
-            spec = {"min_w": 2, "min_h": 2}
-        else:
-            spec = WIDGET_REGISTRY.get(kind)
-        if spec is None:
-            return Response(
-                {"error": f"unknown widget kind: {kind!r}"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            x = int(entry.get("x", 0))
-            y = int(entry.get("y", 0))
-        except (TypeError, ValueError):
-            return Response(
-                {"error": "x and y must be integers"}, status=status.HTTP_400_BAD_REQUEST
-            )
-        if x < 0 or y < 0:
-            return Response(
-                {"error": "x and y must be non-negative"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        # Absent geometry is refused rather than defaulted. It used to fall
-        # back to the registry's *default* size, which is larger than the
-        # minimum — so a client that omitted w (Gridstack's save() drops it
-        # when the width equals the widget's minimum) silently had every
-        # minimum-sized widget grown to catalogue size on save, and the grid
-        # reflowed around it. The server cannot know the intended size, so the
-        # honest answer is to say the request is incomplete.
-        if entry.get("w") is None or entry.get("h") is None:
-            return Response(
-                {"error": "each widget must carry w and h; a widget with no size cannot be placed"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            w = int(entry["w"])
-            h = int(entry["h"])
-        except (TypeError, ValueError):
-            return Response(
-                {"error": "w and h must be integers"}, status=status.HTTP_400_BAD_REQUEST
-            )
-        w = max(spec["min_w"], min(w, GRID_COLUMNS))
-        h = max(spec["min_h"], min(h, GRID_MAX_ROWS))
-        planned.append((entry.get("id"), kind, x, y, w, h, entry.get("settings")))
-
+def _save_layout(board, planned):
+    """Make the board hold exactly the planned widgets."""
     # Update in place rather than delete-and-recreate. Every save used to mint
     # a new UUID for every widget on the board, so any state keyed by widget id
     # was invalidated on each save — including the client's own lookup of kind
@@ -247,6 +226,35 @@ def layout_update(request, dashboard_id):
 
         board.widgets.exclude(id__in=kept).delete()
 
+
+@api_view(["PUT"])
+@permission_classes([IsStaffRole])
+def layout_update(request, dashboard_id):
+    """Replace every widget on a dashboard in one transaction.
+
+    Takes ``{"widgets": [{"kind", "x", "y", "w", "h", "settings"}, …]}``.
+    An unknown ``kind`` is a 400 naming it; ``w``/``h`` are clamped to the
+    registry's minimums and to the grid width.
+    """
+    board = _dashboards(request).filter(id=dashboard_id).first()
+    if board is None or (board.owner_id != request.user.id and not board.shared):
+        return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    if board.owner_id != request.user.id:
+        return Response(
+            {"error": "only the owner may edit this dashboard"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    widgets = request.data.get("widgets")
+    if not isinstance(widgets, list):
+        return Response({"error": "widgets must be a list"}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        planned = [_plan_layout_widget(entry) for entry in widgets]
+    except ValueError as exc:
+        return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    _save_layout(board, planned)
     board.refresh_from_db()
     return Response(_serialize(board, request.user))
 
@@ -254,7 +262,7 @@ def layout_update(request, dashboard_id):
 @api_view(["POST"])
 @permission_classes([IsStaffRole])
 def dashboard_share(request, dashboard_id):
-    """Share a dashboard with everyone on the instance, or stop sharing it.
+    """Share a dashboard with all staff of its organization, or stop sharing it.
 
     Body: ``{"shared": true}`` or ``{"shared": false}``.
 
@@ -262,7 +270,7 @@ def dashboard_share(request, dashboard_id):
     rules in dashboard_detail and layout_update already enforce that, and this
     endpoint deliberately does not relax them.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
+    board = _dashboards(request).filter(id=dashboard_id).first()
     if board is None or (board.owner_id != request.user.id and not board.shared):
         return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
     if board.owner_id != request.user.id:
@@ -294,7 +302,7 @@ def widget_data_view(request, kind):
             {"error": f"unknown widget kind: {kind!r}"}, status=status.HTTP_404_NOT_FOUND
         )
     raw = {key: request.query_params.get(key) for key in request.query_params}
-    return Response(widget_data(kind, raw, request.user))
+    return Response(widget_data(kind, raw, request.user, request.organization))
 
 
 @api_view(["GET"])
@@ -304,7 +312,9 @@ def catalog(request):
     from .widgets import settings_for
 
     widgets = {
-        kind: {**spec, "settings": settings_for(kind)} for kind, spec in WIDGET_REGISTRY.items()
+        kind: {**spec, "settings": settings_for(kind)}
+        for kind, spec in WIDGET_REGISTRY.items()
+        if spec.get("needs") != "crm" or crm_figures_for(request.user, request.organization)
     }
     from apps.vigil.widgets import remote_catalog
 
@@ -335,7 +345,8 @@ def saved_view_options(request):
     """
     from apps.tickets.models import SavedView
 
-    views = SavedView.objects.filter(Q(owner=request.user) | Q(is_shared=True)).order_by("name")
+    own = SavedView.objects.for_org(request.organization)
+    views = own.filter(Q(owner=request.user) | Q(is_shared=True)).order_by("name")
     return Response([[0, "All open tickets"]] + [[v.pk, v.name] for v in views])
 
 
@@ -350,7 +361,8 @@ def project_options(request):
     """
     from apps.projects.models import Project
 
-    projects = Project.objects.filter(is_archived=False).order_by("key")
+    own = Project.objects.for_org(request.organization)
+    projects = own.filter(is_archived=False).order_by("key")
     return Response([["", "Pick a project"]] + [[p.key, f"{p.key} — {p.name}"] for p in projects])
 
 
@@ -368,7 +380,7 @@ def report_card_options(request):
     from apps.reports.widgets import REPORT_WIDGETS
 
     options = []
-    for report in visible_reports(request.user).order_by("name"):
+    for report in visible_reports(request.user, request.organization).order_by("name"):
         for i, card in enumerate(report.widgets):
             title = card.get("title") or REPORT_WIDGETS[card["kind"]]["title"]
             options.append([f"{report.id}:{i}", f"{report.name} — {title}"])

@@ -16,11 +16,14 @@ from django.http import QueryDict
 from django.utils import timezone
 
 from apps.dashboards.contract import envelope
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.projects.permissions import staff_users
+from apps.reports.access import HIDDEN_LABELS, REFUSALS, may_use
+from apps.reports.csvsafe import safe_row
 from apps.reports.models import Report
 from apps.reports.widgets import QUERIES, REPORT_WIDGETS
 from apps.tickets.filters import filter_tickets
 from apps.tickets.models import SavedView, Ticket
+from apps.wiki.models import Page
 
 STAFF_ROLES = ("agent", "admin")
 
@@ -31,16 +34,17 @@ MAX_NAME = 120
 MAX_TITLE = 80
 
 
-def visible_reports(user):
-    """Reports *user* may open: their own, plus shared ones for staff."""
+def visible_reports(user, organization):
+    """Reports of *organization* that *user* may open: their own, plus shared ones."""
     if user.role in STAFF_ROLES:
-        return Report.objects.filter(Q(owner=user) | Q(shared=True))
+        return Report.objects.for_org(organization).filter(Q(owner=user) | Q(shared=True))
     return Report.objects.none()
 
 
 def report_tickets(report, user):
     """The report's sources applied to the ticket queryset."""
-    tickets = Ticket.objects.all()
+    own = Ticket.objects.for_org(report.organization)
+    tickets = own
     departments = list(report.departments.all())
     if departments:
         tickets = tickets.filter(department__in=departments)
@@ -49,21 +53,19 @@ def report_tickets(report, user):
         pks = set()
         for view in views:
             pks.update(
-                filter_tickets(Ticket.objects.all(), QueryDict(view.query), user).values_list(
-                    "pk", flat=True
-                )
+                filter_tickets(own, QueryDict(view.query), user).values_list("pk", flat=True)
             )
         tickets = tickets.filter(pk__in=pks)
     return tickets
 
 
 def report_projects(report):
-    """The report's projects, or every project when it names none."""
+    """The report's projects, or all of its organization's when it names none."""
     from apps.projects.models import Project
 
-    projects = report.projects.all()
+    projects = report.projects.for_org(report.organization)
     if not projects.exists():
-        projects = Project.objects.filter(is_archived=False)
+        projects = Project.objects.for_org(report.organization).filter(is_archived=False)
     return projects.order_by("key")
 
 
@@ -72,6 +74,32 @@ def window(report, today=None):
     end = today if today is not None else timezone.localdate()
     start = end - timedelta(days=report.range_days - 1)
     return start, end
+
+
+def _table_cell(value, money):
+    """One table cell: amounts formatted, unmeasured days left blank — a day
+    with nothing to measure has no number, and 0 would claim one."""
+    if value is None:
+        return ""
+    return f"{value:.2f}" if money else value
+
+
+def _table_rows(labels, series, x_label, money):
+    """The (labels, series) answer as table rows, one per measured day.
+
+    ``money`` formats amounts so a row reads like the chart's; a missing
+    measurement — a day with nothing to measure — is a blank cell rather than
+    a 0 that claims a number. The rows come out of the query as
+    ``(labels, [(name, values), ...])``, column-major, so ``zip(strict=True)``
+    is what lines them up per day.
+    """
+    columns = [x_label, *[name for name, _ in series]]
+    value_columns = [values for _, values in series]
+    rows = [
+        [label, *[_table_cell(value, money) for value in cells]]
+        for label, *cells in zip(labels, *value_columns, strict=True)
+    ]
+    return columns, rows
 
 
 def compute(report, index, user, today=None):
@@ -88,27 +116,28 @@ def compute(report, index, user, today=None):
     x_label = card.get("x_label") or entry["x_label"]
     y_label = card.get("y_label") or entry["y_label"]
 
-    if _cost_is_hidden(entry, user):
-        return envelope("stat", {"value": 0, "label": "Cost hidden", "tone": "muted"})
+    if not may_use(entry, user, report.organization):
+        label = HIDDEN_LABELS[entry["needs"]]
+        return envelope("stat", {"value": 0, "label": label, "tone": "muted"})
 
     source = _source(report, entry, user)
     start, end = window(report, today)
     kind = card["kind"]
     family = entry["family"]
+    # Cards with a line per person also need to know who works there.
+    extra = {"staff": staff_users(report.organization)} if entry.get("per_person") else {}
     if family in ("days", "groups"):
-        labels, series = QUERIES[kind](source, start, end)
+        labels, series = QUERIES[kind](source, start, end, **extra)
     else:
-        rows = QUERIES[kind](source, start, end)
+        rows = QUERIES[kind](source, start, end, **extra)
 
     if chart == "table":
+        money = bool(entry.get("money"))
         if family in ("days", "groups"):
-            columns = [x_label, *[name for name, _ in series]]
-            rows = [[label, *[values[i] for _, values in series]] for i, label in enumerate(labels)]
+            columns, rows = _table_rows(labels, series, x_label, money)
         else:
             columns = [x_label, y_label]
-            rows = [[label, value] for label, value in rows]
-        if entry.get("money"):
-            rows = [[row[0], *[f"{value:.2f}" for value in row[1:]]] for row in rows]
+            rows = [[label, _table_cell(value, money)] for label, value in rows]
         return envelope("table", {"columns": columns, "rows": rows})
 
     if family in ("days", "groups"):
@@ -137,22 +166,24 @@ def csv_for(report, index, user, today=None):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     if result["shape"] == "table":
-        writer.writerow(data["columns"])
-        writer.writerows(data["rows"])
+        writer.writerow(safe_row(data["columns"]))
+        writer.writerows(safe_row(row) for row in data["rows"])
     elif result["shape"] == "series":
         card, entry = _card(report, index)
         header = [card.get("x_label") or entry["x_label"], *[s["name"] for s in data["series"]]]
-        writer.writerow(header)
+        writer.writerow(safe_row(header))
         for i, label in enumerate(data["labels"]):
-            writer.writerow([label, *[s["values"][i] for s in data["series"]]])
+            writer.writerow(safe_row([label, *[s["values"][i] for s in data["series"]]]))
     else:
         writer.writerow(["Value"])
-        writer.writerow([data["label"]])
+        writer.writerow(safe_row([data["label"]]))
     return out.getvalue()
 
 
-def validate_report(payload, user):
+def validate_report(payload, user, organization):
     """Plain-words errors for a builder payload; an empty list means it is good.
+
+    Sources of another organization do not exist here.
 
     A saved view is checked twice over: that the id names a view at all, and
     that it is one *you* may use — saving someone else's private view would be
@@ -174,9 +205,9 @@ def validate_report(payload, user):
         errors.append(f"A report holds at most {MAX_CARDS} cards.")
 
     for number, card in enumerate(cards[:MAX_CARDS], start=1):
-        errors.extend(_card_errors(card, number, user))
+        errors.extend(_card_errors(card, number, user, organization))
 
-    errors.extend(_source_errors(payload, user))
+    errors.extend(_source_errors(payload, user, organization))
     return errors
 
 
@@ -190,25 +221,18 @@ def _card(report, index):
         raise ValueError(f"Unknown report card kind: {kind!r}") from None
 
 
-def _cost_is_hidden(entry, user) -> bool:
-    needs = entry.get("needs")
-    if needs == "cost":
-        return not can_see_cost(user)
-    if needs == "rates":
-        return not can_see_rates(user)
-    return False
-
-
 def _source(report, entry, user):
     source = entry.get("source", "tickets")
     if source == "projects":
         return report_projects(report)
+    if source == "crm":
+        return user
     if source == "wiki":
-        return None
+        return Page.objects.for_org(report.organization)
     return report_tickets(report, user)
 
 
-def _card_errors(card, number, user):
+def _card_errors(card, number, user, organization):
     errors = []
     kind = card.get("kind") if isinstance(card, dict) else None
     entry = REPORT_WIDGETS.get(kind)
@@ -225,10 +249,8 @@ def _card_errors(card, number, user):
 
     errors.extend(_grid_errors(card, entry, number))
 
-    if entry.get("needs") == "cost" and not can_see_cost(user):
-        errors.append(f"Card {number}: you can't add cost cards.")
-    if entry.get("needs") == "rates" and not can_see_rates(user):
-        errors.append(f"Card {number}: only admins can add cost-per-point cards.")
+    if not may_use(entry, user, organization):
+        errors.append(f"Card {number}: {REFUSALS[entry['needs']]}")
     return errors
 
 
@@ -257,23 +279,23 @@ def _grid_number(card, key):
     return number
 
 
-def _source_errors(payload, user):
+def _source_errors(payload, user, organization):
     from apps.accounts.models import Department
     from apps.projects.models import Project
 
     missing = False
     for model, key in ((Department, "departments"), (Project, "projects")):
-        missing = missing or _ids_are_unknown(payload.get(key), model)
+        missing = missing or _ids_are_unknown(payload.get(key), model, organization)
 
     view_ids = _valid_ids(payload.get("saved_views"))
     if view_ids:
-        missing = missing or _ids_are_unknown(view_ids, SavedView)
+        missing = missing or _ids_are_unknown(view_ids, SavedView, organization)
     foreign_view = False
     if view_ids:
         usable = set(
-            SavedView.objects.filter(
-                Q(owner=user) | Q(is_shared=True), pk__in=view_ids
-            ).values_list("pk", flat=True)
+            SavedView.objects.for_org(organization)
+            .filter(Q(owner=user) | Q(is_shared=True), pk__in=view_ids)
+            .values_list("pk", flat=True)
         )
         foreign_view = any(pk not in usable for pk in view_ids)
 
@@ -297,11 +319,12 @@ def _valid_ids(value):
     return ids
 
 
-def _ids_are_unknown(ids, model):
+def _ids_are_unknown(ids, model, organization):
     """True when the list holds something that is not the id of a row."""
     if not isinstance(ids, (list, tuple)):
         return False
-    known = set(model.objects.filter(pk__in=_valid_ids(ids)).values_list("pk", flat=True))
+    own = model.objects.for_org(organization)
+    known = set(own.filter(pk__in=_valid_ids(ids)).values_list("pk", flat=True))
     return any(pk not in known for pk in _valid_ids(ids))
 
 

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ company.name }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'crm:company_list' %}">← {% translate "Companies" %}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ company.name }}</div>
+    <div class="crm-sub">{% include "crm/_status.html" %} {{ profile.industry }}{% if profile.account_owner %} · {% blocktranslate with name=profile.account_owner.get_full_name|default:profile.account_owner.username %}looked after by {{ name }}{% endblocktranslate %}{% endif %}</div>
+  </div>
+  <div class="crm-buttons">
+    <a href="{% url 'crm:company_edit' company.slug %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'crm:activity_log' company.slug %}" class="btn btn-lav">{% translate "Log a call or note" %}</a>
+  </div>
+</div>
+<div data-swap>{% include "partials/tab_bar.html" with tabs=tabs tabs_label=company.name %}</div>
+{% include body %}
+{% endblock %}

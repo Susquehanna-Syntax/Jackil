@@ -13,12 +13,13 @@ from django.db import models
 
 
 def _fernet():
-    from cryptography.fernet import Fernet
+    """Encrypts with SECRET_KEY; also reads what the keys it replaced wrote."""
+    from cryptography.fernet import Fernet, MultiFernet
 
-    key = base64.urlsafe_b64encode(
-        hashlib.sha256(b"sqsy-mfa:" + settings.SECRET_KEY.encode()).digest()
+    return MultiFernet(
+        Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"sqsy-mfa:" + key.encode()).digest()))
+        for key in (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
     )
-    return Fernet(key)
 
 
 class MfaProfile(models.Model):

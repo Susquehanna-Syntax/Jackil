@@ -18,9 +18,16 @@
     </div>
   </div>
   <div class="inbox-form-actions">
-    {% if field %}<form method="post" action="{% url 'console:field_delete' field.pk %}" style="display:inline;" onsubmit="return confirm('Delete field?');">{% csrf_token %}<button class="btn btn-ghost" style="color:var(--coral-ink);">Delete</button></form>{% endif %}
+    {% if field %}
+    <button type="submit" form="delete-form" class="btn btn-ghost" style="color: var(--coral-ink);">Delete</button>
+    {% endif %}
     <a href="{% url 'console:field_list' %}" class="btn btn-outline">Cancel</a>
     <button type="submit" class="btn btn-mint">Save field</button>
   </div>
 </form>
+{% if field %}
+{% comment %}Outside the form above: HTML has no nested forms, and a browser would end
+   it early, leaving Save outside any form.{% endcomment %}
+<form method="post" id="delete-form" action="{% url 'console:field_delete' field.pk %}" data-danger data-confirm="Delete field?">{% csrf_token %}</form>
+{% endif %}
 {% endblock %}

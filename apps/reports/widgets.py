@@ -4,10 +4,11 @@ Each entry describes one card the builder can offer: what it shows, how the
 number is worked out, which chart families it renders as, and its default
 size on the report grid. ``QUERIES`` maps each kind to the function in
 ``apps.reports.queries`` that produces its data; every query takes the
-report's source (tickets, projects, or ``None`` for wiki) and its window.
+report's source (tickets, projects or pages) and its window.
 
-Three optional keys steer rendering: ``source`` (``"tickets"`` by default,
-or ``"projects"``, ``"wiki"``), ``needs`` (``"cost"`` or ``"rates"`` — who
+Four optional keys steer rendering: ``per_person`` (a line per colleague,
+so the query also gets ``staff``), ``source`` (``"tickets"`` by default,
+``"projects"``, ``"wiki"`` or ``"crm"``), ``needs`` (see ``access.py`` — who
 may see the card at all) and ``money`` (the numbers are amounts).
 
 ``family`` is how the query answers: ``days`` for one series per day over
@@ -18,7 +19,7 @@ labels that are not days — sprints — with several series, rendered like
 
 from apps.reports import queries
 
-GROUPS = ("tickets", "sla", "people", "projects", "wiki")
+GROUPS = ("tickets", "sla", "people", "projects", "wiki", "crm")
 
 REPORT_WIDGETS: dict[str, dict] = {
     "ticket_volume": {
@@ -76,7 +77,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "how": (
             "For each day, of the tickets with a resolution deadline that "
             "closed that day and are finished, the share closed on time. "
-            "Days with no such tickets show 0."
+            "Days with no such tickets are left blank."
         ),
         "size": {"w": 6, "h": 4},
         "group": "sla",
@@ -113,6 +114,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "sla",
     },
     "csat": {
+        "needs": "csat",
         "title": "Satisfaction",
         "description": "Average satisfaction score per day of rating.",
         "chart": "line",
@@ -122,12 +124,14 @@ REPORT_WIDGETS: dict[str, dict] = {
         "y_label": "Average score",
         "how": (
             "Ratings are grouped by the day they were given. Each day shows "
-            "the average score of the ratings filed that day."
+            "the average score of the ratings filed that day; days with no "
+            "ratings are left blank."
         ),
         "size": {"w": 6, "h": 4},
         "group": "people",
     },
     "agent_load": {
+        "per_person": True,
         "title": "Agent load",
         "description": "Open tickets currently assigned to each agent.",
         "chart": "bar",
@@ -141,6 +145,62 @@ REPORT_WIDGETS: dict[str, dict] = {
         ),
         "size": {"w": 6, "h": 4},
         "group": "people",
+    },
+    "agent_performance": {
+        "per_person": True,
+        "title": "Agent performance",
+        "description": (
+            "Tickets closed, median resolution hours, SLA met share and "
+            "average CSAT per agent, over the report's range."
+        ),
+        "chart": "table",
+        "family": "groups",
+        "charts": ["table", "bar"],
+        "x_label": "Agent",
+        "y_label": "Resolved",
+        "how": (
+            "Every agent and admin is listed with the tickets they closed "
+            "in the window, the median hours those took, the share of them "
+            "the SLA judged met, and the average score of the ratings their "
+            "tickets received in the window. A value with nothing to measure "
+            "is left blank."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "people",
+    },
+    "backlog_age": {
+        "title": "Backlog age",
+        "description": "Open tickets grouped by how long they have been waiting.",
+        "chart": "bar",
+        "family": "rows",
+        "charts": ["bar", "table"],
+        "x_label": "Age",
+        "y_label": "Open tickets",
+        "how": (
+            "Every ticket that is not resolved or closed is counted once, "
+            "under the age of its creation: up to a day, up to three days, "
+            "up to a week, and a week or older."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "tickets",
+    },
+    "department_breakdown": {
+        "title": "Department breakdown",
+        "description": (
+            "Tickets created and resolved in the window, and open now, per department."
+        ),
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Department",
+        "y_label": "Tickets",
+        "how": (
+            "Each department is counted three ways: tickets created in the "
+            "window, tickets closed in it, and tickets still open. Tickets "
+            "without a department sit under Unassigned."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "tickets",
     },
     "velocity": {
         "title": "Velocity",
@@ -264,7 +324,123 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "wiki",
         "source": "wiki",
     },
+    "crm_revenue_by_month": {
+        "title": "Revenue by month",
+        "description": "What was invoiced and what was received, month by month.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "line", "table"],
+        "x_label": "Month",
+        "y_label": "Amount",
+        "how": (
+            "Invoices count in the month they were sent, with tax and less credit "
+            "notes; payments in the month they came in, less refunds. The first "
+            "month is counted in full. A month with nothing is left blank."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
+    "crm_revenue_by_client": {
+        "title": "Revenue by client",
+        "description": "What each client paid over the report's range.",
+        "chart": "bar",
+        "family": "rows",
+        "charts": ["bar", "table"],
+        "x_label": "Client",
+        "y_label": "Received",
+        "how": (
+            "The payments of each client, less refunds, with the largest first. "
+            "Credit notes are not payments."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
+    "crm_deals_by_source": {
+        "title": "Deals by source",
+        "description": "Deals won and lost over the report's range, by where they came from.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Source",
+        "y_label": "Deals",
+        "how": (
+            "Each deal is counted once, on the day it was closed. Sources with no "
+            "closed deals are left out."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
+    "crm_tickets_by_client": {
+        "title": "Tickets by client",
+        "description": "Tickets created and resolved in the window, and open now, per client.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Client",
+        "y_label": "Tickets",
+        "how": (
+            "Each client company you work for is counted three ways: tickets created "
+            "in the window, tickets closed in it, and tickets still open."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
+    "crm_contract_hours": {
+        "title": "Contract hours",
+        "description": "Hours used and agreed on, for each running contract.",
+        "chart": "bar",
+        "family": "groups",
+        "charts": ["bar", "table"],
+        "x_label": "Contract",
+        "y_label": "Hours",
+        "how": (
+            "Billable time on the company's tickets: this month's for a monthly "
+            "contract, with the hours carried over, and all of it for a block."
+        ),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+    },
+    "crm_aging": {
+        "title": "Owed by age",
+        "description": "What each client owes, by how late it is.",
+        "chart": "table",
+        "family": "groups",
+        "charts": ["table", "bar"],
+        "x_label": "Client",
+        "y_label": "Amount",
+        "how": ("What is still to be paid of every sent invoice, by the days since it was due."),
+        "size": {"w": 6, "h": 4},
+        "group": "crm",
+        "source": "crm",
+        "needs": "crm",
+        "money": True,
+    },
 }
+
+
+def _crm(name):
+    """A query of the CRM, which is an optional app. Its source is the reader:
+    everybody sees the companies they work for."""
+
+    def query(user, start, end):
+        from apps.crm import figures
+
+        return getattr(figures, name)(user, start, end)
+
+    return query
+
 
 QUERIES = {
     "ticket_volume": queries.ticket_volume,
@@ -275,6 +451,9 @@ QUERIES = {
     "resolution_time": queries.resolution_time,
     "csat": queries.csat,
     "agent_load": queries.agent_load,
+    "agent_performance": queries.agent_performance_card,
+    "backlog_age": queries.backlog_age_card,
+    "department_breakdown": queries.department_breakdown_card,
     "velocity": queries.velocity,
     "burndown": queries.burndown,
     "cost_by_project": queries.cost_by_project,
@@ -282,4 +461,10 @@ QUERIES = {
     "cost_per_point": queries.cost_per_point,
     "wiki_activity": queries.wiki_activity,
     "wiki_top_pages": queries.wiki_top_pages,
+    "crm_revenue_by_month": _crm("revenue_by_month"),
+    "crm_revenue_by_client": _crm("revenue_by_client"),
+    "crm_deals_by_source": _crm("deals_by_source"),
+    "crm_tickets_by_client": _crm("tickets_by_client"),
+    "crm_contract_hours": _crm("contract_hours"),
+    "crm_aging": _crm("owed_by_age"),
 }

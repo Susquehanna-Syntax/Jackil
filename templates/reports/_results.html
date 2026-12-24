@@ -1,0 +1,25 @@
+{% if reports %}
+<div class="rl-grid" data-live-results>
+  {% for report in reports %}
+  <div class="form-card rl-card">
+    <div class="rl-head">
+      <a class="form-card-title text-link" href="{% url 'reports:report_page' report.id %}">{{ report.name }}</a>
+      <span class="pill {% if report.shared %}tc-mint{% else %}off{% endif %} upper">{% if report.shared %}Shared{% else %}Private{% endif %}</span>
+    </div>
+    {% if report.description %}<div class="form-card-hint">{{ report.description }}</div>{% endif %}
+    <div class="rl-meta">
+      {{ report.widgets|length }} chart{{ report.widgets|length|pluralize }} &middot; last {{ report.range_days }} days &middot;
+      {% firstof report.owner.get_full_name report.owner.username %} &middot; {{ report.updated_at|date:"M j, Y" }}
+      {% if report.owner_id == request.user.pk %}&middot; <a class="text-link" href="{% url 'reports:report_edit' report.id %}">Edit</a>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif search %}
+<div data-live-results>{% include "partials/live_empty.html" with title="No reports match" clear_url=request.path %}</div>
+{% else %}
+<div class="empty-state" data-live-results>
+  <h3>No reports yet</h3>
+  <p>Choose what it covers and which charts it has. You can share it, or have it emailed.</p>
+</div>
+{% endif %}

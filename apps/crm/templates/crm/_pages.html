@@ -1,0 +1,6 @@
+{% load i18n %}{% if page.has_other_pages %}
+<div class="crm-pages" data-swap>
+  {% if page.has_previous %}<a class="btn btn-outline" href="{% querystring page=page.previous_page_number %}">{% translate "Previous" %}</a>{% endif %}
+  {% if page.has_next %}<a class="btn btn-outline" href="{% querystring page=page.next_page_number %}">{% translate "Next" %}</a>{% endif %}
+</div>
+{% endif %}

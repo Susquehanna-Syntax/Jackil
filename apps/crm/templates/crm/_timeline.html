@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if entries %}
+<ol class="crm-timeline">
+  {% for entry in entries %}<li>{% include entry.template with row=entry.row %}<time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:"j M Y, H:i" }}</time></li>{% endfor %}
+</ol>
+{% else %}
+<p class="form-card-hint">{% translate "Nothing here yet." %}</p>
+{% endif %}

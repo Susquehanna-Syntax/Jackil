@@ -15,7 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from . import cost, permissions, service
-from .models import Issue, Project, Sprint
+from .models import Issue, Sprint
 from .shell import project_shell
 from .views import display_name, issue_url
 
@@ -25,7 +25,7 @@ def backlog_page(request, key):
     """The Scrum planning screen. A Kanban project has a board instead (phase 04)."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     if project.method != "scrum":
         return redirect("projects:board", key=project.key)
     if request.GET.get("standalone") != "1":
@@ -50,7 +50,7 @@ def backlog_data(request, key):
     """Everything the planning screen draws: sprints, backlog and load."""
     if not permissions.can_see_projects(request.user):
         raise PermissionDenied
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     sprints = _sprint_rows(project)
     by_sprint = {}
     for issue in Issue.objects.filter(project=project).select_related("project", "assignee"):
@@ -108,7 +108,7 @@ def backlog_rank(request, key):
         raise PermissionDenied
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     payload = _body(request)
 
     issue = get_object_or_404(Issue, pk=_int_or_none(payload.get("issue")), project=project)
@@ -123,6 +123,9 @@ def backlog_rank(request, key):
         return JsonResponse({"error": error}, status=400)
 
     moved = issue.sprint_id != (target.pk if target is not None else None)
+    if not moved and _int_or_none(payload.get("before")) == issue.pk:
+        # Above itself: it is already there.
+        return JsonResponse({"ok": True})
     before, error = _before_issue(project, payload.get("before"), target)
     if error:
         return JsonResponse({"error": error}, status=400)
@@ -131,7 +134,7 @@ def backlog_rank(request, key):
         with transaction.atomic():
             if moved:
                 service.set_sprint(request.user, issue, target)
-            service.rank_between(issue, _list_rows(project, target), before)
+            service.rank_between(issue, _list_rows(project, target, issue), before)
     except ValidationError as exc:
         return JsonResponse({"error": _message(exc)}, status=400)
     return JsonResponse({"ok": True})
@@ -144,7 +147,7 @@ def sprint_create(request, key):
         raise PermissionDenied
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     payload = _body(request)
     name = (
         str(payload.get("name") or "").strip() or f"{project.key} Sprint {_sprint_number(project)}"
@@ -164,7 +167,7 @@ def sprint_start(request, key, id):
         raise PermissionDenied
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     sprint = get_object_or_404(Sprint, pk=id, project=project)
     payload = _body(request)
 
@@ -191,7 +194,7 @@ def sprint_complete(request, key, id):
         raise PermissionDenied
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     sprint = get_object_or_404(Sprint, pk=id, project=project)
     open_count = sprint.issues.exclude(column__category="done").count()
     payload = _body(request)
@@ -213,7 +216,7 @@ def sprint_edit(request, key, id):
         raise PermissionDenied
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    project = get_object_or_404(Project, key=key.upper())
+    project = permissions.project_or_404(request, key)
     sprint = get_object_or_404(Sprint, pk=id, project=project)
     if sprint.state == "closed":
         return JsonResponse({"error": "A closed sprint cannot be edited."}, status=400)
@@ -291,6 +294,7 @@ def _people(project, sprint):
 
     return sorted(
         (dict(entry, committed=committed[entry["id"]]) for entry in people.values()),
+        # The most committed first, then by name.
         key=lambda row: (-row["committed"], row["name"], row["id"]),
     )
 
@@ -300,9 +304,13 @@ def _velocity_of(user):
     return None if value is None else float(value)
 
 
-def _list_rows(project, target):
-    """The list being ranked in — a sprint, or the backlog — in display order."""
-    issues = Issue.objects.filter(project=project)
+def _list_rows(project, target, issue):
+    """The list being ranked in — a sprint, or the backlog — in display order.
+
+    The moved issue is left out: `rank_between` takes the list without it, and
+    a stale copy of it makes `_renumber` match the wrong row in a crowded list.
+    """
+    issues = Issue.objects.filter(project=project).exclude(pk=issue.pk)
     if target is not None:
         issues = issues.filter(sprint=target)
     else:

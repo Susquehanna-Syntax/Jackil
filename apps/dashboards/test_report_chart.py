@@ -37,7 +37,8 @@ class ReportChartTests(TestCase):
         return f"{self.report.id}:{index}"
 
     def data(self, ref, user=None):
-        return widget_data("report_chart", {CARD: ref}, user or self.agent)
+        reader = user or self.agent
+        return widget_data("report_chart", {CARD: ref}, reader, reader.organization)
 
 
 class RegistryTests(ReportChartTests):
@@ -134,7 +135,7 @@ class OptionsTests(ReportChartTests):
         self.url = reverse("dashboards:dashboard-options-report-card")
 
     def test_report_card_options_list_visible_cards(self):
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         body = self.client.get(self.url).json()
         self.assertIn(["", "Pick a report card"], body)
         self.assertEqual(
@@ -145,13 +146,13 @@ class OptionsTests(ReportChartTests):
 
     def test_reports_are_offered_by_name(self):
         Report.objects.create(name="Alpha first", owner=self.agent, widgets=[{"kind": "velocity"}])
-        self.client.force_authenticate(self.agent)
+        self.client.force_login(self.agent)
         values = [row[0] for row in self.client.get(self.url).json()]
         self.assertEqual(values[1], f"{Report.objects.get(name='Alpha first').id}:0")
 
     def test_a_customer_gets_no_cards_and_a_403(self):
         self.report.shared = True
         self.report.save(update_fields=["shared"])
-        self.client.force_authenticate(self.customer)
+        self.client.force_login(self.customer)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 403)

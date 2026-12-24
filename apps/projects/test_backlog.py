@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -144,6 +145,12 @@ class RankTests(BacklogTest):
         self.assertEqual(dragged.sprint, planned)
         self.assertTrue(dragged.events.filter(kind="sprint_added").exists())
 
+    def test_moving_the_first_issue_to_the_top_is_fine(self):
+        first, second = self.issue(title="First"), self.issue(title="Second")
+        self.login(self.agent)
+        self.assertEqual(self.rank(first, before=first).status_code, 200)
+        self.assertEqual(self.order(), [first.number, second.number])
+
     def test_rank_to_the_end_of_the_backlog(self):
         first = self.issue(title="Already in the backlog")
         dragged = self.issue(title="Coming back from a sprint")
@@ -175,6 +182,37 @@ class RankTests(BacklogTest):
             [2.0, 3.0],
         )
         self.assertEqual(self.order(planned), [first.number, dragged.number, second.number])
+
+    def crowded(self, count):
+        """`count` backlog issues whose ranks sit closer together than RANK_EPSILON."""
+        issues = [self.issue(title=f"Crowded {position}") for position in range(count)]
+        for position, issue in enumerate(issues):
+            Issue.objects.filter(pk=issue.pk).update(rank=22.0 + position * 1e-9)
+        return issues
+
+    def test_rank_moves_an_issue_down_a_crowded_list(self):
+        """Issue #71: in a crowded list the drag answered ok but moved nothing."""
+        a, b, c, d, e, f = self.crowded(6)
+
+        self.login(self.agent)
+        response = self.rank(b, before=f)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.order(), [a.number, c.number, d.number, e.number, b.number, f.number])
+
+    def test_rank_moves_an_issue_up_a_crowded_list(self):
+        a, b, c, d, e = self.crowded(5)
+
+        self.login(self.agent)
+        self.rank(e, before=b)
+
+        self.assertEqual(self.order(), [a.number, e.number, b.number, c.number, d.number])
+        ranks = list(
+            Issue.objects.filter(project=self.project)
+            .order_by("rank")
+            .values_list("rank", flat=True)
+        )
+        self.assertEqual(ranks, [1.0, 2.0, 3.0, 4.0, 5.0])
 
     def test_subtask_cannot_be_ranked(self):
         parent = self.issue(title="Parent story")
@@ -373,6 +411,129 @@ class SprintActionTests(BacklogTest):
         self.assertEqual(mine.name, "Renamed")
 
 
+class SprintLifecycleTests(BacklogTest):
+    """issue #61: only planned → active → closed; no other sprint transition."""
+
+    def post(self, name, sprint, payload=None):
+        return self.client.post(
+            reverse(f"projects:{name}", args=["NET", sprint.id]),
+            data=json.dumps(payload if payload is not None else {}),
+            content_type="application/json",
+        )
+
+    def test_completing_a_sprint_into_itself_is_refused(self):
+        active = self.sprint("Winding down", state="active")
+        open_issue = self.issue(title="Still open")
+        service.set_sprint(self.agent, open_issue, active)
+        done = self.issue(title="Landed")
+        service.move_issue(self.agent, done, self.project.columns.get(category="done"))
+        service.set_sprint(self.agent, done, active)
+        self.login(self.agent)
+
+        refused = self.post("sprint_complete", active, {"move_open_to": active.id})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(
+            refused.json()["error"], "['Open work cannot move into the sprint being completed.']"
+        )
+
+        active.refresh_from_db()
+        open_issue.refresh_from_db()
+        done.refresh_from_db()
+        self.assertEqual(active.state, "active")
+        self.assertIsNone(active.closed_at)
+        self.assertEqual(open_issue.sprint_id, active.id)
+        self.assertEqual(done.sprint_id, active.id)
+
+    def test_completing_a_closed_sprint_is_refused(self):
+        active = self.sprint("Winding down", state="active")
+        open_issue = self.issue(title="Still open")
+        service.set_sprint(self.agent, open_issue, active)
+        planned = self.sprint("Next up")
+        self.login(self.agent)
+
+        first = self.post("sprint_complete", active, {"move_open_to": planned.id})
+        self.assertEqual(first.status_code, 200, first.content)
+        active.refresh_from_db()
+        self.assertIsNotNone(active.closed_at)
+        closed_at = active.closed_at
+
+        refused = self.post("sprint_complete", active, {"move_open_to": planned.id})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "['This sprint is already complete.']")
+
+        active.refresh_from_db()
+        open_issue.refresh_from_db()
+        self.assertEqual(active.closed_at, closed_at)
+        self.assertEqual(active.state, "closed")
+        self.assertEqual(open_issue.sprint_id, planned.id)
+
+    def test_completing_a_planned_sprint_is_refused(self):
+        planned = self.sprint("Never started")
+        open_issue = self.issue(title="Still open")
+        service.set_sprint(self.agent, open_issue, planned)
+        self.login(self.agent)
+
+        refused = self.post("sprint_complete", planned)
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(
+            refused.json()["error"], "['A sprint that has not started cannot be completed.']"
+        )
+
+        planned.refresh_from_db()
+        open_issue.refresh_from_db()
+        self.assertEqual(planned.state, "planned")
+        self.assertIsNone(planned.closed_at)
+        self.assertEqual(open_issue.sprint_id, planned.id)
+
+    def test_restarting_the_active_sprint_is_refused(self):
+        active = self.sprint()
+        self.login(self.agent)
+        started = self.post(
+            "sprint_start", active, {"start_date": "2026-11-02", "end_date": "2026-11-13"}
+        )
+        self.assertEqual(started.status_code, 200, started.content)
+        active.refresh_from_db()
+        started_at, start_date, end_date = active.started_at, active.start_date, active.end_date
+
+        refused = self.post(
+            "sprint_start", active, {"start_date": "2026-12-01", "end_date": "2026-12-14"}
+        )
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "['Only a planned sprint can be started.']")
+
+        active.refresh_from_db()
+        self.assertEqual(active.started_at, started_at)
+        self.assertEqual(active.start_date, start_date)
+        self.assertEqual(active.end_date, end_date)
+
+
+class SprintLifecycleServiceTests(BacklogTest):
+    """The same refusals hold for whoever calls the service."""
+
+    def test_start_sprint_refuses_an_active_or_closed_sprint(self):
+        active = self.sprint("Running", state="active")
+        with self.assertRaises(ValidationError):
+            service.start_sprint(self.agent, active, "2026-11-02", "2026-11-13")
+        closed = self.sprint("Finished", state="closed")
+        with self.assertRaises(ValidationError):
+            service.start_sprint(self.agent, closed, "2026-11-02", "2026-11-13")
+
+    def test_complete_sprint_refuses_a_planned_closed_or_self_target(self):
+        planned = self.sprint("Never started")
+        with self.assertRaises(ValidationError):
+            service.complete_sprint(self.agent, planned)
+
+        active = self.sprint("Running", state="active")
+        with self.assertRaises(ValidationError):
+            service.complete_sprint(self.agent, active, move_open_to=active)
+        active.refresh_from_db()
+        self.assertEqual(active.state, "active")
+
+        closed = self.sprint("Finished", state="closed")
+        with self.assertRaises(ValidationError):
+            service.complete_sprint(self.agent, closed)
+
+
 class LoadTests(BacklogTest):
     def setUp(self):
         super().setUp()
@@ -495,11 +656,11 @@ class BacklogScriptTests(SimpleTestCase):
 
     def test_script_wires_the_drag_and_the_dialogs(self):
         for literal in [
-            "'dragstart'",
-            "'drop'",
-            "'dragover'",
+            "'jackil:drop'",
+            "data-drag-item",
+            "data-drag-list",
+            "data-drag-zone",
             "data-issue-id",
-            "closest('.bl-row')",
             "data-bl-move",
             "bl-move-modal",
             "showToast",

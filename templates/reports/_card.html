@@ -1,0 +1,31 @@
+{# One card of the builder. A new one has NEW where its number goes. #}
+<li class="rb-card" data-drag-item data-rb-card>
+  <input type="hidden" name="card-{{ card.index }}-kind" value="{{ card.kind }}">
+  <input type="hidden" name="card-{{ card.index }}-order" value="{{ card.index }}" data-rb-order>
+  <div class="rb-head">
+    <span class="rb-grip" aria-hidden="true">⠿</span>
+    <b>{{ card.name }}</b>
+    <button type="button" class="btn btn-ghost btn-sm" data-rb-up aria-label="Move {{ card.name }} up">↑</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-rb-remove>Remove</button>
+  </div>
+  <div class="field-help">{{ card.how }}</div>
+  <div class="rb-fields">
+    <label class="rb-f"><span>Shown as</span>
+      <select class="form-select" name="card-{{ card.index }}-chart">{% for chart, words in card.charts %}<option value="{{ chart }}"{% if chart == card.chart %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>
+    <label class="rb-f"><span>Width</span>
+      <select class="form-select" name="card-{{ card.index }}-w">{% for width, words in card.widths %}<option value="{{ width }}"{% if width == card.w %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>
+    <label class="rb-f"><span>Your own title</span>
+      <input class="form-input" type="text" name="card-{{ card.index }}-title" value="{{ card.title }}" placeholder="{{ card.name }}" maxlength="80"></label>
+  </div>
+  <details class="rb-more"{% if card.x_label or card.y_label %} open{% endif %}>
+    <summary>Height and labels</summary>
+    <div class="rb-fields">
+      <label class="rb-f"><span>Height, 1 to 24</span>
+        <input class="form-input" type="number" name="card-{{ card.index }}-h" value="{{ card.h }}" min="1" max="24"></label>
+      <label class="rb-f"><span>Words under it</span>
+        <input class="form-input" type="text" name="card-{{ card.index }}-x_label" value="{{ card.x_label }}" placeholder="{{ card.x_words }}"></label>
+      <label class="rb-f"><span>Words beside it</span>
+        <input class="form-input" type="text" name="card-{{ card.index }}-y_label" value="{{ card.y_label }}" placeholder="{{ card.y_words }}"></label>
+    </div>
+  </details>
+</li>

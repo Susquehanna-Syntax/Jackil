@@ -7,4 +7,4 @@ class TicketsConfig(AppConfig):
     verbose_name = "Tickets"
 
     def ready(self):
-        from . import signals  # noqa: F401
+        from . import receivers, signals  # noqa: F401

@@ -56,7 +56,8 @@ def vigil_links(request):
 
     items = []
     if type == "host":
-        for item in Item.objects.filter(vigil_host_id=id).order_by("name")[:MAX_ITEMS]:
+        own_items = Item.objects.for_org(request.organization)
+        for item in own_items.filter(vigil_host_id=id).order_by("name")[:MAX_ITEMS]:
             items.append(
                 {
                     "id": str(item.pk),
@@ -95,6 +96,8 @@ def _offerable(kind: str) -> bool:
     """report_chart's card setting is a report_card, which Vigil cannot draw."""
     if kind == "report_chart" or kind not in WIDGET_REGISTRY:
         return False
+    if WIDGET_REGISTRY[kind].get("needs"):
+        return False  # Vigil's dashboards are seen by people Jackil does not know
     return _drawable(WIDGET_REGISTRY[kind])
 
 
@@ -124,7 +127,7 @@ def vigil_widgets(request):
 def vigil_widget(request, kind: str):
     if not _offerable(kind):
         return Response({"error": "Unknown widget"}, status=404)
-    envelope = widget_data(kind, request.query_params.dict(), request.user)
+    envelope = widget_data(kind, request.query_params.dict(), request.user, request.organization)
     return Response(_absolute_hrefs(envelope, request))
 
 

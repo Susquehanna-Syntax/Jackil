@@ -1,12 +1,15 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Civil SSO settings</title>
+  <link rel="icon" type="image/png" href="{% static 'img/jackil-logo.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/jackil-logo.png' %}">
   <style>
     :root { --surface:#1E1E2E; --card:#27273A; --text:#E6E6F0; --muted:#9C9CB0;
-            --sky:#89B4FA; --mint:#A6E3A1; --rose:#F38BA8; --line:#3A3A52; }
+            --sky:#89B4FA; --mint:#A6E3A1; --rose:#F38BA8; --line:#3A3A52;
+            --rose-ink:var(--rose); }
     * { box-sizing:border-box; margin:0; }
     body { background:var(--surface); color:var(--text);
            font-family:"DM Sans",system-ui,sans-serif; min-height:100vh;
@@ -47,31 +50,6 @@
       </div>
     </div>
   </div>
-  <script>
-    const $ = id => document.getElementById(id);
-    function csrf() { return (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || ''; }
-    function render(d) {
-      $('url').value = d.url || '';
-      $('slug').value = d.app_slug || '';
-      $('enabled').checked = !!d.enabled;
-      $('env-note').hidden = !d.env_override;
-      $('state').textContent = d.active
-        ? `Active against ${d.effective_url} — verification key ${d.key_cached ? 'cached' : 'not yet fetched'}.`
-        : 'Civil sign-in is off; using local accounts only.';
-    }
-    async function post(extra) {
-      const body = { url: $('url').value.trim(), app_slug: $('slug').value.trim(),
-                     enabled: $('enabled').checked, ...(extra || {}) };
-      const r = await fetch('/api/v1/civil/settings/', { method:'POST',
-        headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},
-        credentials:'same-origin', body:JSON.stringify(body) });
-      const d = await r.json();
-      render(d);
-      if (extra && extra.test) alert(d.test_ok ? 'Reached Civil and fetched its key.' : 'Could not reach Civil.');
-    }
-    fetch('/api/v1/civil/settings/', { credentials:'same-origin' }).then(r => r.json()).then(render);
-    $('save').addEventListener('click', () => post());
-    $('test').addEventListener('click', () => post({ test:true, refresh_key:true }));
-  </script>
+  <script src="{% static 'js/civilsso-settings.js' %}" defer></script>
 </body>
 </html>

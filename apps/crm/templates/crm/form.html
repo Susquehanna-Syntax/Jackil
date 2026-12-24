@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ title }} — Jackil{% endblock %}
+
+{% block content %}
+{% if company %}<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+{% else %}<a class="crm-back" href="{% url 'crm:company_list' %}">← {% translate "Companies" %}</a>{% endif %}
+<div class="page-title">{{ title }}</div>
+<form method="post" class="crm-form">
+  {% csrf_token %}
+  {% include "crm/_fields.html" %}
+  <button type="submit" class="btn btn-lav">{% translate "Save" %}</button>
+</form>
+{% block after %}{% endblock %}
+{% endblock %}

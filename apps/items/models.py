@@ -1,13 +1,19 @@
 from django.conf import settings
 from django.db import models
 from django.urls import reverse
-from django.utils.text import slugify
+
+from apps.tenancy.managers import TenantManager
+from apps.tenancy.models import OrganizationChild, default_organization_id
+from apps.tenancy.slugs import free_slug
 
 
 class ItemKind(models.Model):
     """A category of Item. Ships with six defaults; admins may add more."""
 
-    name = models.CharField(max_length=60, unique=True)
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
+    name = models.CharField(max_length=60)
     slug = models.SlugField(max_length=70, unique=True, blank=True)
     #: a pastel name — one of the ``tc-*`` classes in static/css/style.css
     icon_color = models.CharField(max_length=20, default="sky")
@@ -17,21 +23,34 @@ class ItemKind(models.Model):
     )
     vigil_device_type = models.CharField(max_length=20, blank=True, default="")
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "name"], name="uniq_item_kind_organization_name"
+            )
+        ]
 
     def __str__(self):
         return self.name
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)[:70]
+            self.slug = free_slug(self, self.name, "kind")
         super().save(*args, **kwargs)
 
 
-class Item(models.Model):
+class Item(OrganizationChild, models.Model):
     """One thing work is about — hand-kept, with or without Vigil."""
 
+    # Children of a kind: a new Item inherits its kind's organization.
+    organization_parent_field = "kind"
+
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.PROTECT, default=default_organization_id
+    )
     name = models.CharField(max_length=160)
     kind = models.ForeignKey(ItemKind, on_delete=models.PROTECT, related_name="items")
     owner = models.ForeignKey(
@@ -57,6 +76,8 @@ class Item(models.Model):
     vigil_device_id = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]

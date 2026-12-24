@@ -1,0 +1,1 @@
+{% load i18n %}<a href="{% url 'tickets:ticket_detail' other.pk %}">{{ other.display_key }} {{ other.title }}</a> <span class="tag tag-{{ other.status }}">{{ other.get_status_display }}</span>
