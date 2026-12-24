@@ -112,12 +112,12 @@ def refused_recipients(raw):
     return [
         address
         for address in split_recipients(raw)
-        if not _is_email(address)
+        if not is_email(address)
         or User.objects.filter(email__iexact=address, role="customer").exists()
     ]
 
 
-def _is_email(address) -> bool:
+def is_email(address) -> bool:
     try:
         validate_email(address)
     except ValidationError:

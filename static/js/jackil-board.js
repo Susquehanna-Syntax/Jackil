@@ -6,7 +6,6 @@
 const BD = {
   root: null,
   data: null,
-  dragging: null,
   moving: null,
   people: new Map(),
   scrum: false,
@@ -40,24 +39,19 @@ async function bdLoad() {
   }
 }
 
+/* Whether the card was moved. A full column asks first. */
 async function bdMove(issueId, columnId, before) {
-  const moved = await bdPost(issueId, columnId, before, false);
-  if (moved.ok) {
-    bdCongratulate(issueId, moved.body);
-    return;
-  }
-  const err = moved.body;
-  if (err.status === 409) {
-    const go = await JackilModal.confirm(`${err.message} Move it anyway?`, {
+  let moved = await bdPost(issueId, columnId, before, false);
+  if (!moved.ok && moved.body.status === 409) {
+    const go = await JackilModal.confirm(`${moved.body.message} Move it anyway?`, {
       confirmText: 'Move anyway',
     });
-    if (!go) return;
-    const forced = await bdPost(issueId, columnId, before, true);
-    if (forced.ok) bdCongratulate(issueId, forced.body);
-    else showToast(forced.body.message, 'error');
-    return;
+    if (!go) return false;
+    moved = await bdPost(issueId, columnId, before, true);
   }
-  showToast(err.message, 'error');
+  if (moved.ok) bdCongratulate(issueId, moved.body);
+  else showToast(moved.body.message, 'error');
+  return moved.ok;
 }
 
 /* The move re-reads the document first, so the card's key is looked up in the
@@ -83,6 +77,7 @@ async function bdPost(issueId, columnId, before, force) {
       }),
     });
     await bdLoad();
+    document.dispatchEvent(new CustomEvent('jackil:issue-moved', { detail: 'board' }));
     return { ok: true, body };
   } catch (err) {
     return { ok: false, body: err };
@@ -109,7 +104,7 @@ function bdCardHtml(card) {
     ? `<span class="bd-avatar" style="background: var(--${escAttr(card.assignee.color)})" title="${escAttr(card.assignee.name)}">${escHtml(card.assignee.initials)}</span>`
     : '';
   return (
-    `<li class="bd-card" draggable="true" data-issue-id="${escAttr(card.id)}">` +
+    `<li class="bd-card" data-drag-item data-issue-id="${escAttr(card.id)}">` +
     '<div class="bd-card-top">' +
     `<a class="issue-key" href="${escAttr(card.url)}">${escHtml(card.key)}</a>` +
     `<span class="pill ${BD_TYPE_TONE[card.type] || 'tc-sky'}">${escHtml(bdLabel(card.type))}</span>` +
@@ -139,9 +134,9 @@ function bdColumnHtml(column) {
     ? column.issues.map(bdCardHtml).join('')
     : '<li class="bd-empty">No cards</li>';
   return (
-    `<section class="bd-col" data-column="${escAttr(column.id)}">` +
+    `<section class="bd-col" data-drag-zone data-drag-below data-column="${escAttr(column.id)}">` +
     `<div class="bd-col-head"><span class="bd-col-name">${escHtml(column.name)}</span>${bdCountHtml(column)}</div>` +
-    `<ul class="bd-list" data-column="${escAttr(column.id)}">${cards}</ul>` +
+    `<ul class="bd-list" data-drag-list data-column="${escAttr(column.id)}">${cards}</ul>` +
     '</section>'
   );
 }
@@ -163,7 +158,7 @@ function bdSprintLine(data) {
   }
   line.innerHTML = data.sprint
     ? `&middot; ${escHtml(data.sprint.name)} &middot; ends ${escHtml(data.sprint.end_date)}`
-    : 'No active sprint. Start one from the backlog.';
+    : 'No sprint is running, so every issue is shown.';
 }
 
 function bdRender(data) {
@@ -207,7 +202,7 @@ function bdOpenMove(issueId) {
 async function bdMoveOk() {
   const column = document.getElementById('bd-move-column').value;
   const list = BD.root.querySelector(`.bd-list[data-column="${CSS.escape(column)}"]`);
-  const first = list ? list.querySelector('.bd-card') : null;
+  const first = list ? list.querySelector(`.bd-card:not([data-issue-id="${CSS.escape(BD.moving)}"])`) : null;
   const before =
     document.getElementById('bd-move-pos').value === 'top' && first
       ? first.getAttribute('data-issue-id')
@@ -227,35 +222,16 @@ function bdBind() {
   });
   document.getElementById('bd-move-ok').addEventListener('click', bdMoveOk);
 
-  BD.root.addEventListener('dragstart', (e) => {
-    const card = e.target.closest('.bd-card');
-    if (!card) return;
-    BD.dragging = card.getAttribute('data-issue-id');
-    e.dataTransfer.setData('text/plain', BD.dragging);
-  });
-
-  BD.root.addEventListener('dragover', (e) => {
-    const list = e.target.closest('.bd-list');
-    if (!list) return;
-    e.preventDefault();
-    list.classList.add('bd-over');
-  });
-
-  BD.root.addEventListener('dragleave', (e) => {
-    const list = e.target.closest('.bd-list');
-    if (list) list.classList.remove('bd-over');
-  });
-
-  BD.root.addEventListener('drop', async (e) => {
-    const list = e.target.closest('.bd-list');
-    if (!list || !BD.dragging) return;
-    e.preventDefault();
-    list.classList.remove('bd-over');
-    const target = e.target.closest('.bd-card');
-    if (target && target.getAttribute('data-issue-id') === BD.dragging) return;
-    const before = target ? target.getAttribute('data-issue-id') : null;
-    await bdMove(BD.dragging, list.getAttribute('data-column'), before);
-    BD.dragging = null;
+  // Let go of a card (jackil-drag.js). It stays where it was put while the server
+  // is asked; a refusal draws the board again as it was.
+  BD.root.addEventListener('jackil:drop', async (e) => {
+    const { item, before } = e.detail;
+    const list = e.target;
+    if (before) before.before(item);
+    else list.append(item);
+    list.querySelector('.bd-empty')?.remove();
+    const done = await bdMove(item.dataset.issueId, list.dataset.column, before && before.dataset.issueId);
+    if (!done) bdRender(BD.data);
   });
 
   BD.root.addEventListener('click', (e) => {
@@ -264,10 +240,17 @@ function bdBind() {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function bdPage() {
   BD.root = document.getElementById('bd-columns');
   if (!BD.root) return;
   BD.scrum = BD.root.getAttribute('data-scrum') === '1';
   bdBind();
   bdLoad();
+}
+
+// The backlog under the board shows the same issues.
+document.addEventListener('jackil:issue-moved', (e) => {
+  if (e.detail !== 'board' && BD.root && BD.root.isConnected) bdLoad();
 });
+document.addEventListener('DOMContentLoaded', bdPage);
+document.addEventListener('jackil:page', bdPage);

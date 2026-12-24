@@ -211,7 +211,7 @@ class PageTests(DealCase):
     def test_the_timeline_has_its_moves(self):
         self.drop(self.deal(), "Won")
         self.assertEqual([e["kind"] for e in Timeline(self.org_b)[:9]], ["deal", "deal"])
-        self.assertContains(self.get("company_detail", "beta"), "Lead → Won")
+        self.assertContains(self.get("company_topic", "beta", "history"), "Lead → Won")
 
 
 class ForecastTests(DealCase):

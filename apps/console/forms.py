@@ -7,6 +7,7 @@ from django.db.models import Q
 from apps.inbox.models import Inbox
 from apps.tenancy.access import approvers_of, staff_of
 from apps.tenancy.forms import TenantFormMixin
+from apps.ui.forms import PickMany
 
 # Password fields we keep unchanged when the admin leaves them blank on edit.
 SECRET_FIELDS = ("smtp_password", "imap_password")
@@ -147,7 +148,7 @@ def assignment_group_form_class():
         class Meta:
             model = AssignmentGroup
             fields = ["name", "strategy", "members"]
-            widgets = {"members": forms.SelectMultiple(attrs={"size": 8})}
+            widgets = {"members": PickMany(none="Choose people")}
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -263,7 +264,7 @@ def requestform_form_class():
             }
             widgets = {
                 "intro": forms.Textarea(attrs={"rows": 3}),
-                "approvers": forms.CheckboxSelectMultiple,
+                "approvers": PickMany(none="Choose people"),
             }
 
         def __init__(self, *args, **kwargs):

@@ -508,7 +508,7 @@ class PageTests(InvoiceCase):
         kinds = [entry["kind"] for entry in Timeline(self.org_b)[:9]]
         self.assertIn("payment", kinds)
         self.assertIn("invoice", kinds)
-        self.assertContains(self.get("company_detail", "beta"), "INV-2026-0001")
+        self.assertContains(self.get("company_topic", "beta", "invoices"), "INV-2026-0001")
 
     def test_nothing_to_bill_makes_no_draft(self):
         page = self.client.post(

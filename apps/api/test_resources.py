@@ -89,7 +89,7 @@ class ResourceTests(TestCase):
         other = add_project("APP", "App")
         done = project.columns.get(category="done")
         first = Issue.objects.create(project=project, number=1, title="Logo", column=done)
-        Issue.objects.filter(pk=first.pk).update(frozen_cost=Decimal("750"))
+        Issue.objects.filter(pk=first.pk).update(frozen_cost=Decimal("98765.43"))
         Issue.objects.create(project=project, number=2, title="Later")
         Issue.objects.create(project=other, number=1, title="Icon")
         rows = self.rows("projects/")
@@ -101,7 +101,7 @@ class ResourceTests(TestCase):
             [(r["key"], r["status"]) for r in found], [("WEB-1", "done"), ("WEB-2", None)]
         )
         self.assertEqual([row["key"] for row in self.rows("issues/?status=done")], ["WEB-1"])
-        self.assertNotIn("750", str(found))
+        self.assertNotIn("98765.43", str(found))
 
     def test_time_is_listed_by_ticket_and_day_without_running_timers(self):
         def entry(day, **more):

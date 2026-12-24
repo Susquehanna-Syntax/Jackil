@@ -2,10 +2,13 @@
 {% load i18n %}
 {% block title %}{% translate "Activity" %} — Jackil{% endblock %}
 {% block content %}
-<div class="fade-in d1">
-  <div class="hero-title">{% translate "Activity" %} <span>{% translate "Log" %}</span></div>
-  <div class="hero-sub">{% translate "Audit trail of automated and manual changes across all tickets." %}</div>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{% translate "Activity" %}</div>
+    <div class="hero-sub">{% translate "What people and rules changed on tickets, newest first." %}</div>
+  </div>
 </div>
+{% include "partials/section_tabs.html" with area="tickets" %}
 {% if events %}
 <div class="activity-feed fade-in d2">
   {% for e in events %}

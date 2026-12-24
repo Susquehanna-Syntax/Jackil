@@ -123,6 +123,9 @@ def backlog_rank(request, key):
         return JsonResponse({"error": error}, status=400)
 
     moved = issue.sprint_id != (target.pk if target is not None else None)
+    if not moved and _int_or_none(payload.get("before")) == issue.pk:
+        # Above itself: it is already there.
+        return JsonResponse({"ok": True})
     before, error = _before_issue(project, payload.get("before"), target)
     if error:
         return JsonResponse({"error": error}, status=400)

@@ -1,191 +1,83 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}Edit report — Jackil{% endblock %}
+{% block title %}{% if is_new %}New report{% else %}Edit report{% endif %} — Jackil{% endblock %}
 
 {% block content %}
-<div class="fade-in d1">
-  <a href="{% url 'reports:report_page' report.id %}" class="btn btn-ghost" style="margin-bottom: 24px;">
-    &larr; Back to the report
-  </a>
+<a href="{% if is_new %}{% url 'reports:reports_home' %}{% else %}{% url 'reports:report_page' report.id %}{% endif %}" class="crm-back">← {% if is_new %}Reports{% else %}{{ report.name }}{% endif %}</a>
+<div class="page-title">{% if is_new %}New report{% else %}Edit report{% endif %}</div>
 
-  <div class="page-header">
-    <div>
-      <div class="page-title">Edit report</div>
-      <div style="font-size: 13px; color: var(--text-3); margin-top: 4px;">
-        Cards, sources and sharing for {{ report.name }}. Only you can change it.
+<form method="post" class="steps-form" data-steps="{% if is_new and not errors %}new{% else %}edit{% endif %}" novalidate>
+  {% csrf_token %}
+  {% if errors %}<div class="message message-error">{% for error in errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+
+  <section class="form-card" data-step="What it covers" data-step-note="Name, days and tickets">
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label class="form-label" for="id_name">Name</label>
+        <input class="form-input" type="text" id="id_name" name="name" value="{{ name }}" maxlength="120" placeholder="Help desk, every week" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_range">Which days?</label>
+        <select class="form-select" id="id_range" name="range_days">
+          {% for days in ranges %}<option value="{{ days }}"{% if days|stringformat:"s" == range_days|stringformat:"s" %} selected{% endif %}>The last {{ days }} days</option>
+          {% endfor %}
+        </select>
+        <div class="field-help">Counted back from the day you open it.</div>
       </div>
     </div>
+    <div class="form-group">
+      <label class="form-label" for="id_description">What is it for? (optional)</label>
+      <textarea class="form-textarea" id="id_description" name="description" rows="2">{{ description }}</textarea>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label class="form-label" for="id_departments">Departments</label>
+        <select multiple name="departments" id="id_departments" data-pick data-none="All of them">
+          {% for row in departments %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_projects">Projects</label>
+        <select multiple name="projects" id="id_projects" data-pick data-none="All of them">
+          {% for row in projects %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_saved_views">Saved ticket views</label>
+        <select multiple name="saved_views" id="id_saved_views" data-pick data-none="All of them">
+          {% for row in saved_views %}<option value="{{ row.id }}"{% if row.checked %} selected{% endif %}>{{ row.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="field-help">Choose some to leave the rest out. The ticket charts follow departments and saved views, the project charts follow projects.</div>
+  </section>
+
+  <section class="form-card" data-step="Charts" data-step-note="Add them, drag them into order">
+    <input type="hidden" name="card_count" value="{{ cards|length }}" data-rb-count>
+    <div data-drag-area="own"><ul class="rb-cards" data-drag-zone data-drag-list>
+      {% for card in cards %}{% include "reports/_card.html" %}{% endfor %}
+    </ul></div>
+    <p class="muted-note" data-rb-none{% if cards %} hidden{% endif %}>No charts yet.</p>
+    <button type="button" class="btn btn-outline" data-rb-add>Add charts…</button>
+    {% for card in blanks %}<template data-rb-kind="{{ card.kind }}">{% include "reports/_card.html" %}</template>{% endfor %}
+    {{ kinds|json_script:"rb-kinds" }}
+  </section>
+
+  <section class="form-card" data-step="Who sees it" data-step-note="Only you, or everyone here">
+    <label class="check-field"><input type="checkbox" class="form-check" name="shared"{% if shared %} checked{% endif %}> <span>Share it with every agent and admin</span></label>
+    <div class="field-help">Only you can change it. After saving, you can also have it emailed every day or week.</div>
+  </section>
+
+  <div class="steps-nav" data-step-nav>
+    {% if not is_new %}<button type="submit" class="btn btn-ghost" name="action" value="delete" form="rb-delete">Delete report</button>{% endif %}
+    <button type="submit" class="btn btn-lav" name="action" value="save">Save report</button>
   </div>
-
-  {% if errors %}
-  <div class="message message-error" style="margin-bottom: 18px;">
-    {% for error in errors %}
-    <div>{{ error }}</div>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  <form method="post">
-    {% csrf_token %}
-    <div class="rb-layout fade-in d2">
-      <div class="form-card">
-        <div class="form-card-title">Cards</div>
-        <div class="form-card-hint">
-          Order them with the number on each row, change a card or its chart, and save.
-        </div>
-
-        <input type="hidden" name="card_count" value="{{ cards|length }}">
-        {% for card in cards %}
-        <div class="rb-card">
-          <label class="rb-f"><span>Order</span>
-          <input class="form-input" type="number" name="card-{{ card.index }}-order"
-                 value="{{ card.order }}" min="1" step="1" title="Order"></label>
-          <label class="rb-f"><span>Card</span>
-          <select class="form-select" name="card-{{ card.index }}-kind">
-            {% for group in card.kind_options %}
-            <optgroup label="{% if group.group == "crm" %}CRM{% elif group.group == "sla" %}SLA{% else %}{{ group.group|capfirst }}{% endif %}">
-              {% for kind in group.kinds %}
-              <option value="{{ kind.kind }}" {% if kind.kind == card.kind %}selected{% endif %}>
-                {{ kind.title }}
-              </option>
-              {% endfor %}
-            </optgroup>
-            {% endfor %}
-          </select></label>
-          <label class="rb-f"><span>Chart</span>
-          <select class="form-select" name="card-{{ card.index }}-chart">
-            {% for chart in card.charts %}
-            <option value="{{ chart }}" {% if chart == card.chart %}selected{% endif %}>{% if chart == "stacked-bar" %}Stacked bar{% else %}{{ chart|capfirst }}{% endif %}</option>
-            {% endfor %}
-          </select></label>
-          <label class="rb-f"><span>Title</span>
-          <input class="form-input" type="text" name="card-{{ card.index }}-title"
-                 value="{{ card.title }}" placeholder="{{ card.registry_title }}"></label>
-          <label class="rb-f"><span>Width</span>
-          <input class="form-input" type="number" name="card-{{ card.index }}-w"
-                 value="{{ card.w }}" min="1" max="12" step="1" title="Width"></label>
-          <label class="rb-f"><span>Height</span>
-          <input class="form-input" type="number" name="card-{{ card.index }}-h"
-                 value="{{ card.h }}" min="1" max="24" step="1" title="Height"></label>
-          <label class="rb-remove">
-            <input type="checkbox" class="form-check" name="card-{{ card.index }}-remove"> Remove
-          </label>
-          <div class="rb-labels">
-            <label class="rb-f"><span>Across (x axis)</span>
-          <input class="form-input" type="text" name="card-{{ card.index }}-x_label"
-                   value="{{ card.x_label }}" placeholder="{{ card.x_label_placeholder }}"></label>
-            <label class="rb-f"><span>Up (y axis)</span>
-          <input class="form-input" type="text" name="card-{{ card.index }}-y_label"
-                   value="{{ card.y_label }}" placeholder="{{ card.y_label_placeholder }}"></label>
-          </div>
-        </div>
-        <div class="form-card-hint">{{ card.how }}</div>
-        {% empty %}
-        <div class="empty-state">
-          <h3>No cards yet.</h3>
-        </div>
-        {% endfor %}
-
-        <div class="form-group" style="margin-top: 14px;">
-          <label class="form-label" for="add_kind">Add a card</label>
-          <select class="form-select" id="add_kind" name="add_kind">
-            <option value=""></option>
-            {% for group in add_options %}
-            <optgroup label="{% if group.group == "crm" %}CRM{% elif group.group == "sla" %}SLA{% else %}{{ group.group|capfirst }}{% endif %}">
-              {% for kind in group.kinds %}
-              <option value="{{ kind.kind }}" {% if kind.kind == add_kind %}selected{% endif %}>
-                {{ kind.title }}
-              </option>
-              {% endfor %}
-            </optgroup>
-            {% endfor %}
-          </select>
-          <div class="form-card-hint" style="margin: 6px 0 0;">Pick one and save to add it.</div>
-        </div>
-      </div>
-
-      <div class="rb-side">
-        <div class="form-card">
-          <div class="form-card-title">Report</div>
-          <div class="form-group">
-            <label class="form-label" for="id_name">Name</label>
-            <input class="form-input" type="text" id="id_name" name="name" value="{{ name }}">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="id_description">Description</label>
-            <textarea class="form-textarea" id="id_description" name="description" rows="3">{{ description }}</textarea>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="id_range">Range</label>
-            <select class="form-select" id="id_range" name="range_days">
-              {% for days in ranges %}
-              <option value="{{ days }}" {% if days|stringformat:"s" == range_days|stringformat:"s" %}selected{% endif %}>
-                Last {{ days }} days
-              </option>
-              {% endfor %}
-            </select>
-          </div>
-          <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-            <input type="checkbox" class="form-check" name="shared" {% if shared %}checked{% endif %}>
-            Share with every agent and admin
-          </label>
-        </div>
-
-        <div class="form-card">
-          <div class="form-card-title">Sources</div>
-          <div class="form-group">
-            <div class="form-label">Departments</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in departments %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="departments" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
-              {% endfor %}
-            </div>
-          </div>
-          <div class="form-group">
-            <div class="form-label">Projects</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in projects %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="projects" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
-              {% endfor %}
-            </div>
-          </div>
-          <div class="form-group">
-            <div class="form-label">Saved views</div>
-            <div class="form-card-hint">None ticked means all of them.</div>
-            <div class="rb-checks">
-              {% for row in saved_views %}
-              <label style="font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;">
-                <input type="checkbox" class="form-check" name="saved_views" value="{{ row.id }}"
-                       {% if row.checked %}checked{% endif %}> {{ row.name }}
-              </label>
-              {% empty %}
-              <div class="form-card-hint" style="margin: 0;">None yet.</div>
-              {% endfor %}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="rb-actions">
-      <button type="submit" class="btn btn-lav" name="action" value="save">Save report</button>
-      <button type="submit" class="btn btn-rose" name="action" value="delete"
-              data-confirm="Delete this report? This cannot be undone.">
-        Delete report
-      </button>
-    </div>
-  </form>
-</div>
+</form>
+{% if not is_new %}<form method="post" id="rb-delete" data-danger data-confirm="Delete this report? This cannot be undone.">{% csrf_token %}</form>{% endif %}
 {% endblock %}
+
+{% block extra_body %}<script src="{% static 'js/jackil-steps.js' %}" defer></script><script src="{% static 'js/jackil-report-builder.js' %}" defer></script>{% endblock %}

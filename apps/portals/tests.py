@@ -104,18 +104,18 @@ class PortalListTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Portals")
+        self.assertContains(response, "Help centers")
         self.assertContains(response, "Help center")
         self.assertContains(response, "/portal/help/")
         self.assertContains(response, "Published")
         self.assertContains(response, "Default")
-        self.assertContains(response, "More than one portal is part of SQSY Business.")
+        self.assertContains(response, "More than one help center is part of SQSY Business.")
 
     def test_list_offers_new_portal_when_the_feature_is_on(self):
         self.client.force_login(self.admin)
         with patch("apps.portals.service.feature_enabled", return_value=True):
             response = self.client.get(self.url)
-        self.assertNotContains(response, "More than one portal is part of SQSY Business.")
+        self.assertNotContains(response, "More than one help center is part of SQSY Business.")
         self.assertContains(response, "/settings/portals/new/")
 
 
@@ -130,7 +130,7 @@ class SecondPortalTests(TestCase):
         self.assertEqual(response.url, "/settings/portals/")
         self.assertEqual(Portal.objects.count(), 1)
         self.assertIn(
-            ("error", "More than one portal is part of SQSY Business."),
+            ("error", "More than one help center is part of SQSY Business."),
             messages_from(response),
         )
 
@@ -223,7 +223,9 @@ class DeletePortalTests(TestCase):
         response = self.client.post(f"/settings/portals/{self.help_center.pk}/delete/")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Portal.objects.filter(pk=self.help_center.pk).exists())
-        self.assertIn(("error", "Make another portal the default first."), messages_from(response))
+        self.assertIn(
+            ("error", "Make another help center the default first."), messages_from(response)
+        )
 
     def test_a_non_default_portal_deletes(self):
         second = Portal.objects.create(name="Second", slug="second")
@@ -285,8 +287,8 @@ class PortalFormTests(TestCase):
 
         page = self.client.get(f"/settings/portals/{portal.pk}/")
         self.assertContains(page, "/portal/service-desk/")
-        self.assertContains(page, "Delete portal")
-        self.assertNotContains(page, "More than one portal is part of SQSY Business.")
+        self.assertContains(page, "Delete help center")
+        self.assertNotContains(page, "More than one help center is part of SQSY Business.")
         self.assertEqual(created.status_code, 302)
 
     def test_spaces_can_be_chosen_and_shown_in_the_edit_page(self):
@@ -359,7 +361,7 @@ class PortalListActionTests(TestCase):
         self.help_center.refresh_from_db()
         self.assertTrue(self.help_center.is_published)
         self.assertIn(
-            ("error", "Make another portal the default before unpublishing this one."),
+            ("error", "Make another help center the default before unpublishing this one."),
             messages_from(response),
         )
 
@@ -368,7 +370,7 @@ class PortalListActionTests(TestCase):
         self.second.refresh_from_db()
         self.assertFalse(self.second.is_default)
         self.assertIn(
-            ("error", "Publish this portal before making it the default."), messages_from(response)
+            ("error", "Publish it before making it the default."), messages_from(response)
         )
 
         self.second.is_published = True

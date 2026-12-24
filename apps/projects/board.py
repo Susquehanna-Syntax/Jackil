@@ -76,6 +76,10 @@ def board_move(request, key):
         return JsonResponse({"error": "Sub-tasks move with their parent's card."}, status=400)
     column = get_object_or_404(Column, pk=_int_or_none(payload.get("column")), project=project)
 
+    if column.pk == issue.column_id and _int_or_none(payload.get("before")) == issue.pk:
+        # Above itself: it is already there.
+        return JsonResponse({"ok": True, "category": column.category})
+
     cards = _cards(project, {}, request.user)
     siblings = [card for card in cards if card.column_id == column.pk and card.pk != issue.pk]
     before, error = _before_card(siblings, issue, payload.get("before"))
@@ -94,6 +98,10 @@ def board_move(request, key):
 
     try:
         with transaction.atomic():
+            active = _active_sprint(project)
+            if active is not None and issue.sprint_id != active.pk:
+                # Dragged from the backlog onto the board: it joins the sprint shown there.
+                service.set_sprint(request.user, issue, active)
             service.move_issue(request.user, issue, column)
             service.rank_between(issue, siblings, before)
     except ValidationError as exc:
@@ -117,9 +125,10 @@ def _cards(project, query, user):
         .prefetch_related("children__column")
     )
     active = _active_sprint(project)
-    if project.method == "scrum":
-        cards = cards.filter(sprint=active) if active is not None else cards.none()
+    if active is not None:
+        cards = cards.filter(sprint=active)
     else:
+        # Kanban, or no sprint is running yet: everything there is to work on.
         # A join-based exclude would duplicate the null-sprint rows through the LEFT JOIN.
         closed = project.sprints.filter(state="closed").values_list("pk", flat=True)
         cards = cards.exclude(sprint__in=closed)

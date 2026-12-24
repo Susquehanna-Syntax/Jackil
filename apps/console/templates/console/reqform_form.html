@@ -19,28 +19,23 @@
     <div class="form-card-title">Approval</div>
     <p class="form-card-hint">A ticket from this form waits, with its SLA clock paused, until it is approved. Nobody approves their own request. Customers can be chosen once they are <a href="{% url 'console:approver_list' %}">approvers</a>.</p>
     <div class="form-check-row">{% include "console/_check.html" with field=form.approval_required %}</div>
-    <div class="form-group" style="margin-top:14px;">
-      <div class="form-label">Who can approve</div>
-      <div class="check-list">
-        {% for box in form.approvers %}
-        <label class="check-field">{{ box.tag }} <span>{{ box.choice_label }}</span></label>
-        {% endfor %}
-      </div>
-      {% for error in form.approvers.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+    <div class="form-grid-2" style="margin-top:14px;">
+      {% include "console/_field.html" with field=form.approvers %}
+      {% include "console/_field.html" with field=form.approval_mode %}
     </div>
-    {% include "console/_field.html" with field=form.approval_mode %}
   </div>
   <div class="form-card">
     <div class="form-card-title">Fields on this form</div>
-    <p class="form-card-hint">Check fields to include; they appear in listed order.</p>
-    {% for f in all_fields %}
-    <label class="check-field" style="display:flex; padding:8px 0; border-bottom:1px solid var(--s2);">
-      <input type="checkbox" name="form_fields" value="{{ f.pk }}" class="form-check" {% if f.pk in selected_ids %}checked{% endif %}>
-      <span>{{ f.label }} <span style="color:var(--text-3);">· {{ f.get_field_type_display }}</span></span>
-    </label>
-    {% empty %}
+    <p class="form-card-hint">They are asked in the order of the fields list.</p>
+    {% if all_fields %}
+    <label class="form-label" for="form_fields">Fields</label>
+    <select multiple name="form_fields" id="form_fields" data-pick data-none="No fields yet">
+      {% for f in all_fields %}<option value="{{ f.pk }}" data-note="{{ f.get_field_type_display }}"{% if f.pk in selected_ids %} selected{% endif %}>{{ f.label }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
     <p style="color:var(--text-3); font-size:13px;">No custom fields yet — create some first.</p>
-    {% endfor %}
+    {% endif %}
   </div>
   <div class="inbox-form-actions">
     {% if reqform %}
@@ -53,6 +48,6 @@
 {% if reqform %}
 {% comment %}Outside the form above: HTML has no nested forms, and a browser would end
    it early, leaving Save outside any form.{% endcomment %}
-<form method="post" id="delete-form" action="{% url 'console:reqform_delete' reqform.pk %}" data-confirm="Delete form?">{% csrf_token %}</form>
+<form method="post" id="delete-form" action="{% url 'console:reqform_delete' reqform.pk %}" data-danger data-confirm="Delete form?">{% csrf_token %}</form>
 {% endif %}
 {% endblock %}

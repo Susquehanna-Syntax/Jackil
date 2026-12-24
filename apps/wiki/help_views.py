@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from .markdown import render as render_markdown
 from .models import Page
@@ -28,13 +29,13 @@ def _visible_to(request):
 
 @login_required
 def home(request):
-    """``/help/`` is the portal front door; this page remains for a site with
-    no published default portal."""
-    from apps.portals.public import default_portal_redirect
+    """The default help center beside the sidebar, or everything published when
+    there is none."""
+    from apps.portals.public import in_app_page, published_default
 
-    to_portal = default_portal_redirect(request)
-    if to_portal is not None:
-        return to_portal
+    portal = published_default(request.organization)
+    if portal is not None:
+        return in_app_page(request, portal)
     query = request.GET.get("q", "").strip()
     if query:
         results = _visible_to(request).filter(
@@ -66,7 +67,8 @@ def article(request, slug):
         "help/article.html",
         {
             "page": page,
-            "space": page.space,
+            "shell": "base.html",
+            "home_url": reverse("help:home"),
             "ancestors": ancestors,
             "html": render_markdown(
                 page.body, user=request.user, organization=request.organization
@@ -93,7 +95,7 @@ def legacy(request, slug):
 
 @login_required
 def suggest(request):
-    """The hero search on the portal-less ``/help/`` page."""
-    from apps.portals.public import suggest as portal_suggest
+    """The search under the title of the ``/help/`` page."""
+    from apps.portals.public import published_default, suggestions
 
-    return portal_suggest(request)
+    return suggestions(request, published_default(request.organization), in_app=True)

@@ -54,7 +54,10 @@ class LogTests(ActivityCase):
         self.assertEqual(
             (call.organization, call.contact, call.created_by), (self.org_b, person, self.admin_a)
         )
-        for page in (self.get("company_detail", "beta"), self.get("contact_detail", person.pk)):
+        for page in (
+            self.get("company_topic", "beta", "history"),
+            self.get("contact_detail", person.pk),
+        ):
             self.assertContains(page, "Went well")
 
     def test_what_makes_no_sense_is_refused(self):
@@ -112,14 +115,14 @@ class FollowUpTests(ActivityCase):
         self.task("Somebody else", owner=self.agent)
         self.task("Done", done_at=self.now)
         self.task("Not my company", organization=self.gamma)
-        page = self.get("follow_ups")
+        page = self.get("today")
         self.assertEqual(list(page.context["page"]), [late, later])
         self.assertContains(page, "Overdue", count=1)
 
     def test_done_and_opened_again(self):
         task = self.task()
         done = self.post("follow_up_done", task.pk, data={"list": "1"})
-        self.assertRedirects(done, reverse("crm:follow_ups"))
+        self.assertRedirects(done, reverse("crm:today"))
         self.assertContains(self.get("company_detail", "beta"), "Nothing planned")
         self.assertEqual([e["row"] for e in Timeline(self.org_b)[:5]], [task])
         self.post("follow_up_done", task.pk, data={"reopen": ""})
@@ -173,10 +176,10 @@ class ReminderTests(ActivityCase):
         self.task(organization=self.gamma)
         self.assertEqual(send_reminders(), 0)
         self.task()
-        profile = reverse("accounts:profile")
-        self.assertContains(self.client.get(profile), "email_follow_up")
+        choices = reverse("notifications:email")
+        self.assertContains(self.client.get(choices), "email_follow_up")
         with patch("apps.licensing.service.has_feature", return_value=False):
-            self.assertNotContains(self.client.get(profile), "email_follow_up")
+            self.assertNotContains(self.client.get(choices), "email_follow_up")
             self.assertEqual(send_reminders(), 0)
 
     def test_one_that_fails_does_not_hold_up_the_rest(self):
@@ -222,10 +225,9 @@ class TimelineTests(ActivityCase):
             )
             for n in range(120)
         )
-        self.assertContains(self.get("company_detail", "beta"), "The whole timeline")
         seen = []
         for number, size in ((1, 50), (2, 50), (3, 20)):
-            page = self.get("company_timeline", "beta", page=number).context["page"]
+            page = self.get("company_topic", "beta", "history", page=number).context["page"]
             self.assertEqual(len(page.object_list), size)
             seen += [entry["row"].subject for entry in page.object_list]
         self.assertEqual(len(set(seen)), 120)

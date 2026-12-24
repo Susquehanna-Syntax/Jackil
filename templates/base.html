@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static sections %}<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -33,12 +33,14 @@
   <title>{% block title %}Jackil — IT Ticket Management{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <link rel="stylesheet" href="{% static 'css/shared/sq-fields.css' %}">
+  <link rel="stylesheet" href="{% static 'css/shared/sq-switch.css' %}">
   <link rel="icon" type="image/png" href="{% static 'img/jackil-logo.png' %}">
   <link rel="apple-touch-icon" href="{% static 'img/jackil-logo.png' %}">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not standalone %}
 <div class="layout">
   <nav class="sidebar">
     {% comment %}Groups: Dashboard, Search and Notifications on their own, then
@@ -67,9 +69,12 @@
     <div class="sb-group" data-group="tickets">
       <button type="button" class="sb-group-head" data-sb-group-toggle="tickets" aria-expanded="true" aria-controls="sb-body-tickets"><span class="sb-group-name">Tickets</span><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
       <div class="sb-group-body" id="sb-body-tickets">
+      <div class="sb-item">
       <a href="{% url 'tickets:ticket_list' %}" class="sidebar-icon{% if request.resolver_match.url_name == 'ticket_list' or request.resolver_match.url_name == 'customer_tickets' %} active{% endif %}" data-tip="Tickets">
           <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
         </a>
+      {% if user.role != "customer" %}{% area_sections "tickets" %}{% endif %}
+      </div>
       <a href="{% url 'tickets:ticket_create' %}" class="sidebar-icon" data-tip="New Ticket">
           <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </a>
@@ -78,13 +83,19 @@
     <div class="sb-group" data-group="knowledge">
       <button type="button" class="sb-group-head" data-sb-group-toggle="knowledge" aria-expanded="true" aria-controls="sb-body-knowledge"><span class="sb-group-name">Knowledge</span><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
       <div class="sb-group-body" id="sb-body-knowledge">
-      <a href="{% url 'help:home' %}" class="sidebar-icon{% if '/help/' in request.path %} active{% endif %}" data-tip="Help Center">
+      <div class="sb-item">
+      <a href="{% url 'help:home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'help' or request.resolver_match.namespace == 'portals' or 'portal_' in request.resolver_match.url_name %} active{% endif %}" data-tip="Help Center">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </a>
+      {% area_sections "help" %}
+      </div>
     {% if user.role != "customer" %}
+      <div class="sb-item">
       <a href="{% url 'wiki:home' %}" class="sidebar-icon{% if '/wiki/' in request.path %} active{% endif %}" data-tip="Wiki">
           <svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
         </a>
+      {% area_sections "wiki" %}
+      </div>
     {% endif %}
       </div>
     </div>
@@ -92,26 +103,38 @@
     <div class="sb-group" data-group="work">
       <button type="button" class="sb-group-head" data-sb-group-toggle="work" aria-expanded="true" aria-controls="sb-body-work"><span class="sb-group-name">Work</span><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
       <div class="sb-group-body" id="sb-body-work">
+      <div class="sb-item">
       <a href="{% url 'projects:project_list' %}" class="sidebar-icon{% if '/projects/' in request.path %} active{% endif %}" data-tip="Projects">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>
         </a>
+      {% area_sections "projects" %}
+      </div>
     {% if has_crm %}
-      <a href="{% url 'crm:company_list' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Companies">
+      <div class="sb-item">
+      <a href="{% url 'crm:today' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'crm' %} active{% endif %}" data-tip="Clients">
           <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V5a1 1 0 011-1h7a1 1 0 011 1v16"/><path d="M14 9h4a1 1 0 011 1v11"/><path d="M8 8h3M8 12h3M8 16h3"/></svg>
         </a>
+      {% area_sections "clients" %}
+      </div>
     {% endif %}
+      <div class="sb-item">
       <a href="{% url 'items:item_list' %}" class="sidebar-icon{% if '/items/' in request.path %} active{% endif %}" data-tip="Dynamic Items">
           <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
         </a>
+      {% area_sections "items" %}
+      </div>
       </div>
     </div>
     {% if 'reports' in enabled_features %}
     <div class="sb-group" data-group="insights">
       <button type="button" class="sb-group-head" data-sb-group-toggle="insights" aria-expanded="true" aria-controls="sb-body-insights"><span class="sb-group-name">Insights</span><svg class="sb-chev" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></button>
       <div class="sb-group-body" id="sb-body-insights">
-      <a href="{% url 'reports:reports_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'reports' %} active{% endif %}" data-tip="Reports">
+      <div class="sb-item">
+      <a href="{% url 'reports:reports_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'reports' or request.resolver_match.namespace == 'client_reports' %} active{% endif %}" data-tip="Reports">
           <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         </a>
+      {% area_sections "reports" %}
+      </div>
       </div>
     </div>
     {% endif %}
@@ -132,7 +155,7 @@
         <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
       </div>
     {% if user.role == "admin" %}
-      <a href="{% url 'console:settings_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'console' %} active{% endif %}" data-tip="Settings" aria-label="Settings">
+      <a href="{% url 'console:settings_home' %}" class="sidebar-icon{% if request.resolver_match.namespace == 'console' and 'portal_' not in request.resolver_match.url_name %} active{% endif %}" data-tip="Settings" aria-label="Settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
       </a>
     {% endif %}
@@ -166,7 +189,14 @@
 {% endif %}
 <script src="{% static 'js/jackil-ui.js' %}" defer></script>
 <script src="{% static 'js/jackil-filter.js' %}" defer></script>
+<script src="{% static 'js/jackil-swap.js' %}" defer></script>
 <script src="{% static 'js/jackil-modal.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-popup.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-select.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-dates.js' %}" defer></script>
+<script src="{% static 'js/shared/sq-find.js' %}" defer></script>
+<script src="{% static 'js/jackil-pick.js' %}" defer></script>
+<script src="{% static 'js/jackil-drag.js' %}" defer></script>
 <script src="{% static 'js/jackil-links.js' %}" defer></script>
 </body>
 </html>

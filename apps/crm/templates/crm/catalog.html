@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% load i18n crm_tags %}
 
-{% block title %}{% translate "Catalog" %} — Jackil{% endblock %}
+{% block title %}{% translate "Price list" %} — Jackil{% endblock %}
 
 {% block content %}
-<a class="crm-back" href="{% url 'crm:quote_list' %}">← {% translate "Quotes" %}</a>
 <div class="page-header fade-in d1">
-  <div><div class="page-title">{% translate "Catalog" %}</div><div class="crm-sub">{% translate "What you sell, ready to put on a quote" %}</div></div>
+  <div><div class="page-title">{% translate "Price list" %}</div><div class="crm-sub">{% translate "What you sell, ready to put on a quote" %}</div></div>
   <a href="{% url 'crm:catalog_create' %}" class="btn btn-lav">{% translate "New item" %}</a>
 </div>
+{% include "crm/_tabs.html" %}
+<div class="crm-tools fade-in d1">{% include "crm/_quote_views.html" %}</div>
 {% if items %}
 <div class="form-card crm-card fade-in d2"><table class="rt-table crm-table">
   <thead><tr><th>{% translate "Name" %}</th><th>{% translate "Kind" %}</th><th class="crm-end">{% translate "Price" %}</th><th>{% translate "Tax" %}</th></tr></thead>
   <tbody>{% for item in items %}<tr><td><a href="{% url 'crm:catalog_edit' item.pk %}">{{ item.name }}</a>{% if not item.active %} <span class="pill tc-rose">{% translate "Not used" %}</span>{% endif %}</td><td>{{ item.get_kind_display }}</td><td class="crm-end">{{ item.unit_price|money }}</td><td>{{ item.tax_rate|default:"—" }}</td></tr>{% endfor %}</tbody>
 </table></div>
-{% else %}<div class="empty-state fade-in d2"><h3>{% translate "Nothing in the catalog yet" %}</h3><p>{% translate "Add the services and products you quote often." %}</p></div>{% endif %}
+{% else %}<div class="empty-state fade-in d2"><h3>{% translate "Nothing on the price list yet" %}</h3><p>{% translate "Add the services and products you quote often." %}</p></div>{% endif %}
 {% endblock %}

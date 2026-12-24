@@ -9,7 +9,9 @@ import json
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import SESSION_KEY
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Q
@@ -18,7 +20,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import escape, mark_safe
 
-from apps.tenancy.access import staff_of
+from apps.tenancy.access import by_link, staff_of
 from apps.ui.live import render_live
 from apps.wiki.files import INLINE_IMAGE_TYPES, SAFE_HEADERS, sniff_image
 
@@ -746,13 +748,30 @@ def page_attach(request, slug):
     return JsonResponse({"files": [_attachment_json(a) for a in created]})
 
 
-@login_required
+def _may_open(request, attachment):
+    """Staff open every file of their organization's wiki. Everybody else only one
+    that a published guide shows them: a customer in their organization, a
+    visitor in a public help center."""
+    page = attachment.page
+    own = request.organization is not None and page.space.organization == request.organization
+    if own and getattr(request.user, "role", None) in ("agent", "admin"):
+        return True
+    # Attached but not in the text is not published.
+    if not page.is_published_to_help_center or f"/attachment/{attachment.pk}/" not in page.body:
+        return False
+    from apps.portals.public import shown_to_visitors
+
+    return own or shown_to_visitors(page)
+
+
+@by_link
 def attachment_download(request, pk):
     """The file itself: images inline so previews can point at them here."""
-    _staff_or_403(request)
-    attachment = get_object_or_404(
-        PageAttachment, pk=pk, page__space__organization=request.organization
-    )
+    attachment = get_object_or_404(PageAttachment.objects.select_related("page__space"), pk=pk)
+    if not _may_open(request, attachment):
+        if SESSION_KEY not in request.session:
+            return redirect_to_login(request.get_full_path())
+        raise Http404("No such file.")
     try:
         handle = attachment.file.open("rb")
     except FileNotFoundError as exc:

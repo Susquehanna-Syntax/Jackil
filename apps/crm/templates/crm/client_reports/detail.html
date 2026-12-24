@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{{ report.name }} — Jackil{% endblock %}
+
+{% block content %}
+<a class="crm-back" href="{% url 'client_reports:list' %}">← {% translate "Client reports" %}</a>
+<div class="page-header fade-in d1">
+  <div>
+    <div class="page-title">{{ report.name }}</div>
+    <div class="crm-sub"><a class="text-link" href="{% url 'crm:company_detail' report.organization.slug %}">{{ report.organization.name }}</a> · {% if next %}{% blocktranslate with day=next|date:"j F" %}the next one goes out on {{ day }}{% endblocktranslate %}{% else %}{% translate "turned off" %}{% endif %}</div>
+  </div>
+  <div class="crm-buttons">
+    <form method="post" action="{% url 'client_reports:delete' report.pk %}" data-danger data-confirm="{% translate 'Delete this report? What was sent stays in their mailbox, but its history here is gone.' %}">{% csrf_token %}<button class="btn btn-outline">{% translate "Delete" %}</button></form>
+    <a href="{% url 'client_reports:edit' report.pk %}" class="btn btn-outline">{% translate "Edit" %}</a>
+    <a href="{% url 'client_reports:page' report.pk last_month.year last_month.month %}" class="btn btn-lav" target="_blank" rel="noopener">{% blocktranslate with month=last_month|date:"F" %}See {{ month }}{% endblocktranslate %}</a>
+  </div>
+</div>
+{% if report.problem %}<div class="message message-error">{{ report.problem }}</div>{% endif %}
+<div class="td-layout crm-layout fade-in d2">
+  <div class="td-col">
+    <section class="form-card crm-card">
+      <div class="crm-card-head">
+        <h2 class="form-card-title">{% translate "Sent" %}</h2>
+        <form method="post" action="{% url 'client_reports:send' report.pk %}" data-confirm="{% blocktranslate with month=last_month|date:'F Y' count n=report.recipients|length %}Send {{ month }} now? It goes to {{ n }} person.{% plural %}Send {{ month }} now? It goes to {{ n }} people.{% endblocktranslate %}">{% csrf_token %}<button class="btn btn-outline btn-sm">{% blocktranslate with month=last_month|date:"F" %}Send {{ month }} now{% endblocktranslate %}</button></form>
+      </div>
+      {% if issues %}
+      <table class="rt-table crm-table">
+        <thead><tr><th>{% translate "Month" %}</th><th>{% translate "Sent on" %}</th><th>{% translate "To" %}</th></tr></thead>
+        <tbody>
+          {% for issue in issues %}
+          <tr>
+            <td><a class="text-link" href="{% url 'client_reports:page' report.pk issue.month.year issue.month.month %}" target="_blank" rel="noopener">{{ issue.month|date:"F Y" }}</a></td>
+            <td>{{ issue.sent_at|date:"j M Y, H:i"|default:"–" }}{% if issue.waiting %} <span class="pill tc-lemon">{% translate "On its way" %}</span>{% endif %}</td>
+            <td>{{ issue.people|join:", " }}{% if issue.not_sent %} <span class="pill tc-rose">{% translate "Did not arrive:" %} {{ issue.not_sent|join:", " }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="crm-sub">{% translate "Nothing yet. See last month's first, then wait for the day or send it now." %}</p>
+      {% endif %}
+    </section>
+  </div>
+  <div class="td-col">
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "What they get" %}</h2>
+      <ul class="cr-facts">{% for part in parts %}<li>{{ part }}</li>{% endfor %}{% for chart in charts %}<li>{% translate "Chart" %}: {{ chart }}</li>{% endfor %}</ul>
+    </section>
+    <section class="form-card">
+      <h2 class="form-card-title">{% translate "Who gets it" %}</h2>
+      <ul class="cr-facts">{% for address in report.recipients %}<li>{{ address }}</li>{% endfor %}</ul>
+      <p class="crm-sub">{% blocktranslate with day=report.day_of_month %}On day {{ day }} of every month, about the month before.{% endblocktranslate %}</p>
+    </section>
+  </div>
+</div>
+{% endblock %}

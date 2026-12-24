@@ -145,6 +145,12 @@ class RankTests(BacklogTest):
         self.assertEqual(dragged.sprint, planned)
         self.assertTrue(dragged.events.filter(kind="sprint_added").exists())
 
+    def test_moving_the_first_issue_to_the_top_is_fine(self):
+        first, second = self.issue(title="First"), self.issue(title="Second")
+        self.login(self.agent)
+        self.assertEqual(self.rank(first, before=first).status_code, 200)
+        self.assertEqual(self.order(), [first.number, second.number])
+
     def test_rank_to_the_end_of_the_backlog(self):
         first = self.issue(title="Already in the backlog")
         dragged = self.issue(title="Coming back from a sprint")
@@ -650,11 +656,11 @@ class BacklogScriptTests(SimpleTestCase):
 
     def test_script_wires_the_drag_and_the_dialogs(self):
         for literal in [
-            "'dragstart'",
-            "'drop'",
-            "'dragover'",
+            "'jackil:drop'",
+            "data-drag-item",
+            "data-drag-list",
+            "data-drag-zone",
             "data-issue-id",
-            "closest('.bl-row')",
             "data-bl-move",
             "bl-move-modal",
             "showToast",

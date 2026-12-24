@@ -19,9 +19,11 @@ from .access import (
     crm_page,
     quotes,
 )
+from .chain import chain
 from .forms import ContractForm, ContractLineForm, ContractLines
 from .models import Contract, Quote
 from .quote_views import line_editor
+from .tables import CONTRACTS, arrange
 
 
 @crm_page
@@ -30,10 +32,11 @@ def contract_list(request):
     rows = contracts(request).select_related("organization")
     if status in dict(Contract.STATUS_CHOICES):
         rows = rows.filter(status=status)
+    rows, context = arrange(request, rows, CONTRACTS)
     page = Paginator(rows, 50).get_page(request.GET.get("page"))
     for contract in page:
         contract.usage = running.usage(contract)
-    context = {"page": page, "statuses": Contract.STATUS_CHOICES, "status": status}
+    context |= {"page": page, "statuses": Contract.STATUS_CHOICES, "status": status}
     return render(request, "crm/contract_list.html", context)
 
 
@@ -129,6 +132,7 @@ def contract_detail(request, pk):
             context["before"] = before if month > contract.start else None
             context["after"] = running.next_month(month) if month < last else None
             context["month"] = month
+    context["chain"] = chain(contract)
     context["lines"] = contract.lines.all()
     context["monthly"] = contract.monthly_fee + sum(line.net for line in context["lines"])
     return render(request, "crm/contract_detail.html", context)

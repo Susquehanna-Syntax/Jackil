@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Emails to me" %} — Jackil{% endblock %}
+
+{% block content %}
+{% include "notifications/_head.html" %}
+<div class="fade-in d2">{% include "partials/tab_bar.html" %}</div>
+<form method="post" class="form-card fade-in d3">
+  {% csrf_token %}
+  <div class="form-card-title">{% translate "Email me when" %}</div>
+  <p class="form-card-hint">{% translate "You always find these on this page. Ticked ones come by email too." %}</p>
+  {% for event, label, on in email_choices %}
+  <label class="check-field"><input type="checkbox" class="form-check" name="email_{{ event }}"{% if on %} checked{% endif %}> <span>{{ label }}</span></label>
+  {% endfor %}
+  <button type="submit" class="btn btn-mint note-save">{% translate "Save" %}</button>
+</form>
+{% endblock %}

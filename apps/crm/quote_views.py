@@ -22,6 +22,7 @@ from .access import (
     quote_or_404,
     quotes,
 )
+from .chain import chain
 from .forms import (
     AnswerForm,
     CatalogForm,
@@ -34,6 +35,7 @@ from .forms import (
 )
 from .models import AccountingConnection, CatalogItem, CrmSettings, Quote, TaxRate
 from .pdf import quote_pdf
+from .tables import QUOTES, arrange
 
 
 @crm_page
@@ -41,12 +43,14 @@ def quote_list(request):
     rows, status = quotes(request), request.GET.get("status", "")
     if status in dict(Quote.STATUS_CHOICES):
         rows = rows.filter(status=status)
+    rows, context = arrange(request, rows, QUOTES)
     # The PDFs are large and not on this page.
     rows = rows.select_related("organization").defer("pdf")
     return render(
         request,
         "crm/quote_list.html",
-        {
+        context
+        | {
             "page": Paginator(rows, 50).get_page(request.GET.get("page")),
             "statuses": Quote.STATUS_CHOICES,
             "status": status,
@@ -140,6 +144,7 @@ def quote_detail(request, pk):
         {
             "quote": quote,
             "company": quote.organization,
+            "chain": chain(quote),
             "lines": quote.lines.all(),
             "newer": writing.replaced_by(quote),
             "answer": getattr(quote, "answer", None),
@@ -283,8 +288,8 @@ def catalog(request):
 @owner_page
 def catalog_edit(request, pk=None):
     item = get_object_or_404(CatalogItem, pk=pk) if pk else None
-    title = f"Edit {item}" if item else "New catalog item"
-    return _simple(request, CatalogForm, item, title, "crm:catalog", "Catalog")
+    title = f"Edit {item}" if item else "New on the price list"
+    return _simple(request, CatalogForm, item, title, "crm:catalog", "Price list")
 
 
 @owner_page

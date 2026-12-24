@@ -1,8 +1,11 @@
-{% load i18n %}
-<table class="rt-table crm-table"><tbody>
-  {% for quote in quotes %}<tr>
-    <td><a href="{% url 'crm:quote_detail' quote.pk %}">{{ quote.title }}</a><div class="crm-sub">{{ quote.name }}{% if with_company %} · {{ quote.organization.name }}{% endif %}</div></td>
+{% load i18n crm_tags %}
+<table class="rt-table crm-table">
+  <thead><tr>{% translate "Quote" as l %}{% sort_by "name" l %}{% if with_company %}{% translate "Company" as l %}{% sort_by "company" l %}{% endif %}{% translate "Status" as l %}{% sort_by "status" l %}{% translate "Valid until" as l %}{% sort_by "until" l %}{% translate "Total" as l %}{% sort_by "total" l "crm-end" %}</tr></thead>
+  <tbody>{% for quote in quotes %}<tr>
+    <td><a href="{% url 'crm:quote_detail' quote.pk %}">{{ quote.title }}</a><div class="crm-sub">{{ quote.name }}</div></td>
+    {% if with_company %}<td><a href="{% url 'crm:company_detail' quote.organization.slug %}">{{ quote.organization.name }}</a></td>{% endif %}
     <td>{% include "crm/_quote_status.html" %}</td>
+    <td>{{ quote.valid_until|date:"j M Y" }}</td>
     <td class="crm-end">{% include "crm/_amounts.html" with one_time=quote.total_one_time monthly=quote.total_monthly %}</td>
-  </tr>{% endfor %}
-</tbody></table>
+  </tr>{% endfor %}</tbody>
+</table>

@@ -5,7 +5,6 @@
 const BL = {
   root: null,
   data: null,
-  dragging: null,
   moving: null,
   starting: null,
   editing: null,
@@ -36,7 +35,7 @@ function blRowHtml(row) {
     ? ''
     : `<button type="button" class="btn btn-ghost btn-sm" data-bl-move="${escAttr(row.id)}">Move</button>`;
   return (
-    `<li class="bl-row${subtask ? ' bl-sub' : ''}"${subtask ? '' : ' draggable="true"'} data-issue-id="${escAttr(row.id)}">` +
+    `<li class="bl-row${subtask ? ' bl-sub' : ''}"${subtask ? '' : ' data-drag-item'} data-issue-id="${escAttr(row.id)}">` +
     `<a class="issue-key" href="${escAttr(row.url)}">${escHtml(row.key)}</a>` +
     `<span class="bl-title">${escHtml(row.title)}</span>` +
     `<span class="bl-who">${escHtml(row.assignee_name || '')}</span>` +
@@ -50,7 +49,7 @@ function blListHtml(id, issues) {
   const rows = issues.length
     ? issues.map(blRowHtml).join('')
     : '<li class="bl-empty">Drag issues here</li>';
-  return `<ul class="bl-list" data-sprint="${escAttr(id)}">${rows}</ul>`;
+  return `<ul class="bl-list" data-drag-list data-sprint="${escAttr(id)}">${rows}</ul>`;
 }
 
 function blSprintHtml(sprint, hasActive) {
@@ -67,7 +66,7 @@ function blSprintHtml(sprint, hasActive) {
   buttons += `<button type="button" class="btn btn-ghost btn-sm" data-bl-edit="${escAttr(sprint.id)}">Edit</button>`;
   const goal = sprint.goal ? `<div class="bl-goal">${escHtml(sprint.goal)}</div>` : '';
   return (
-    `<section class="form-card bl-sprint">` +
+    '<section class="form-card bl-sprint" data-drag-zone>' +
     '<div class="bl-head">' +
     '<div>' +
     `<div class="bl-name">${escHtml(sprint.name)}</div>` +
@@ -85,7 +84,7 @@ function blRender(data) {
   const hasActive = data.sprints.some((sprint) => sprint.state === 'active');
   const sections = data.sprints.map((sprint) => blSprintHtml(sprint, hasActive));
   sections.push(
-    '<section class="form-card bl-sprint"><div class="bl-head"><div>' +
+    '<section class="form-card bl-sprint" data-drag-zone><div class="bl-head"><div>' +
     '<div class="bl-name">Backlog</div>' +
     '</div></div>' +
     blListHtml('', data.backlog) +
@@ -105,6 +104,8 @@ function blRenderLoad(people) {
   const card = document.getElementById('bl-load');
   if (!card) return;
   blClearLoadRows();
+  // An average, so 3.3 rather than 3.3333333333333335.
+  const usual = (person) => Math.round(person.velocity * 10) / 10;
   const rows = people
     .map((person) => {
       const known = Math.max(person.committed, person.velocity || 0, 1);
@@ -113,9 +114,9 @@ function blRenderLoad(people) {
       if (person.velocity === null) {
         words = `${person.committed} points &middot; No history yet`;
       } else if (person.committed > person.velocity) {
-        words = `${person.committed} of usual ${person.velocity} points &mdash; over`;
+        words = `${person.committed} of usual ${usual(person)} points &mdash; over`;
       } else {
-        words = `${person.committed} of usual ${person.velocity} points`;
+        words = `${person.committed} of usual ${usual(person)} points`;
       }
       // Without history there is nothing to be over or under, so the bar
       // stays neutral rather than claiming a healthy green.
@@ -152,42 +153,24 @@ function blBind() {
   document.getElementById('bl-start-ok').addEventListener('click', blStartOk);
   document.getElementById('bl-sprint-ok').addEventListener('click', blSprintOk);
 
-  BL.root.addEventListener('dragstart', (e) => {
-    const row = e.target.closest('.bl-row');
-    if (!row) return;
-    BL.dragging = row.getAttribute('data-issue-id');
-    e.dataTransfer.setData('text/plain', BL.dragging);
-  });
-
-  BL.root.addEventListener('dragover', (e) => {
-    const list = e.target.closest('.bl-list');
-    if (!list) return;
-    e.preventDefault();
-    list.classList.add('bl-over');
-  });
-
-  BL.root.addEventListener('dragleave', (e) => {
-    const list = e.target.closest('.bl-list');
-    if (list) list.classList.remove('bl-over');
-  });
-
-  BL.root.addEventListener('drop', async (e) => {
-    const list = e.target.closest('.bl-list');
-    if (!list || !BL.dragging) return;
-    e.preventDefault();
-    list.classList.remove('bl-over');
-    const target = e.target.closest('.bl-row');
-    if (target && target.getAttribute('data-issue-id') === BL.dragging) return;
-    const before = target ? target.getAttribute('data-issue-id') : null;
-    const sprint = list.getAttribute('data-sprint') || null;
+  // Let go of a row (jackil-drag.js).
+  BL.root.addEventListener('jackil:drop', async (e) => {
+    const { item, before } = e.detail;
+    if (before) before.before(item);
+    else e.target.append(item);
+    e.target.querySelector('.bl-empty')?.remove();
     try {
       await apiJson(blUrl('data-rank-url'), {
         method: 'POST',
-        body: JSON.stringify({ issue: BL.dragging, before, sprint }),
+        body: JSON.stringify({
+          issue: item.dataset.issueId,
+          before: before && before.dataset.issueId,
+          sprint: e.target.dataset.sprint || null,
+        }),
       });
-      BL.dragging = null;
-      await blLoad();
+      await blMoved();
     } catch (err) {
+      blRender(BL.data);
       blFail(err);
     }
   });
@@ -227,10 +210,16 @@ function blOpenMove(issueId) {
   JackilModal.open('bl-move-modal');
 }
 
+/* The board above shows the same issues. */
+async function blMoved() {
+  await blLoad();
+  document.dispatchEvent(new CustomEvent('jackil:issue-moved', { detail: 'backlog' }));
+}
+
 async function blMoveOk() {
   const target = document.getElementById('bl-move-target').value;
   const list = BL.root.querySelector(`.bl-list[data-sprint="${CSS.escape(target)}"]`);
-  const first = list ? list.querySelector('.bl-row') : null;
+  const first = list ? list.querySelector(`.bl-row[data-drag-item]:not([data-issue-id="${CSS.escape(BL.moving)}"])`) : null;
   const before =
     document.getElementById('bl-move-pos').value === 'top' && first
       ? first.getAttribute('data-issue-id')
@@ -241,7 +230,7 @@ async function blMoveOk() {
       body: JSON.stringify({ issue: BL.moving, before, sprint: target || null }),
     });
     JackilModal.close();
-    await blLoad();
+    await blMoved();
   } catch (err) {
     blFail(err);
   }
@@ -257,7 +246,7 @@ async function blStartOk() {
       }),
     });
     JackilModal.close();
-    await blLoad();
+    await blMoved();
   } catch (err) {
     blFail(err);
   }
@@ -278,7 +267,7 @@ async function blComplete(sprintId) {
       body: JSON.stringify({ move_open_to: next ? next.id : null }),
     });
     showToast(`${body.moved} issues moved`);
-    await blLoad();
+    await blMoved();
   } catch (err) {
     blFail(err);
   }
@@ -306,15 +295,21 @@ async function blSprintOk() {
       await apiJson(blUrl('data-create-url'), { method: 'POST', body: JSON.stringify({ name, goal }) });
     }
     JackilModal.close();
-    await blLoad();
+    await blMoved();
   } catch (err) {
     blFail(err);
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function blPage() {
   BL.root = document.getElementById('bl-lists');
   if (!BL.root) return;
   blBind();
   blLoad();
+}
+
+document.addEventListener('jackil:issue-moved', (e) => {
+  if (e.detail !== 'backlog' && BL.root && BL.root.isConnected) blLoad();
 });
+document.addEventListener('DOMContentLoaded', blPage);
+document.addEventListener('jackil:page', blPage);

@@ -4,7 +4,7 @@
 {% block title %}{{ quote.name }} — Jackil{% endblock %}
 
 {% block content %}
-<a class="crm-back" href="{% url 'crm:company_detail' company.slug %}">← {{ company.name }}</a>
+<a class="crm-back" href="{% url 'crm:company_topic' company.slug 'quotes' %}">← {{ company.name }}</a>
 <div class="page-header fade-in d1">
   <div>
     <div class="page-title">{{ quote.title }}</div>
@@ -29,6 +29,7 @@
   </div>
 </div>
 {% if newer %}<div class="message">{% translate "A newer version has replaced this one:" %} <a href="{% url 'crm:quote_detail' newer.pk %}">{{ newer.name }}</a></div>{% endif %}
+{% include "crm/_chain.html" %}
 <div class="td-layout crm-layout fade-in d2">
   <div class="td-col">
     {% if quote.intro %}<section class="form-card">{{ quote.intro|linebreaks }}</section>{% endif %}

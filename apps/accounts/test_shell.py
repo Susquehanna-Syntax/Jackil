@@ -161,7 +161,7 @@ class CsrfTokenTagTests(TestCase):
         bearer = Client(SERVER_NAME="localhost")
         bearer.cookies["sessionid"] = self.client.cookies["sessionid"]
 
-        resp = bearer.get(reverse("portals:portal", args=[self.slug]))
+        resp = bearer.get(reverse("help:home"))
         self.assertEqual(resp.status_code, 200)
         self.assertIn("/pins/", resp.content.decode())
         self.assertIsNotNone(
@@ -188,7 +188,7 @@ class CsrfTokenTagTests(TestCase):
         self.client.force_login(self.admin)
         bearer = Client(SERVER_NAME="localhost")
         bearer.cookies["sessionid"] = self.client.cookies["sessionid"]
-        resp = bearer.get(reverse("portals:portal", args=[self.slug]))
+        resp = bearer.get(reverse("help:home"))
         self.assertIsNotNone(self.TOKEN_TAG.search(resp.content.decode()))
         self.assertIn(settings.CSRF_COOKIE_NAME, resp.cookies)
 
@@ -215,7 +215,7 @@ class CsrfTokenTagTests(TestCase):
         )
         self.assertEqual(refused.status_code, 403)
 
-        page = bearer.get(reverse("portals:portal", args=[self.slug]))
+        page = bearer.get(reverse("help:home"))
         match = self.TOKEN_TAG.search(page.content.decode())
         self.assertIsNotNone(match, "the page carries no token")
         accepted = bearer.post(

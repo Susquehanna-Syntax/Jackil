@@ -1,0 +1,9 @@
+{% load i18n %}
+<nav class="crm-chain fade-in d1" aria-label="{% translate 'From deal to invoice' %}">
+  {% for step in chain %}
+  {% if step.row %}<a class="crm-step{% if step.current %} is-current{% endif %}" href="{{ step.url }}"{% if step.current %} aria-current="page"{% endif %}><small>{{ step.label }}</small><b>{{ step.text }}</b></a>
+  {% elif step.add %}<a class="crm-step is-next" href="{{ step.add }}"><small>{{ step.label }}</small><b>{% translate "Add one" %}</b></a>
+  {% else %}<span class="crm-step is-none"><small>{{ step.label }}</small><b>{% translate "None" %}</b></span>{% endif %}
+  {% if not forloop.last %}<span class="crm-arrow" aria-hidden="true">→</span>{% endif %}
+  {% endfor %}
+</nav>

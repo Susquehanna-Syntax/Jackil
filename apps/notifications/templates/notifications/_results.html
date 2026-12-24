@@ -1,0 +1,29 @@
+{% load i18n tickets_tags %}
+{% if notes %}
+<div class="note-list" data-live-results>
+  {% for note in notes %}
+  {% ifchanged note.created_at|date:"Y-m-d" %}<div class="note-day">{{ note.created_at|date:"l, F j" }}</div>{% endifchanged %}
+  <div class="ticket-row note-row{% if not note.is_read %} unread{% endif %}">
+    <input type="checkbox" class="form-check" name="ids" value="{{ note.pk }}" form="bulk_form" aria-label="{% translate "Choose" %}: {{ note.verb }}">
+    <span class="avatar-sm" style="background: var(--{{ note.actor.avatar_color|default:'lavender' }});" aria-hidden="true">{% if note.actor %}{{ note.actor.avatar_initials }}{% else %}J{% endif %}</span>
+    <div class="note-text">
+      <a class="text-link" href="{% url 'notifications:open' note.pk %}">{{ note.verb }}</a>
+      <div class="note-meta">{% if note.ticket %}<span>{{ note.ticket.display_key }} · {{ note.ticket.title }}</span>{% endif %}<time datetime="{{ note.created_at|date:"c" }}">{{ note.created_at|time:"H:i" }}</time></div>
+    </div>
+    {% if not note.is_read %}<span class="pill tc-rose">{% translate "New" %}</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% include "partials/pager.html" with tickets=notes %}
+</div>
+{% elif search %}
+<div data-live-results>
+  {% translate "No notifications match" as no_match %}
+  {% include "partials/live_empty.html" with title=no_match clear_url=request.path %}
+</div>
+{% else %}
+<div class="empty-state" data-live-results>
+  <div class="empty-state-icon"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div>
+  <h3>{% if show %}{% translate "Nothing yet" %}{% else %}{% translate "You're all caught up" %}{% endif %}</h3>
+  <p>{% if show %}{% translate "Notifications about your tickets show up here." %}{% else %}{% translate "Older ones are under All." %}{% endif %}</p>
+</div>
+{% endif %}

@@ -28,6 +28,6 @@
 {% if field %}
 {% comment %}Outside the form above: HTML has no nested forms, and a browser would end
    it early, leaving Save outside any form.{% endcomment %}
-<form method="post" id="delete-form" action="{% url 'console:field_delete' field.pk %}" data-confirm="Delete field?">{% csrf_token %}</form>
+<form method="post" id="delete-form" action="{% url 'console:field_delete' field.pk %}" data-danger data-confirm="Delete field?">{% csrf_token %}</form>
 {% endif %}
 {% endblock %}

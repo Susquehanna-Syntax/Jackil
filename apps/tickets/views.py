@@ -522,7 +522,11 @@ def _manage_assignees(request, ticket):
         return
     actor = request.user
     try:
-        ids = [int(uid) for uid in request.POST.get("assigned_users", "").split(",") if uid.strip()]
+        ids = [
+            int(uid)
+            for uid in ",".join(request.POST.getlist("assigned_users")).split(",")
+            if uid.strip()
+        ]
     except ValueError:
         return
     before = set(ticket.assigned_users.values_list("pk", flat=True))

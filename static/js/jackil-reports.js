@@ -43,7 +43,7 @@ function rpOn(id, handler) {
   if (el) el.addEventListener('change', handler);
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function rpPage() {
   const bodies = {};
   document.querySelectorAll('[data-report]').forEach((body) => {
     bodies[body.getAttribute('data-report')] = body;
@@ -57,4 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const link = document.getElementById('rp-csv');
     if (link) link.href = link.href.split('?')[0] + '?by=' + encodeURIComponent(rpParam('rp-by'));
   });
-});
+}
+
+document.addEventListener('DOMContentLoaded', rpPage);
+document.addEventListener('jackil:page', rpPage);

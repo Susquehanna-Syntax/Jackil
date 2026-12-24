@@ -110,8 +110,17 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   has already used 75% of its time gets one warning at the first SLA check. To avoid that,
   start only the `web` service, set "Warn at" to 100 in your SLA policies, then start the rest.
 
+### Changed
+
+- **Tabs change without loading the page again**, in tickets, projects, reports, clients and
+  settings. The sidebar lists the sections of each area under its name.
+- **Our own dialogs, dropdowns, calendar and clock** instead of the browser's. A question says
+  what the button does, what cannot be undone is red, and long dropdowns have a search.
+- **Forms use the whole width** of the screen, with fields beside each other.
+
 ### Fixed
 
+- Customers see the pictures and files a published guide shows them; they got an error.
 - A customer's reply by email sets off "Reply added" rules, as one in the portal does. If
   it reopens the ticket, "Status changed" rules and webhooks hear of that too.
 - **Pinned packages:** the image installs exactly the versions in `requirements-lock.txt` and checks each file's hash. (#17)
@@ -119,6 +128,31 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   button's form ended the page's own form early, so Save did nothing.
 
 ### Added
+
+- **A help center's link opens it on its own**, without Jackil's menu, also for people who
+  are signed in. **Help Center** in the menu still shows it inside Jackil, where admins arrange it.
+- **Help centers can be public.** Tick "Anyone with the link can read it" and people
+  read its published guides without an account, as with Vigil's status pages. Opening a
+  ticket still asks them to sign in, and internal pages never show. It is off until you
+  tick it. **Help Center → All help centers** lists them with their links; SQSY Business
+  can have several.
+- **A new notifications page**: unread or all of them, by day, with a search, and tick
+  several to mark or delete them together. Which ones also come by email moved there
+  from your profile.
+- **One window for picking people and things**, with a search: approvers, assignees,
+  requesters, macros, forms, help sections and what a report covers.
+- **Client reports** (SQSY Business), as in Vigil. Under **Reports → Client reports**, choose
+  a client, what they get to see, which charts, and who gets it. Every month each person
+  gets their own email about the month before: tickets, how fast you answered, hours used
+  of their contract, ratings. Look at a month first, print it, or send it at once. A cron
+  setup needs `python manage.py crm_client_reports` every hour.
+- **Building a report takes three steps**: what it covers, its charts, and who sees it. Add
+  several charts at once and drag them into order. A new report is kept only when you
+  save it, and the list of reports has a search.
+- **A Scrum board shows every issue when no sprint is running**, and an issue dragged from
+  the backlog to the board joins the running sprint.
+- **Drag cards on project boards, backlogs and the deals board** also by touch, with a
+  gap where the card will land.
 
 - #44: **Replies are sent as HTML too**, with links that can be clicked. The plain text stays as it was.
 - **CRM: figures** (SQSY Business). Dashboard widgets for the pipeline, win rate, monthly recurring
@@ -171,6 +205,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is at `/api/v1/schema/`.
 - **Ticket types**: incident, request or change. A request form sets the type of its
   tickets, and the list and the API can filter by it.
+- **CRM: one place for each step** (SQSY Business). Today, Companies, Deals, Quotes, Contracts
+  and Invoices are tabs, and each company has the same ones. Today shows your follow-ups, what
+  is owed to you, quotes waiting for an answer and contracts that end soon. A deal, its quote,
+  contract and invoice link to each other. Lists can be searched and sorted, and changing tabs
+  does not load the whole page again.
 - **CRM: companies and contacts** (SQSY Business). Keep each client's status, account
   owner, billing details and contacts, and see their recent tickets in one place. A
   client is an organization, so adding one gives it its own ticket keys. Staff see the
@@ -182,7 +221,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one-time and monthly amounts, and see what the open ones should bring in each of the
   next six months. Winning a deal makes the company a client. `CRM_CURRENCY` sets the
   currency.
-- **CRM: quotes** (SQSY Business). Write a quote from a catalog of your services, with
+- **CRM: quotes** (SQSY Business). Write a quote from a price list of your services, with
   one-time and monthly lines, discounts and tax, and open it as a PDF with your logo.
   Quotes are numbered without gaps, and one that was sent is only replaced by a new
   version. New dependency: `fpdf2`.

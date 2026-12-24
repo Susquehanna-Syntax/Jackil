@@ -1,0 +1,2 @@
+{% load sections %}{# The sections of *area* as tabs on the page; nothing when there is only one. #}
+{% sections area as tabs %}{% if tabs|length > 1 %}<div class="fade-in d1" data-swap>{% include "partials/tab_bar.html" %}</div>{% endif %}

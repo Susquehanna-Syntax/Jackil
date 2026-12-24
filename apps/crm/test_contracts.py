@@ -346,7 +346,7 @@ class PageTests(ContractCase):
         for name in ("contract_list", "contract_new"):
             self.assertEqual(self.get(name).status_code, 200)
         self.assertContains(self.get("contract_list"), "C-0001")
-        self.assertContains(self.get("company_detail", "beta"), "C-0001")
+        self.assertContains(self.get("company_topic", "beta", "contracts"), "C-0001")
 
     def test_from_an_accepted_quote(self):
         quote = mark_sent(self.quote(line("10", text="Once"), line("20", recurring=True)))

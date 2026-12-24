@@ -19,6 +19,7 @@ from apps.automation.models import AssignmentGroup, AutomationRule, Macro
 from apps.crm.models import (
     AccountingConnection,
     Activity,
+    ClientReport,
     Contract,
     Deal,
     Invoice,
@@ -54,6 +55,7 @@ ROWS = {
     "inbox:oauth_connect": lambda t: [t.inbox_b.pk],
     "inbox:oauth_disconnect": lambda t: [t.inbox_b.pk],
     "console:portal_edit": lambda t: [t.portal.pk],
+    "console:portal_arrange": lambda t: [t.portal.pk],
     "console:portal_delete": lambda t: [t.portal.pk],
     "console:portal_publish": lambda t: [t.portal.pk],
     "console:portal_make_default": lambda t: [t.portal.pk],
@@ -67,7 +69,7 @@ ROWS = {
     "tickets:macro_render": lambda t: [],
     "crm:company_detail": lambda t: [t.org_b.slug],
     "crm:company_edit": lambda t: [t.org_b.slug],
-    "crm:company_timeline": lambda t: [t.org_b.slug],
+    "crm:company_topic": lambda t: [t.org_b.slug, "history"],
     "crm:activity_log": lambda t: [t.org_b.slug],
     "crm:follow_up_create": lambda t: [t.org_b.slug],
     "crm:company_deal_create": lambda t: [t.org_b.slug],
@@ -90,6 +92,11 @@ ROWS = {
     "crm:payment_delete": lambda t: [t.payment.pk],
     "crm:contract_create": lambda t: [t.org_b.slug],
     "crm:contract_detail": lambda t: [t.contract.pk],
+    "client_reports:detail": lambda t: [t.client_report.pk],
+    "client_reports:edit": lambda t: [t.client_report.pk],
+    "client_reports:send": lambda t: [t.client_report.pk],
+    "client_reports:delete": lambda t: [t.client_report.pk],
+    "client_reports:page": lambda t: [t.client_report.pk, 2026, 1],
     "crm:contract_edit": lambda t: [t.contract.pk],
     "crm:contract_activate": lambda t: [t.contract.pk],
     "crm:contract_cancel": lambda t: [t.contract.pk],
@@ -124,6 +131,7 @@ ROWS = {
     "help:legacy": lambda t: [t.page.slug],
     "portals:portal": lambda t: [t.portal.slug],
     "portals:portal_search": lambda t: [t.portal.slug],
+    "portals:portal_article": lambda t: [t.portal.slug, t.page.slug],
     "portals:portal_suggest": lambda t: [t.portal.slug],
     "portals:portal_pins": lambda t: [t.portal.slug],
     "notifications:open": lambda t: [t.note.pk],
@@ -270,11 +278,16 @@ LISTS = {
     "reports:api_index": (_none, ""),
     "timetracking:report": (_none, ""),
     "crm:company_list": (_none, ""),
-    "crm:follow_ups": (_none, ""),
+    "crm:today": (_none, ""),
+    "crm:follow_up_new": (_none, ""),
+    "crm:deal_list": (_none, ""),
     "crm:pipeline": (_none, ""),
     "crm:quote_list": (_none, ""),
     "crm:quote_new": (_none, ""),
     "crm:contract_list": (_none, ""),
+    "client_reports:list": (_none, ""),
+    "client_reports:create": (_none, ""),
+    "client_reports:people": (_none, ""),
     "crm:contract_new": (_none, ""),
     "crm:invoice_list": (_none, ""),
     "crm:invoice_new": (_none, ""),
@@ -325,6 +338,8 @@ SHARED = {
     "links:links-add",
     "links:links-remove",
     "notifications:read_all",
+    "notifications:bulk",
+    "notifications:email",
     "reports:report_create",
     "tenancy:switch_org",
     "tickets:saved_view_create",
@@ -366,6 +381,7 @@ SHARED = {
 
 #: Lists whose page names no row even to its own organization's admin.
 SILENT = {
+    "client_reports:people",  # only of the company asked for; apps/crm/test_client_reports.py
     "crm:forecast",  # only sums; apps/crm/test_deals.py
     "crm:receivables",  # only what was sent; apps/crm/test_invoices.py
     "console:sla_settings",  # only numbers
@@ -425,6 +441,9 @@ class IsolationTests(OneOfEach):
         books = AccountingConnection.objects.create(provider="xero", remote_id="t")
         self.synced = books.rows.create(
             organization=self.org_b, kind="invoice", object_id=paid.pk, name="INV-1"
+        )
+        self.client_report = ClientReport.objects.create(
+            organization=self.org_b, name="Beta report", recipients=["b@beta.example"]
         )
         self.contract = Contract.objects.create(
             organization=self.org_b,
@@ -501,7 +520,7 @@ class IsolationTests(OneOfEach):
 
     def at_home(self, name):
         """Who sees Beta's rows there. The CRM is for the consultancy's staff only."""
-        if not name.startswith("crm:"):
+        if not name.startswith(("crm:", "client_reports:")):
             return self.admin_b
         person = User.objects.filter(username="consultant").first()
         if person is None:

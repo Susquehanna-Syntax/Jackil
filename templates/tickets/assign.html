@@ -12,7 +12,7 @@
   <div class="page-title">{% blocktranslate with number=ticket.display_key %}Assign Ticket {{ number }}{% endblocktranslate %}</div>
   <div style="font-size: 14px; color: var(--text-2); margin-bottom: 32px;">{{ ticket.title }}</div>
 
-  <div style="max-width: 480px;">
+  <div class="form-card ticket-form-kind">
     <form method="post">
       {% csrf_token %}
 
