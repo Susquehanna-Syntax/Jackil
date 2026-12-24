@@ -35,14 +35,17 @@ def _serialize(dashboard, request_user):
     }
 
 
-def _visible_dashboards(user):
-    """The caller's own dashboards, plus anything shared by anyone else."""
-    qs = Dashboard.objects.filter(owner=user)
-    if not qs.exists():
-        starter_dashboard(user)
-        qs = Dashboard.objects.filter(owner=user)
-    shared = Dashboard.objects.exclude(owner=user).filter(shared=True)
-    return list(qs) + list(shared)
+def _dashboards(request):
+    return Dashboard.objects.for_org(request.organization)
+
+
+def _visible_dashboards(request):
+    """The caller's own dashboards, plus anything shared by a colleague."""
+    own = _dashboards(request).filter(owner=request.user)
+    if not own.exists():
+        starter_dashboard(request.user, request.organization)
+    shared = _dashboards(request).exclude(owner=request.user).filter(shared=True)
+    return list(own.all()) + list(shared)
 
 
 @api_view(["GET", "POST"])
@@ -54,14 +57,14 @@ def dashboard_list(request):
     never empty.
     """
     if request.method == "GET":
-        return Response([_serialize(d, request.user) for d in _visible_dashboards(request.user)])
+        return Response([_serialize(d, request.user) for d in _visible_dashboards(request)])
 
     name = (request.data.get("name") or "").strip()
     if not name:
         return Response({"error": "name is required"}, status=status.HTTP_400_BAD_REQUEST)
     if len(name) > 120:
         return Response({"error": "name is too long (max 120)"}, status=status.HTTP_400_BAD_REQUEST)
-    if Dashboard.objects.filter(owner=request.user, name=name).exists():
+    if _dashboards(request).filter(owner=request.user, name=name).exists():
         return Response(
             {"error": f"You already have a dashboard named {name!r}"},
             status=status.HTTP_400_BAD_REQUEST,
@@ -69,8 +72,9 @@ def dashboard_list(request):
     try:
         board = Dashboard.objects.create(
             owner=request.user,
+            organization=request.organization,
             name=name,
-            is_default=not Dashboard.objects.filter(owner=request.user).exists(),
+            is_default=not _dashboards(request).filter(owner=request.user).exists(),
         )
     except IntegrityError:
         # The exists() check above is not a lock. A double-clicked Create wins
@@ -91,7 +95,7 @@ def dashboard_detail(request, dashboard_id):
     Editing is owner-only — a 404 for a stranger's dashboard, a 403 when a
     non-owner writes to a shared one.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
+    board = _dashboards(request).filter(id=dashboard_id).first()
     if board is None:
         return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
     if board.owner_id != request.user.id and not board.shared:
@@ -121,7 +125,8 @@ def dashboard_detail(request, dashboard_id):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             clash = (
-                Dashboard.objects.filter(owner=request.user, name=name)
+                _dashboards(request)
+                .filter(owner=request.user, name=name)
                 .exclude(pk=board.pk)
                 .exists()
             )
@@ -151,7 +156,7 @@ def layout_update(request, dashboard_id):
     An unknown ``kind`` is a 400 naming it; ``w``/``h`` are clamped to the
     registry's minimums and to the grid width.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
+    board = _dashboards(request).filter(id=dashboard_id).first()
     if board is None or (board.owner_id != request.user.id and not board.shared):
         return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
     if board.owner_id != request.user.id:
@@ -254,7 +259,7 @@ def layout_update(request, dashboard_id):
 @api_view(["POST"])
 @permission_classes([IsStaffRole])
 def dashboard_share(request, dashboard_id):
-    """Share a dashboard with everyone on the instance, or stop sharing it.
+    """Share a dashboard with all staff of its organization, or stop sharing it.
 
     Body: ``{"shared": true}`` or ``{"shared": false}``.
 
@@ -262,7 +267,7 @@ def dashboard_share(request, dashboard_id):
     rules in dashboard_detail and layout_update already enforce that, and this
     endpoint deliberately does not relax them.
     """
-    board = Dashboard.objects.filter(id=dashboard_id).first()
+    board = _dashboards(request).filter(id=dashboard_id).first()
     if board is None or (board.owner_id != request.user.id and not board.shared):
         return Response({"error": "not found"}, status=status.HTTP_404_NOT_FOUND)
     if board.owner_id != request.user.id:
@@ -294,7 +299,7 @@ def widget_data_view(request, kind):
             {"error": f"unknown widget kind: {kind!r}"}, status=status.HTTP_404_NOT_FOUND
         )
     raw = {key: request.query_params.get(key) for key in request.query_params}
-    return Response(widget_data(kind, raw, request.user))
+    return Response(widget_data(kind, raw, request.user, request.organization))
 
 
 @api_view(["GET"])
@@ -335,7 +340,8 @@ def saved_view_options(request):
     """
     from apps.tickets.models import SavedView
 
-    views = SavedView.objects.filter(Q(owner=request.user) | Q(is_shared=True)).order_by("name")
+    own = SavedView.objects.for_org(request.organization)
+    views = own.filter(Q(owner=request.user) | Q(is_shared=True)).order_by("name")
     return Response([[0, "All open tickets"]] + [[v.pk, v.name] for v in views])
 
 
@@ -350,7 +356,8 @@ def project_options(request):
     """
     from apps.projects.models import Project
 
-    projects = Project.objects.filter(is_archived=False).order_by("key")
+    own = Project.objects.for_org(request.organization)
+    projects = own.filter(is_archived=False).order_by("key")
     return Response([["", "Pick a project"]] + [[p.key, f"{p.key} — {p.name}"] for p in projects])
 
 
@@ -368,7 +375,7 @@ def report_card_options(request):
     from apps.reports.widgets import REPORT_WIDGETS
 
     options = []
-    for report in visible_reports(request.user).order_by("name"):
+    for report in visible_reports(request.user, request.organization).order_by("name"):
         for i, card in enumerate(report.widgets):
             title = card.get("title") or REPORT_WIDGETS[card["kind"]]["title"]
             options.append([f"{report.id}:{i}", f"{report.name} — {title}"])

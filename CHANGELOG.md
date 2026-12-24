@@ -72,6 +72,12 @@
 - Staff can work in several organizations and switch between them from the sidebar.
   They see one organization's tickets at a time; a customer only ever sees their
   own. Add people to an organization in the admin. (#16)
+- Each organization has its own settings, ticket numbers, API keys, reports,
+  wiki, items and projects. An API key works only in its own organization.
+- Customers of an organization open it at `/o/<slug>/`. It can also have its own
+  domain: set it in the admin, add it to `JACKIL_ALLOWED_HOSTS` and point its
+  DNS at Jackil. Civil and SAML sign-in need that domain registered with the
+  identity provider too. Plain addresses keep working. (#16)
 
 - **Webhook deliveries are signed.** Each webhook has a secret, encrypted in the
   database, and the migration gives one to every existing webhook. Receivers

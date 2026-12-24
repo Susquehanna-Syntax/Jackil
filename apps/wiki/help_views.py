@@ -14,15 +14,16 @@ from .markdown import render as render_markdown
 from .models import Page
 
 
-def _published():
-    return Page.objects.filter(is_published_to_help_center=True)
+def _published(request):
+    own = Page.objects.for_org(request.organization)
+    return own.filter(is_published_to_help_center=True)
 
 
-def _visible_to(user):
+def _visible_to(request):
     """Everything published; staff additionally see the internal pages."""
-    if getattr(user, "role", None) in ("agent", "admin"):
-        return Page.objects.all()
-    return _published()
+    if getattr(request.user, "role", None) in ("agent", "admin"):
+        return Page.objects.for_org(request.organization)
+    return _published(request)
 
 
 @login_required
@@ -36,7 +37,7 @@ def home(request):
         return to_portal
     query = request.GET.get("q", "").strip()
     if query:
-        results = _visible_to(request.user).filter(
+        results = _visible_to(request).filter(
             Q(title__icontains=query) | Q(summary__icontains=query) | Q(body__icontains=query)
         )[:50]
         ctx = {
@@ -54,7 +55,7 @@ def home(request):
 
 @login_required
 def article(request, slug):
-    page = get_object_or_404(_published().select_related("space", "author"), slug=slug)
+    page = get_object_or_404(_published(request).select_related("space", "author"), slug=slug)
     Page.objects.filter(pk=page.pk).update(views=F("views") + 1)
     ancestors = [each for each in page.ancestors() if each.is_published_to_help_center]
     children = page.children.filter(is_published_to_help_center=True).order_by(
@@ -67,7 +68,9 @@ def article(request, slug):
             "page": page,
             "space": page.space,
             "ancestors": ancestors,
-            "html": render_markdown(page.body, user=request.user),
+            "html": render_markdown(
+                page.body, user=request.user, organization=request.organization
+            ),
             "children": children,
         },
     )
@@ -76,7 +79,7 @@ def article(request, slug):
 @login_required
 def legacy(request, slug):
     """Old ``/help/<slug>/`` links: keep resolving, at the article's new URL."""
-    page = Page.objects.filter(slug=slug).first()
+    page = Page.objects.for_org(request.organization).filter(slug=slug).first()
     if page is None:
         raise Http404("No such page.")
     if page.is_published_to_help_center:

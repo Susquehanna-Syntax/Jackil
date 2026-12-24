@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from django.utils import timezone
 
+from apps.links.builtin import existing_pks
 from apps.links.registry import LinkTarget, Resolver, register_type
 
 from .models import Page
@@ -28,6 +29,9 @@ class PageResolver(Resolver):
         return {
             str(page.pk): _target(page) for page in self._visible(user).filter(pk__in=_numeric(ids))
         }
+
+    def existing(self, ids: list[str], reader) -> set[str]:
+        return existing_pks(Page, ids)
 
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         term = q.strip()
@@ -61,7 +65,7 @@ class PageResolver(Resolver):
 
     @staticmethod
     def _visible(user):
-        """Staff reach every page; everyone else only the published ones.
+        """Staff reach every page of their organizations; customers the published ones.
 
         Not can_view_items(): that one is about the Items register. Page
         visibility follows the same role test tickets use, and publication — what
@@ -69,8 +73,8 @@ class PageResolver(Resolver):
         to phase 02's views too: a customer reading a published page must not
         learn from its breadcrumbs which internal pages its author came from.
         """
-        pages = Page.objects.all()
-        if user is not None and getattr(user, "role", "") in ("admin", "agent"):
+        pages = Page.objects.for_user(user)
+        if getattr(user, "role", "") in ("admin", "agent"):
             return pages
         return pages.filter(is_published_to_help_center=True)
 

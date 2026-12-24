@@ -11,6 +11,7 @@ from apps.links.pruning import prune_links
 from apps.links.registry import _TYPES, LinkTarget, Resolver, register_type
 from apps.links.service import add_link
 from apps.projects import service
+from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket
 from apps.wiki.models import Page, Space
 from apps.wiki.service import needs_attention
@@ -27,7 +28,7 @@ class NeedsAttentionTests(TestCase):
         self.page = Page.objects.create(space=self.space, title="Mail runbook", author=self.agent)
 
     def attention_reasons(self):
-        return {p.pk: reason for p, reason in needs_attention(limit=50)}
+        return {p.pk: reason for p, reason in needs_attention(Organization.default(), limit=50)}
 
     def test_a_deleted_ticket_stops_counting_as_open_work_on_a_page(self):
         open_ticket = Ticket.objects.create(
@@ -61,11 +62,11 @@ class OpenTicketItemsTests(TestCase):
             title="Mail is down", description="body", created_by=self.agent
         )
         add_link(self.agent, ("item", str(self.item.pk)), ("ticket", str(ticket.pk)), "affects")
-        self.assertEqual(_open_ticket_item_ids(), {str(self.item.pk)})
+        self.assertEqual(_open_ticket_item_ids(Item.objects.all()), {str(self.item.pk)})
 
         ticket.delete()
 
-        self.assertEqual(_open_ticket_item_ids(), set())
+        self.assertEqual(_open_ticket_item_ids(Item.objects.all()), set())
 
 
 class DeletedEndTests(TestCase):

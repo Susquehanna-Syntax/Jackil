@@ -11,6 +11,7 @@ from apps.accounts.models import Department, User
 from apps.sla.models import BusinessSchedule, SLAPolicy, SLATarget
 from apps.sla.service import (
     applicable_policy,
+    applicable_schedule,
     applicable_target,
     apply_sla,
     pause_sla,
@@ -38,8 +39,8 @@ def _make_target(policy, priority="high", response=120, resolution=480):
 
 
 class SLAPolicyMatchingTests(TestCase):
-    """Policy resolution: organization+department, then organization, then
-    department, then the default policy."""
+    """Policy resolution: the department's, then the organization's, then the
+    organization's default."""
 
     def setUp(self):
         self.default = SLAPolicy.objects.get(is_default=True)
@@ -60,7 +61,6 @@ class SLAPolicyMatchingTests(TestCase):
     def test_org_and_department_policy_wins(self):
         org_dept = _make_policy("Acme Billing", organization=self.org, department=self.dept)
         _make_policy("Acme", organization=self.org)
-        _make_policy("Billing dept", department=self.dept)
         _make_target(self.default, response=120)
         _make_target(org_dept, response=15)
 
@@ -69,7 +69,7 @@ class SLAPolicyMatchingTests(TestCase):
         self.assertEqual(applicable_target(ticket).response_minutes, 15)
 
     def test_department_policy_wins_over_default(self):
-        dept_only = _make_policy("Billing dept", department=self.dept)
+        dept_only = _make_policy("Billing dept", organization=self.org, department=self.dept)
         _make_target(self.default, response=120)
         _make_target(dept_only, response=30)
 
@@ -79,16 +79,37 @@ class SLAPolicyMatchingTests(TestCase):
 
     def test_default_policy_used_when_no_match(self):
         _make_target(self.default, response=120)
-        inactive = _make_policy("Acme", organization=self.org, active=False)
+        inactive = _make_policy("Nights", active=False)
         _make_target(inactive, response=5)
+        nightshift = Department.objects.create(name="Nightshift")
+        for ticket in (self._ticket(), self._ticket(department=nightshift)):
+            self.assertEqual(applicable_policy(ticket), self.default)
+            self.assertEqual(applicable_target(ticket).response_minutes, 120)
 
-        # Same organization, but its only policy is inactive, so the default wins.
+    def test_each_organization_has_a_default_of_its_own(self):
+        _make_target(self.default, response=77)
         ticket = self._ticket(organization=self.org)
-        self.assertEqual(applicable_policy(ticket), self.default)
-        # A department with no policy at all also falls back to the default.
-        other = Department.objects.create(name="Nightshift", organization=self.org)
-        self.assertEqual(applicable_policy(self._ticket(department=other)), self.default)
-        self.assertEqual(applicable_target(ticket).response_minutes, 120)
+        own = applicable_policy(ticket)
+        self.assertEqual((own.organization, own.is_default), (self.org, True))
+        # It starts as a copy, and from then on neither changes the other.
+        self.assertEqual(applicable_target(ticket).response_minutes, 77)
+        self.assertEqual(set(own.targets.values_list("organization", flat=True)), {self.org.pk})
+        _make_target(own, response=5)
+        self.assertEqual(applicable_target(self._ticket()).response_minutes, 77)
+        self.assertEqual(applicable_policy(ticket), own)
+        self.assertEqual(SLAPolicy.objects.count(), 2)
+
+    def test_a_policy_never_covers_another_organization(self):
+        dept = Department.objects.create(name="Billing")
+        _make_policy("Ours", department=dept)
+        _make_policy("Everyone here")
+        ticket = self._ticket(organization=self.org, department=self.dept)
+        self.assertEqual(applicable_policy(ticket), SLAPolicy.default(self.org))
+
+    def test_a_schedule_never_covers_another_organization(self):
+        ours = BusinessSchedule.objects.create(name="Beta", organization=self.org)
+        self.assertEqual(applicable_schedule(self._ticket(organization=self.org)), ours)
+        self.assertNotEqual(applicable_schedule(self._ticket()), ours)
 
     def test_only_one_default_policy(self):
         self.assertEqual(SLAPolicy.objects.filter(is_default=True).count(), 1)
@@ -149,11 +170,11 @@ class SLAPolicyMatchingTests(TestCase):
         twin.full_clean()
 
     def test_a_default_with_a_scope_still_covers_everyone_else(self):
-        self.default.department = self.dept
+        self.default.department = Department.objects.create(name="Payroll")
         self.default.save()
-        by_org = _make_policy("Acme", organization=self.org)
         self.assertEqual(applicable_policy(self._ticket()), self.default)
-        self.assertEqual(applicable_policy(self._ticket(organization=self.org)), by_org)
+        whole = _make_policy("Acme")
+        self.assertEqual(applicable_policy(self._ticket()), whole)
 
     def test_moving_a_ticket_to_another_department_applies_its_policy(self):
         dept = Department.objects.create(name="Payroll")
@@ -234,6 +255,33 @@ class SLAPolicyMigrationTests(TransactionTestCase):
         self._migrate(self.PRE_POLICY)
         self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
         self.assertFalse(SLATarget.objects.filter(policy__isnull=True).exists())
+
+    def test_policies_without_an_organization_get_one(self):
+        shared = [("sla", "0007_sla_policies")]
+        self._migrate(shared)
+        old_apps = MigrationExecutor(connection).loader.project_state(shared).apps
+        OldPolicy = old_apps.get_model("sla", "SLAPolicy")
+        OldPolicy.objects.all().delete()
+        organizations = old_apps.get_model("tenancy", "Organization").objects
+        home = organizations.filter(is_default=True).first() or organizations.create(
+            name="Home", slug="home", ticket_key_prefix="HOM", is_default=True
+        )
+        acme = organizations.create(name="Acme", slug="acme", ticket_key_prefix="ACME")
+        desk = old_apps.get_model("accounts", "Department").objects.create(
+            name="Desk", organization=acme
+        )
+        OldPolicy.objects.create(name="Default", is_default=True)
+        OldPolicy.objects.create(name="Desk", department=desk)
+        OldPolicy.objects.create(name="Covers nothing")
+        self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+        self.assertEqual(
+            set(SLAPolicy.objects.values_list("name", "organization", "active")),
+            {
+                ("Default", home.pk, True),
+                ("Desk", acme.pk, True),
+                ("Covers nothing", home.pk, False),
+            },
+        )
 
 
 class SLAPolicyScheduleTests(TestCase):

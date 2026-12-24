@@ -38,7 +38,11 @@ def escalate(request, ticket_pk):
     title = request.POST.get("title", "").strip() or ticket.title
     title = title[: Issue._meta.get_field("title").max_length]
 
-    project = Project.objects.filter(key=project_key, is_archived=False).first()
+    project = (
+        Project.objects.for_org(request.organization)
+        .filter(key=project_key, is_archived=False)
+        .first()
+    )
     if project is None:
         messages.error(request, "Pick a project.")
         return redirect("tickets:ticket_detail", pk=ticket.pk)

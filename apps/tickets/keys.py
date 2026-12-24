@@ -1,17 +1,17 @@
 """Allocation of readable ticket keys (TKT-n), separate from the pk."""
 
-from django.conf import settings
 from django.db import transaction
 
 from .models import TicketKeyCounter
 
 
-def next_ticket_key(prefix=None):
-    """Reserve and return the next key for *prefix* (default settings)."""
-    if prefix is None:
-        prefix = settings.TICKET_KEY_PREFIX
+def next_ticket_key(organization):
+    """Reserve and return the next key of *organization*, under its own prefix."""
+    prefix = organization.ticket_key_prefix
     with transaction.atomic():
-        counter, _ = TicketKeyCounter.objects.select_for_update().get_or_create(prefix=prefix)
+        counter, _ = TicketKeyCounter.objects.select_for_update().get_or_create(
+            organization=organization, prefix=prefix
+        )
         number = counter.next_number
         counter.next_number = number + 1
         counter.save(update_fields=["next_number"])

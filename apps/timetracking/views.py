@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -119,7 +120,11 @@ def timer_start(request, ticket_pk):
 @require_POST
 def timer_stop(request, entry_pk):
     _require_feature()
-    entry = get_object_or_404(TimeEntry.objects.select_related("ticket"), pk=entry_pk)
+    # One's own timer can be stopped from any organization; others' only in one's own.
+    reachable = Q(user=request.user) | Q(ticket__organization__in=request.organizations)
+    entry = get_object_or_404(
+        TimeEntry.objects.select_related("ticket").filter(reachable), pk=entry_pk
+    )
     if not permissions.can_run_timer(request.user, entry):
         raise PermissionDenied
     ticket_pk = entry.ticket_id

@@ -534,6 +534,7 @@ docker compose exec web python manage.py createsuperuser</pre></div>
       <div class="prose">
         <h3>Behind a reverse proxy</h3>
         <p>Terminate TLS at a proxy and forward to port 8000. Three settings must agree with the address people use: <code>JACKIL_ALLOWED_HOSTS</code> (the bare host name), <code>CSRF_TRUSTED_ORIGINS</code> (with <code>https://</code>) and <code>SITE_URL</code>. Pass the original <code>Host</code> header through, send <code>X-Forwarded-Proto</code>, set <code>JACKIL_TRUST_PROXY=1</code>, and allow request bodies at least as large as <code>MAX_ATTACHMENT_SIZE</code>.</p>
+        <p>An organization can have its own address. Its customers can always use <code>/o/&lt;slug&gt;/</code>. For a domain of its own, set <em>Custom domain</em> on the organization in the admin, add the name to <code>JACKIL_ALLOWED_HOSTS</code>, add it with <code>https://</code> to <code>CSRF_TRUSTED_ORIGINS</code>, and point its DNS at the same proxy. Civil and SAML sign-in work there only after you register that address with the identity provider.</p>
       </div>
       <div class="code-block"><span class="code-label">Caddyfile</span><pre>help.acme.com {
     request_body {

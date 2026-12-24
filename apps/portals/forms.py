@@ -4,6 +4,8 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_slug
 
+from apps.tenancy.forms import TenantFormMixin
+
 from .models import RESERVED_SLUGS, Portal
 from .service import form_choices
 
@@ -25,7 +27,7 @@ def parse_status_pages(raw):
     return slugs
 
 
-class PortalForm(forms.ModelForm):
+class PortalForm(TenantFormMixin, forms.ModelForm):
     request_forms = forms.MultipleChoiceField(
         label="Request forms",
         required=False,
@@ -70,7 +72,7 @@ class PortalForm(forms.ModelForm):
 
     def __init__(self, *args, styling=False, **kwargs):
         super().__init__(*args, **kwargs)
-        choices = form_choices()
+        choices = form_choices(self.instance.organization)
         self.fields["request_forms"].choices = choices
         self.fields["is_published"].label = "Published"
         self.fields["is_default"].label = "Default portal"

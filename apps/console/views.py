@@ -11,12 +11,17 @@ from .decorators import admin_required
 from .forms import InboxForm
 
 
+def _own(request, model):
+    """The rows of *model* this page may touch: the current organization's."""
+    return model.objects.for_org(request.organization)
+
+
 @admin_required
 def settings_home(request):
     ctx = {
-        "inbox_count": Inbox.objects.count(),
-        "active_inbox_count": Inbox.objects.filter(active=True).count(),
-        "default_inbox": Inbox.get_default(),
+        "inbox_count": _own(request, Inbox).count(),
+        "active_inbox_count": _own(request, Inbox).filter(active=True).count(),
+        "default_inbox": Inbox.get_default(request.organization),
         "section": "home",
     }
     return render(request, "console/settings_home.html", ctx)
@@ -24,7 +29,7 @@ def settings_home(request):
 
 @admin_required
 def inbox_list(request):
-    ctx = {"inboxes": Inbox.objects.all(), "section": "email"}
+    ctx = {"inboxes": _own(request, Inbox), "section": "email"}
     return render(request, "console/inbox_list.html", ctx)
 
 
@@ -35,26 +40,26 @@ def inbox_create(request):
 
 @admin_required
 def inbox_edit(request, pk):
-    return _inbox_form(request, get_object_or_404(Inbox, pk=pk))
+    return _inbox_form(request, get_object_or_404(_own(request, Inbox), pk=pk))
 
 
 def _inbox_form(request, inbox):
     if request.method == "POST":
-        form = InboxForm(request.POST, instance=inbox)
+        form = InboxForm(request.POST, instance=inbox, organization=request.organization)
         if form.is_valid():
             obj = form.save()
             _enforce_single_default(obj)
             messages.success(request, f"Inbox “{obj.name}” saved.")
             return redirect("console:inbox_list")
     else:
-        form = InboxForm(instance=inbox)
+        form = InboxForm(instance=inbox, organization=request.organization)
     ctx = {"form": form, "inbox": inbox, "section": "email"}
     return render(request, "console/inbox_form.html", ctx)
 
 
 @admin_required
 def inbox_delete(request, pk):
-    inbox = get_object_or_404(Inbox, pk=pk)
+    inbox = get_object_or_404(_own(request, Inbox), pk=pk)
     if request.method == "POST":
         name = inbox.name
         inbox.delete()
@@ -66,9 +71,10 @@ def inbox_delete(request, pk):
 
 
 def _enforce_single_default(inbox):
-    """Only one inbox may be the default."""
+    """Only one inbox of an organization may be the default."""
     if inbox.is_default:
-        Inbox.objects.exclude(pk=inbox.pk).filter(is_default=True).update(is_default=False)
+        others = Inbox.objects.for_org(inbox.organization).exclude(pk=inbox.pk)
+        others.filter(is_default=True).update(is_default=False)
 
 
 @admin_required
@@ -76,7 +82,7 @@ def sla_policy_list(request):
     from apps.sla.models import SLAPolicy
 
     ctx = {
-        "policies": SLAPolicy.objects.select_related("organization", "department"),
+        "policies": _own(request, SLAPolicy).select_related("department"),
         "section": "sla",
     }
     return render(request, "console/sla_policy_list.html", ctx)
@@ -91,7 +97,7 @@ def sla_policy_create(request):
 def sla_policy_edit(request, pk):
     from apps.sla.models import SLAPolicy
 
-    return _sla_policy_form(request, get_object_or_404(SLAPolicy, pk=pk))
+    return _sla_policy_form(request, get_object_or_404(_own(request, SLAPolicy), pk=pk))
 
 
 @admin_required
@@ -99,7 +105,7 @@ def sla_policy_edit(request, pk):
 def sla_policy_delete(request, pk):
     from apps.sla.models import SLAPolicy
 
-    policy = get_object_or_404(SLAPolicy, pk=pk)
+    policy = get_object_or_404(_own(request, SLAPolicy), pk=pk)
     if policy.is_default:
         messages.error(request, "The default policy cannot be deleted.")
     else:
@@ -115,10 +121,10 @@ def _sla_policy_form(request, policy):
 
     form_class = sla_policy_form_class()
     if request.method == "POST":
-        form = form_class(request.POST, instance=policy)
+        form = form_class(request.POST, instance=policy, organization=request.organization)
         if form.is_valid():
             # Read first: saving a new default takes the old one's place.
-            default = SLAPolicy.default()
+            default = SLAPolicy.default(request.organization)
             with transaction.atomic():
                 obj = form.save()
                 if policy is None:
@@ -126,7 +132,7 @@ def _sla_policy_form(request, policy):
             messages.success(request, f"Policy “{obj.name}” saved.")
             return redirect("console:sla_policy_list")
     else:
-        form = form_class(instance=policy)
+        form = form_class(instance=policy, organization=request.organization)
     ctx = {"form": form, "policy": policy, "section": "sla"}
     return render(request, "console/sla_policy_form.html", ctx)
 
@@ -135,11 +141,16 @@ def _sla_policy_form(request, policy):
 def sla_settings(request, pk=None):
     from apps.sla.models import WEEKDAYS, BusinessSchedule, SlaCheckStatus, SLAPolicy
 
-    policy = get_object_or_404(SLAPolicy, pk=pk) if pk else SLAPolicy.default()
+    if pk:
+        policy = get_object_or_404(_own(request, SLAPolicy), pk=pk)
+    else:
+        policy = SLAPolicy.default(request.organization)
     targets = list(policy.targets.all())
-    schedule = BusinessSchedule.active()
+    schedule = BusinessSchedule.active(request.organization)
     if schedule is None:
-        schedule = BusinessSchedule.objects.create(name="Default schedule")
+        schedule = BusinessSchedule.objects.create(
+            name="Default schedule", organization=request.organization
+        )
 
     if request.method == "POST":
         for target in targets:
@@ -191,9 +202,9 @@ def automation_home(request):
     from apps.automation.models import AssignmentGroup, AutomationRule, Macro
 
     ctx = {
-        "rules": AutomationRule.objects.all(),
-        "groups": AssignmentGroup.objects.all(),
-        "macros": Macro.objects.all(),
+        "rules": _own(request, AutomationRule),
+        "groups": _own(request, AssignmentGroup),
+        "macros": _own(request, Macro),
         "section": "automation",
     }
     return render(request, "console/automation_home.html", ctx)
@@ -208,7 +219,7 @@ def group_create(request):
 def group_edit(request, pk):
     from apps.automation.models import AssignmentGroup
 
-    return _group_form(request, get_object_or_404(AssignmentGroup, pk=pk))
+    return _group_form(request, get_object_or_404(_own(request, AssignmentGroup), pk=pk))
 
 
 def _group_form(request, group):
@@ -216,13 +227,13 @@ def _group_form(request, group):
 
     GroupForm = assignment_group_form_class()
     if request.method == "POST":
-        form = GroupForm(request.POST, instance=group)
+        form = GroupForm(request.POST, instance=group, organization=request.organization)
         if form.is_valid():
             obj = form.save()
             messages.success(request, f"Assignment group “{obj.name}” saved.")
             return redirect("console:automation_home")
     else:
-        form = GroupForm(instance=group)
+        form = GroupForm(instance=group, organization=request.organization)
     ctx = {"form": form, "group": group, "section": "automation"}
     return render(request, "console/group_form.html", ctx)
 
@@ -236,7 +247,7 @@ def macro_create(request):
 def macro_edit(request, pk):
     from apps.automation.models import Macro
 
-    return _macro_form(request, get_object_or_404(Macro, pk=pk))
+    return _macro_form(request, get_object_or_404(_own(request, Macro), pk=pk))
 
 
 def _macro_form(request, macro):
@@ -244,7 +255,7 @@ def _macro_form(request, macro):
 
     MacroForm = macro_form_class()
     if request.method == "POST":
-        form = MacroForm(request.POST, instance=macro)
+        form = MacroForm(request.POST, instance=macro, organization=request.organization)
         if form.is_valid():
             obj = form.save(commit=False)
             if obj.created_by_id is None:
@@ -253,7 +264,7 @@ def _macro_form(request, macro):
             messages.success(request, f"Macro “{obj.name}” saved.")
             return redirect("console:automation_home")
     else:
-        form = MacroForm(instance=macro)
+        form = MacroForm(instance=macro, organization=request.organization)
     return render(
         request, "console/macro_form.html", {"form": form, "macro": macro, "section": "automation"}
     )
@@ -263,7 +274,7 @@ def _macro_form(request, macro):
 def macro_delete(request, pk):
     from apps.automation.models import Macro
 
-    macro = get_object_or_404(Macro, pk=pk)
+    macro = get_object_or_404(_own(request, Macro), pk=pk)
     if request.method == "POST":
         macro.delete()
         messages.success(request, "Macro deleted.")
@@ -282,7 +293,7 @@ def rule_create(request):
 def rule_edit(request, pk):
     from apps.automation.models import AutomationRule
 
-    return _rule_form(request, get_object_or_404(AutomationRule, pk=pk))
+    return _rule_form(request, get_object_or_404(_own(request, AutomationRule), pk=pk))
 
 
 def _parse_rule_post(request):
@@ -314,7 +325,7 @@ def _rule_form(request, rule):
         order = request.POST.get("order", "0")
         if name:
             if rule is None:
-                rule = AutomationRule()
+                rule = AutomationRule(organization=request.organization)
             rule.name = name
             rule.trigger = trigger
             rule.is_active = is_active
@@ -334,7 +345,7 @@ def _rule_form(request, rule):
         "condition_fields": CONDITION_FIELDS,
         "action_types": ACTION_TYPES,
         "triggers": AutomationRule.TRIGGER_CHOICES,
-        "groups": AssignmentGroup.objects.all(),
+        "groups": _own(request, AssignmentGroup),
         "section": "automation",
     }
     return render(request, "console/rule_form.html", ctx)
@@ -344,7 +355,7 @@ def _rule_form(request, rule):
 def rule_delete(request, pk):
     from apps.automation.models import AutomationRule
 
-    rule = get_object_or_404(AutomationRule, pk=pk)
+    rule = get_object_or_404(_own(request, AutomationRule), pk=pk)
     if request.method == "POST":
         rule.delete()
         messages.success(request, "Rule deleted.")
@@ -362,8 +373,8 @@ def api_home(request):
     from apps.api.models import ApiKey, Webhook
 
     ctx = {
-        "keys": ApiKey.objects.select_related("user"),
-        "webhooks": Webhook.objects.defer("secret"),
+        "keys": _own(request, ApiKey).select_related("user"),
+        "webhooks": _own(request, Webhook).defer("secret"),
         "new_key": request.session.pop("new_api_key", None),
         "new_secret": request.session.pop("new_webhook_secret", None),
         "section": "api",
@@ -377,7 +388,7 @@ def key_create(request):
 
     if request.method == "POST":
         name = request.POST.get("name", "").strip() or "API key"
-        key = ApiKey.objects.create(name=name, user=request.user)
+        key = ApiKey.objects.create(name=name, user=request.user, organization=request.organization)
         request.session["new_api_key"] = key.raw_key
         messages.success(request, "API key created — copy it now, it won't be shown in full again.")
     return redirect("console:api_home")
@@ -388,7 +399,7 @@ def key_delete(request, pk):
     from apps.api.models import ApiKey
 
     if request.method == "POST":
-        ApiKey.objects.filter(pk=pk).delete()
+        get_object_or_404(_own(request, ApiKey), pk=pk).delete()
         messages.success(request, "API key revoked.")
     return redirect("console:api_home")
 
@@ -402,7 +413,7 @@ def webhook_create(request):
 def webhook_edit(request, pk):
     from apps.api.models import Webhook
 
-    webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
+    webhook = get_object_or_404(_own(request, Webhook).defer("secret"), pk=pk)
     return _webhook_form(request, webhook)
 
 
@@ -411,7 +422,7 @@ def _webhook_form(request, webhook):
 
     WebhookForm = webhook_form_class()
     if request.method == "POST":
-        form = WebhookForm(request.POST, instance=webhook)
+        form = WebhookForm(request.POST, instance=webhook, organization=request.organization)
         if form.is_valid():
             created = form.instance.pk is None
             saved = form.save()
@@ -425,7 +436,7 @@ def _webhook_form(request, webhook):
                 messages.success(request, "Webhook saved.")
             return redirect("console:api_home")
     else:
-        form = WebhookForm(instance=webhook)
+        form = WebhookForm(instance=webhook, organization=request.organization)
     return render(
         request, "console/webhook_form.html", {"form": form, "webhook": webhook, "section": "api"}
     )
@@ -437,7 +448,7 @@ def webhook_rotate_secret(request, pk):
     from apps.api.models import Webhook
 
     if request.method == "POST":
-        webhook = get_object_or_404(Webhook.objects.defer("secret"), pk=pk)
+        webhook = get_object_or_404(_own(request, Webhook).defer("secret"), pk=pk)
         webhook.secret = ""  # Webhook.save() mints the replacement token_urlsafe(32)
         webhook.save()
         request.session["new_webhook_secret"] = webhook.secret
@@ -450,7 +461,7 @@ def webhook_delete(request, pk):
     from apps.api.models import Webhook
 
     if request.method == "POST":
-        Webhook.objects.filter(pk=pk).delete()
+        get_object_or_404(_own(request, Webhook), pk=pk).delete()
         messages.success(request, "Webhook deleted.")
     return redirect("console:api_home")
 
@@ -463,8 +474,8 @@ def field_list(request):
     from apps.customfields.models import CustomField, RequestForm
 
     ctx = {
-        "fields": CustomField.objects.all(),
-        "forms_list": RequestForm.objects.all(),
+        "fields": _own(request, CustomField),
+        "forms_list": _own(request, RequestForm),
         "section": "forms",
     }
     return render(request, "console/field_list.html", ctx)
@@ -479,7 +490,7 @@ def field_create(request):
 def field_edit(request, pk):
     from apps.customfields.models import CustomField
 
-    return _field_form(request, get_object_or_404(CustomField, pk=pk))
+    return _field_form(request, get_object_or_404(_own(request, CustomField), pk=pk))
 
 
 def _field_form(request, field):
@@ -487,13 +498,13 @@ def _field_form(request, field):
 
     CustomFieldForm = customfield_form_class()
     if request.method == "POST":
-        form = CustomFieldForm(request.POST, instance=field)
+        form = CustomFieldForm(request.POST, instance=field, organization=request.organization)
         if form.is_valid():
             form.save()
             messages.success(request, "Custom field saved.")
             return redirect("console:field_list")
     else:
-        form = CustomFieldForm(instance=field)
+        form = CustomFieldForm(instance=field, organization=request.organization)
     return render(
         request, "console/field_form.html", {"form": form, "field": field, "section": "forms"}
     )
@@ -504,7 +515,7 @@ def field_delete(request, pk):
     from apps.customfields.models import CustomField, TicketFieldValue
 
     if request.method == "POST":
-        field = get_object_or_404(CustomField, pk=pk)
+        field = get_object_or_404(_own(request, CustomField), pk=pk)
         if TicketFieldValue.objects.filter(field=field).exists():
             # Deleting the field would take every ticket's answer with it.
             field.is_active = False
@@ -525,7 +536,7 @@ def reqform_create(request):
 def reqform_edit(request, pk):
     from apps.customfields.models import RequestForm
 
-    return _reqform_form(request, get_object_or_404(RequestForm, pk=pk))
+    return _reqform_form(request, get_object_or_404(_own(request, RequestForm), pk=pk))
 
 
 def _reqform_form(request, reqform):
@@ -535,18 +546,19 @@ def _reqform_form(request, reqform):
 
     RequestFormForm = requestform_form_class()
     if request.method == "POST":
-        form = RequestFormForm(request.POST, instance=reqform)
+        form = RequestFormForm(request.POST, instance=reqform, organization=request.organization)
         if form.is_valid():
             obj = form.save()
             # Rebuild the form's field set from checked custom fields.
             RequestFormField.objects.filter(form=obj).delete()
-            for i, field_id in enumerate(request.POST.getlist("form_fields")):
-                if field_id.isdigit():
-                    RequestFormField.objects.create(form=obj, field_id=int(field_id), order=i)
+            own = {str(pk) for pk in _own(request, CustomField).values_list("pk", flat=True)}
+            chosen = [pk for pk in request.POST.getlist("form_fields") if pk in own]
+            for i, field_id in enumerate(chosen):
+                RequestFormField.objects.create(form=obj, field_id=field_id, order=i)
             messages.success(request, f"Request form “{obj.name}” saved.")
             return redirect("console:field_list")
     else:
-        form = RequestFormForm(instance=reqform)
+        form = RequestFormForm(instance=reqform, organization=request.organization)
     selected_ids = list(reqform.fields.values_list("id", flat=True)) if reqform else []
     return render(
         request,
@@ -554,7 +566,7 @@ def _reqform_form(request, reqform):
         {
             "form": form,
             "reqform": reqform,
-            "all_fields": CustomField.objects.filter(is_active=True),
+            "all_fields": _own(request, CustomField).filter(is_active=True),
             "selected_ids": selected_ids,
             "section": "forms",
         },
@@ -566,6 +578,6 @@ def reqform_delete(request, pk):
     from apps.customfields.models import RequestForm
 
     if request.method == "POST":
-        RequestForm.objects.filter(pk=pk).delete()
+        get_object_or_404(_own(request, RequestForm), pk=pk).delete()
         messages.success(request, "Request form deleted.")
     return redirect("console:field_list")

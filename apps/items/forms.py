@@ -1,8 +1,7 @@
 from django import forms
 from django.utils.functional import cached_property
-from django.utils.text import slugify
 
-from apps.accounts.models import User
+from apps.tenancy.forms import TenantFormMixin
 from apps.vigil.devices import can_write_devices
 
 from .models import Item, ItemKind
@@ -12,7 +11,7 @@ MAX_KEY_LENGTH = 60
 MAX_VALUE_LENGTH = 300
 
 
-class ItemForm(forms.ModelForm):
+class ItemForm(TenantFormMixin, forms.ModelForm):
     attributes_text = forms.CharField(
         label="Attributes",
         required=False,
@@ -47,9 +46,7 @@ class ItemForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["owner"].queryset = User.objects.filter(role__in=["agent", "admin"]).order_by(
-            "username"
-        )
+        self.fields["owner"].queryset = self.fields["owner"].queryset.order_by("username")
         self.fields["owner"].required = False
         self.fields["department"].required = False
         if self.instance.pk:
@@ -100,7 +97,7 @@ def render_attributes(attributes: dict[str, str]) -> str:
     return "\n".join(f"{key}: {value}" for key, value in (attributes or {}).items())
 
 
-class ItemKindForm(forms.ModelForm):
+class ItemKindForm(TenantFormMixin, forms.ModelForm):
     DEVICE_TYPE_CHOICES = [
         ("", "Not a device"),
         ("router", "Router"),
@@ -143,12 +140,18 @@ class ItemKindForm(forms.ModelForm):
             attrs={"class": "form-select"}, choices=self.DEVICE_TYPE_CHOICES
         )
 
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        same = ItemKind.objects.for_org(self.instance.organization).filter(name=name)
+        if same.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("There is already a kind with that name.")
+        return name
+
     def save(self, commit=True):
         kind = super().save(commit=False)
-        if not kind.slug:
-            kind.slug = slugify(kind.name)[:70]
         highest = (
-            ItemKind.objects.exclude(pk=kind.pk)
+            ItemKind.objects.for_org(kind.organization)
+            .exclude(pk=kind.pk)
             .order_by("-order")
             .values_list("order", flat=True)
             .first()

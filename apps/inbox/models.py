@@ -2,6 +2,7 @@ from django.core.mail import get_connection
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 from config.crypto import EncryptedCharField
 
@@ -97,6 +98,8 @@ class Inbox(models.Model):
     poll_locked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
+    objects = TenantManager()
+
     class Meta:
         verbose_name_plural = "inboxes"
         ordering = ["-is_default", "name"]
@@ -114,8 +117,10 @@ class Inbox(models.Model):
         return self.imap_username or self.email_address
 
     @classmethod
-    def get_default(cls):
-        return cls.objects.filter(active=True).order_by("-is_default", "id").first()
+    def get_default(cls, organization):
+        """The inbox *organization* sends from when nothing else names one."""
+        own = cls.objects.for_org(organization)
+        return own.filter(active=True).order_by("-is_default", "id").first()
 
     def reply_to_address(self, ticket):
         """Plus-addressed reply token: support+t-<reply_token>@domain."""

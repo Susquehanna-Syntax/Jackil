@@ -117,12 +117,18 @@ Permission helpers live in `apps/tickets/permissions.py` (extracted from the
   `jackil` claim). A valid licence turns on the Business features (SAML,
   portal branding, CSV export, audit log, CSAT); without one Jackil is the
   full Community edition. `feature_enabled(slug)` is the only gate.
+- **Organizations** (`apps/tenancy`) — every tenant row belongs to one
+  organization. `CurrentOrganizationMiddleware` sets `request.organization`
+  from the address (`/o/<slug>/` or the organization's own domain), the
+  session, or the person's home; never from a parameter. Views read
+  `Model.objects.for_org(request.organization)`; links and chips, which follow
+  the reader, use `for_user(user)`. `apps/tenancy/tests/test_isolation.py`
+  fails for a URL nobody has classified.
 - **SAML** (`apps/saml`) — python3-saml, self-contained behind
   `feature_enabled("saml")` so it can move to a private package later.
 
 ## Non-goals
 
-- Multi-tenancy / multiple organizations in one install.
 - Monitoring, agents or remote actions on machines (owned by Vigil).
 - Real-time chat / websockets (email + threaded comments cover messaging).
 - Billing / payments.

@@ -18,7 +18,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import escape, mark_safe
 
-from apps.accounts.models import User
+from apps.tenancy.access import staff_of
 from apps.ui.live import render_live
 from apps.wiki.files import INLINE_IMAGE_TYPES, SAFE_HEADERS, sniff_image
 
@@ -64,6 +64,14 @@ def _staff_or_403(request):
         raise PermissionDenied
 
 
+def _spaces(request):
+    return Space.objects.for_org(request.organization)
+
+
+def _pages(request):
+    return Page.objects.for_org(request.organization)
+
+
 def _is_admin(request):
     return getattr(request.user, "role", None) == "admin"
 
@@ -92,9 +100,9 @@ def _tree(space, current=None):
     return mark_safe(html)
 
 
-def _people():
+def _people(request):
     """Who can own a page: the agents and admins."""
-    return User.objects.filter(role__in=("agent", "admin"), is_active=True).order_by("username")
+    return staff_of(request.organization).filter(is_active=True).order_by("username")
 
 
 def _parents_of(space, page):
@@ -108,7 +116,7 @@ def home(request):
     _staff_or_403(request)
     q = request.GET.get("q", "").strip()[:100]
     cards = []
-    for space in Space.objects.all():
+    for space in _spaces(request):
         pages = list(space.pages.order_by("-updated_at")[:CARD_PAGES])
         cards.append(
             {
@@ -121,9 +129,8 @@ def home(request):
     results = []
     if q:
         hits = (
-            Page.objects.filter(
-                Q(title__icontains=q) | Q(summary__icontains=q) | Q(body__icontains=q)
-            )
+            _pages(request)
+            .filter(Q(title__icontains=q) | Q(summary__icontains=q) | Q(body__icontains=q))
             .select_related("space")
             .order_by("-updated_at")[:SEARCH_LIMIT]
         )
@@ -131,10 +138,10 @@ def home(request):
     ctx = {
         "cards": cards,
         "space_count": len(cards),
-        "page_count": Page.objects.count(),
-        "public_count": Page.objects.filter(is_published_to_help_center=True).count(),
-        "recent": Page.objects.select_related("space", "updated_by").order_by("-updated_at")[:6],
-        "attention": needs_attention(),
+        "page_count": _pages(request).count(),
+        "public_count": _pages(request).filter(is_published_to_help_center=True).count(),
+        "recent": _pages(request).select_related("space", "updated_by").order_by("-updated_at")[:6],
+        "attention": needs_attention(request.organization),
         "can_manage_spaces": _is_admin(request),
         "q": q,
         "results": results,
@@ -146,7 +153,7 @@ def home(request):
 def all_pages(request):
     """Every space's page tree on one page: the wiki's table of contents."""
     _staff_or_403(request)
-    spaces = [{"space": space, "nodes": page_tree(space)} for space in Space.objects.all()]
+    spaces = [{"space": space, "nodes": page_tree(space)} for space in _spaces(request)]
     return render(request, "wiki/all_pages.html", {"spaces": spaces})
 
 
@@ -160,7 +167,9 @@ def space_create(request):
         if not name:
             messages.error(request, "A space needs a name.")
             return redirect("wiki:space_create")
-        space, created = Space.objects.get_or_create(name=name[:120])
+        space, created = Space.objects.get_or_create(
+            organization=request.organization, name=name[:120]
+        )
         if not created:
             messages.error(request, f"“{space.name}” already exists.")
             return redirect("wiki:space_detail", slug=space.slug)
@@ -178,11 +187,14 @@ def space_edit(request, slug):
     _staff_or_403(request)
     if not _is_admin(request):
         raise PermissionDenied
-    space = get_object_or_404(Space, slug=slug)
+    space = get_object_or_404(_spaces(request), slug=slug)
     if request.method == "POST":
         name = (request.POST.get("name") or "").strip()
         if not name:
             messages.error(request, "A space needs a name.")
+            return redirect("wiki:space_edit", slug=space.slug)
+        if _spaces(request).exclude(pk=space.pk).filter(name=name[:120]).exists():
+            messages.error(request, f"“{name[:120]}” already exists.")
             return redirect("wiki:space_edit", slug=space.slug)
         space.name = name[:120]
         space.description = (request.POST.get("description") or "").strip()[:300]
@@ -200,7 +212,7 @@ def space_edit(request, slug):
 @login_required
 def space_detail(request, slug):
     _staff_or_403(request)
-    space = get_object_or_404(Space, slug=slug)
+    space = get_object_or_404(_spaces(request), slug=slug)
     ctx = {
         "space": space,
         "tree": _tree(space),
@@ -212,7 +224,7 @@ def space_detail(request, slug):
 @login_required
 def page_detail(request, slug):
     _staff_or_403(request)
-    page = get_object_or_404(Page.objects.select_related("space", "updated_by"), slug=slug)
+    page = get_object_or_404(_pages(request).select_related("space", "updated_by"), slug=slug)
     Page.objects.filter(pk=page.pk).update(views=F("views") + 1)
 
     nodes = page_tree(page.space)
@@ -228,8 +240,8 @@ def page_detail(request, slug):
         "previous": previous,
         "next": following,
         "read_minutes": max(1, round(words / 200)),
-        "other_spaces": Space.objects.exclude(pk=page.space_id),
-        "html": render_markdown(page.body, user=request.user),
+        "other_spaces": _spaces(request).exclude(pk=page.space_id),
+        "html": render_markdown(page.body, user=request.user, organization=request.organization),
         "children": page.children.all().order_by("order", "title", "pk"),
         "attachments": page.attachments.all(),
         "can_delete": _is_admin(request),
@@ -262,21 +274,21 @@ def _read_post(request, page):
         errors["body"] = f"Bodies are limited to {MAX_BODY:,} characters."
 
     space_slug = (request.POST.get("space") or "").strip()
-    space = Space.objects.filter(slug=space_slug).first()
+    space = _spaces(request).filter(slug=space_slug).first()
     if space is None:
         errors["space"] = "Pick the space this page lives in."
 
     parent_slug = (request.POST.get("parent") or "").strip()
     parent = None
     if parent_slug:
-        parent = Page.objects.filter(slug=parent_slug).first()
+        parent = _pages(request).filter(slug=parent_slug).first()
         if parent is None:
             errors["parent"] = "That parent page does not exist."
 
     owner_id = (request.POST.get("owner") or "").strip()
     owner = None
     if owner_id:
-        owner = _people().filter(pk=owner_id).first() if owner_id.isdigit() else None
+        owner = _people(request).filter(pk=owner_id).first() if owner_id.isdigit() else None
         if owner is None:
             errors["owner"] = "Pick someone on the team, or nobody."
 
@@ -299,14 +311,16 @@ def _editor_context(request, page, *, errors, submit_label, is_new):
     return {
         "page": page,
         "space": page.space,
-        "spaces": Space.objects.all(),
+        "spaces": _spaces(request),
         "parents": _parents_of(page.space, page),
-        "people": _people(),
+        "people": _people(request),
         "templates": PageTemplate.objects.all(),
         "errors": errors,
         "submit_label": submit_label,
         "is_new": is_new,
-        "preview_html": "" if is_new else render_markdown(page.body, user=request.user),
+        "preview_html": ""
+        if is_new
+        else render_markdown(page.body, user=request.user, organization=request.organization),
     }
 
 
@@ -332,13 +346,13 @@ def page_new(request):
         messages.success(request, f"Page “{page.title}” created.")
         return redirect(page.get_absolute_url())
 
-    space = Space.objects.filter(slug=request.GET.get("space", "")).first()
+    space = _spaces(request).filter(slug=request.GET.get("space", "")).first()
     if space is None:
-        space = Space.objects.first()
+        space = _spaces(request).first()
     parent_slug = request.GET.get("parent", "")
     parent = None
     if space is not None and parent_slug:
-        parent = Page.objects.filter(space=space, slug=parent_slug).first()
+        parent = _pages(request).filter(space=space, slug=parent_slug).first()
 
     template_id = request.GET.get("template", "")
     template_pk = int(template_id) if template_id.isdigit() else None
@@ -363,7 +377,7 @@ def page_new(request):
 @login_required
 def page_edit(request, slug):
     _staff_or_403(request)
-    page = get_object_or_404(Page, slug=slug)
+    page = get_object_or_404(_pages(request), slug=slug)
     if request.method == "POST":
         was_parent = page.parent_id
         was_space = page.space_id
@@ -401,7 +415,7 @@ def page_edit(request, slug):
 @login_required
 def page_history(request, slug):
     _staff_or_403(request)
-    page = get_object_or_404(Page, slug=slug)
+    page = get_object_or_404(_pages(request), slug=slug)
     return render(
         request,
         "wiki/page_history.html",
@@ -412,7 +426,7 @@ def page_history(request, slug):
 @login_required
 def page_version(request, slug, number):
     _staff_or_403(request)
-    page = get_object_or_404(Page, slug=slug)
+    page = get_object_or_404(_pages(request), slug=slug)
     version = get_object_or_404(page.versions.select_related("author"), number=number)
     return render(
         request,
@@ -420,7 +434,9 @@ def page_version(request, slug, number):
         {
             "page": page,
             "version": version,
-            "html": render_markdown(version.body, user=request.user),
+            "html": render_markdown(
+                version.body, user=request.user, organization=request.organization
+            ),
         },
     )
 
@@ -443,7 +459,7 @@ def _diff_lines(old_body: str, new_body: str) -> list[tuple[str, str]]:
 @login_required
 def page_diff(request, slug):
     _staff_or_403(request)
-    page = get_object_or_404(Page, slug=slug)
+    page = get_object_or_404(_pages(request), slug=slug)
 
     def wanted(name):
         raw = request.GET.get(name, "")
@@ -472,7 +488,7 @@ def page_diff(request, slug):
 @login_required
 def page_restore(request, slug, number):
     _staff_or_403(request)
-    page = get_object_or_404(Page, slug=slug)
+    page = get_object_or_404(_pages(request), slug=slug)
     version = get_object_or_404(page.versions, number=number)
     if request.method == "POST":
         page.title = version.title
@@ -488,14 +504,14 @@ def page_restore(request, slug, number):
 @login_required
 def page_move(request, slug):
     _staff_or_403(request)
-    page = get_object_or_404(Page.objects.select_related("space"), slug=slug)
+    page = get_object_or_404(_pages(request).select_related("space"), slug=slug)
     if request.method != "POST":
         return redirect(page.get_absolute_url())
 
     parent_slug = (request.POST.get("parent") or "").strip()
     parent = None
     if parent_slug:
-        parent = Page.objects.filter(space=page.space, slug=parent_slug).first()
+        parent = _pages(request).filter(space=page.space, slug=parent_slug).first()
         if parent is None:
             messages.error(request, "That parent page is not in this space.")
             return redirect(page.get_absolute_url())
@@ -526,7 +542,7 @@ def page_delete(request, slug):
     _staff_or_403(request)
     if not _is_admin(request):
         raise PermissionDenied
-    page = get_object_or_404(Page.objects.select_related("space"), slug=slug)
+    page = get_object_or_404(_pages(request).select_related("space"), slug=slug)
     if request.method == "POST":
         space_slug = page.space.slug
         title = page.title
@@ -662,7 +678,9 @@ def preview(request):
     if len(body) > MAX_BODY:
         return JsonResponse({"error": "That page is too long to preview."}, status=413)
 
-    return JsonResponse({"html": render_markdown(body, user=request.user)})
+    return JsonResponse(
+        {"html": render_markdown(body, user=request.user, organization=request.organization)}
+    )
 
 
 @login_required
@@ -671,7 +689,7 @@ def page_attach(request, slug):
     _staff_or_403(request)
     if request.method != "POST":
         return HttpResponseBadRequest("POST required")
-    page = get_object_or_404(Page.objects.select_related("space"), slug=slug)
+    page = get_object_or_404(_pages(request).select_related("space"), slug=slug)
 
     # Nothing is saved unless every file fits: half an upload is worse than none.
     limit = _max_attachment_size()
@@ -699,7 +717,9 @@ def page_attach(request, slug):
 def attachment_download(request, pk):
     """The file itself: images inline so previews can point at them here."""
     _staff_or_403(request)
-    attachment = get_object_or_404(PageAttachment, pk=pk)
+    attachment = get_object_or_404(
+        PageAttachment, pk=pk, page__space__organization=request.organization
+    )
     try:
         handle = attachment.file.open("rb")
     except FileNotFoundError as exc:

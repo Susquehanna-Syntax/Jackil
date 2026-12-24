@@ -25,6 +25,11 @@ class Resolver:
         """Targets for the ids this user may see. Missing or hidden ids are absent."""
         raise NotImplementedError
 
+    def existing(self, ids: list[str], reader) -> set[str]:
+        """Which ids still name an object, whoever may see it. What an admin gets
+        back is right only for a type no organization owns; the others override."""
+        return set(self.resolve(ids, reader))
+
     def search(self, q: str, user, limit: int) -> list[LinkTarget]:
         raise NotImplementedError
 

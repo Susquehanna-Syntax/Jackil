@@ -18,6 +18,7 @@ class AttributeLimitTests(TestCase):
     def form(self, text):
         return ItemForm(
             {"name": "Edge probe", "kind": self.kind.pk, "attributes_text": text},
+            organization=self.kind.organization,
         )
 
     def errors(self, text):
@@ -58,10 +59,12 @@ class AttributeLimitTests(TestCase):
 
     def test_windows_line_endings_parse_like_unix_ones(self):
         unix = ItemForm(
-            {"name": "Edge probe", "kind": self.kind.pk, "attributes_text": "A: 1\nB: 2"}
+            {"name": "Edge probe", "kind": self.kind.pk, "attributes_text": "A: 1\nB: 2"},
+            organization=self.kind.organization,
         )
         windows = ItemForm(
-            {"name": "Edge probe", "kind": self.kind.pk, "attributes_text": "A: 1\r\nB: 2"}
+            {"name": "Edge probe", "kind": self.kind.pk, "attributes_text": "A: 1\r\nB: 2"},
+            organization=self.kind.organization,
         )
         self.assertTrue(unix.is_valid(), unix.errors)
         self.assertTrue(windows.is_valid(), windows.errors)
@@ -77,7 +80,10 @@ class AttributeLimitTests(TestCase):
 class ItemWithoutOptionalFieldsTests(TestCase):
     def test_item_can_be_created_without_owner_department_or_warranty(self):
         kind = ItemKind.objects.get(name="Server")
-        form = ItemForm({"name": "Bare asset", "kind": kind.pk, "attributes_text": ""})
+        form = ItemForm(
+            {"name": "Bare asset", "kind": kind.pk, "attributes_text": ""},
+            organization=kind.organization,
+        )
         self.assertTrue(form.is_valid(), form.errors)
         item = form.save()
         self.assertIsNone(item.owner)

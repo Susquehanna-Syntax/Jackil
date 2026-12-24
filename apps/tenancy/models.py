@@ -1,6 +1,17 @@
+import re
+from urllib.parse import urlsplit
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+
+#: The instance's own address, which belongs to no single organization.
+MAIN_DOMAIN = urlsplit(settings.SITE_URL).hostname
+
+DOMAIN_RE = re.compile(
+    r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+)
 
 
 def default_organization_id():
@@ -18,8 +29,16 @@ class Organization(models.Model):
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=60, unique=True)
     ticket_key_prefix = models.CharField(max_length=10)
-    #: Optional customer-facing domain for this org's portals (phase 16.5).
-    custom_domain = models.CharField(max_length=253, unique=True, null=True, blank=True)
+    custom_domain = models.CharField(
+        max_length=253,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text=(
+            "The organization's own address, such as help.acme.com. Also list it in "
+            "JACKIL_ALLOWED_HOSTS and point its DNS here."
+        ),
+    )
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -37,6 +56,19 @@ class Organization(models.Model):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        self.custom_domain = (self.custom_domain or "").strip().rstrip(".").lower() or None
+        if self.custom_domain and not DOMAIN_RE.fullmatch(self.custom_domain):
+            raise ValidationError({"custom_domain": "Enter only the name, such as help.acme.com."})
+        if self.custom_domain and self.custom_domain == MAIN_DOMAIN:
+            raise ValidationError({"custom_domain": "This is the address of Jackil itself."})
+        # Mail is matched to tickets by "[TKT-12]", so the prefix has to look like one.
+        if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", self.ticket_key_prefix or ""):
+            raise ValidationError(
+                {"ticket_key_prefix": "Use 2 to 10 capital letters or digits, a letter first."}
+            )
 
     @classmethod
     def default(cls):

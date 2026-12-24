@@ -1,3 +1,5 @@
+from django.db.models import Q
+
 from .models import Notification
 
 
@@ -37,3 +39,10 @@ def notify_ticket_participants(ticket, verb, actor=None, exclude=None):
             continue
         seen.add(r.pk)
         notify(r, verb, actor=actor, ticket=ticket)
+
+
+def visible_notes(request):
+    """The person's notifications, without those of organizations they left."""
+    return request.user.notifications.filter(
+        Q(ticket=None) | Q(ticket__organization__in=request.organizations)
+    )

@@ -160,7 +160,7 @@ class RegistryTests(TestCase):
             "size",
             "group",
         }
-        optional = {"source", "needs", "money"}
+        optional = {"source", "needs", "money", "per_person"}
         for kind, entry in REPORT_WIDGETS.items():
             with self.subTest(kind=kind):
                 extra = set(entry) - keys
@@ -344,7 +344,9 @@ class AgentPerformanceTests(ReportTestCase):
         )
         User.objects.create_user("Zed", "zed@x.com", "pw", role="agent")
 
-        rows = agent_performance(Ticket.objects.all(), self.start, TODAY)
+        rows = agent_performance(
+            Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+        )
         by_name = {row["name"]: row for row in rows}
         self.assertEqual(by_name["agent"]["resolved"], 2)
         self.assertEqual(by_name["agent"]["median_hours"], 6.0)
@@ -354,7 +356,9 @@ class AgentPerformanceTests(ReportTestCase):
         self.assertEqual([row["name"] for row in rows], ["agent", "colleague", "Zed"])
 
     def test_avg_csat_none_without_ratings(self):
-        rows = agent_performance(Ticket.objects.all(), self.start, TODAY)
+        rows = agent_performance(
+            Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+        )
         self.assertTrue(rows)
         for row in rows:
             self.assertIsNone(row["avg_csat"])
@@ -365,19 +369,26 @@ class AgentPerformanceTests(ReportTestCase):
             TicketRating.objects.filter(ticket=rated).update(created_at=self.now)
 
         by_name = {
-            row["name"]: row for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+            row["name"]: row
+            for row in agent_performance(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
         }
         self.assertEqual(by_name["agent"]["avg_csat"], 4.5)
         self.assertIsNone(by_name["colleague"]["avg_csat"])
 
     def test_the_card_leaves_unmeasured_values_empty_and_needs_csat_for_scores(self):
         with patch("apps.reports.queries.feature_enabled", return_value=True):
-            labels, series = agent_performance_card(Ticket.objects.all(), self.start, TODAY)
+            labels, series = agent_performance_card(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
         values = dict(series)
         empty = [None] * len(labels)
         self.assertEqual((values["SLA met (%)"], values["Avg CSAT"]), (empty, empty))
         with patch("apps.reports.queries.feature_enabled", return_value=False):
-            _, series = agent_performance_card(Ticket.objects.all(), self.start, TODAY)
+            _, series = agent_performance_card(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
         self.assertNotIn("Avg CSAT", dict(series))
 
     def test_sla_met_percent_uses_service(self):
@@ -390,7 +401,10 @@ class AgentPerformanceTests(ReportTestCase):
         self.closed_ticket(title="no due", assigned_to=self.agent)
 
         by_name = {
-            row["name"]: row for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+            row["name"]: row
+            for row in agent_performance(
+                Ticket.objects.all(), self.start, TODAY, staff=staff_users(self.agent.organization)
+            )
         }
         self.assertEqual(by_name["agent"]["resolved"], 3)
         self.assertEqual(by_name["agent"]["sla_met_percent"], 50.0)
@@ -400,7 +414,12 @@ class AgentPerformanceTests(ReportTestCase):
         with patch("apps.reports.queries.resolution_status", return_value="met"):
             by_name = {
                 row["name"]: row
-                for row in agent_performance(Ticket.objects.all(), self.start, TODAY)
+                for row in agent_performance(
+                    Ticket.objects.all(),
+                    self.start,
+                    TODAY,
+                    staff=staff_users(self.agent.organization),
+                )
             }
         self.assertEqual(by_name["agent"]["sla_met_percent"], 100.0)
 
@@ -649,7 +668,7 @@ class CsvTests(ReportTestCase):
         self.assertEqual(len(lines), 1 + report.range_days)
         self.assertEqual(lines[-1], [TODAY.isoformat(), "1", "0"])
 
-        staff = list(staff_users())
+        staff = list(staff_users(self.agent.organization))
         rows = self.report([{"kind": "agent_load", "chart": "table"}])
         lines = list(csv.reader(csv_for(rows, 0, self.agent, today=TODAY).splitlines()))
         self.assertEqual(lines[0], ["Agent", "Open tickets"])
@@ -684,11 +703,13 @@ class ValidateReportTests(ReportTestCase):
         return payload
 
     def test_validate_report_accepts_a_good_payload(self):
-        self.assertEqual(validate_report(self.payload(), self.agent), [])
+        self.assertEqual(validate_report(self.payload(), self.agent, self.agent.organization), [])
 
     def test_validate_refuses_unknown_kind_bad_chart_bad_size_and_out_of_range(self):
         errors = validate_report(
-            self.payload(name="  ", range_days=8, widgets=[{"kind": "nope"}]), self.agent
+            self.payload(name="  ", range_days=8, widgets=[{"kind": "nope"}]),
+            self.agent,
+            self.agent.organization,
         )
         self.assertIn("Give the report a name.", errors)
         self.assertIn("Pick a range of 7, 14, 30, 90, 180 or 365 days.", errors)
@@ -704,6 +725,7 @@ class ValidateReportTests(ReportTestCase):
                 ],
             ),
             self.agent,
+            self.agent.organization,
         )
         self.assertIn("Names are at most 120 characters.", errors)
         self.assertIn("Card 1: that chart does not suit this card.", errors)
@@ -712,7 +734,9 @@ class ValidateReportTests(ReportTestCase):
         self.assertIn("Card 3: width is 1 to 12 and height 1 to 24.", errors)
 
         too_many = validate_report(
-            self.payload(widgets=[{"kind": "ticket_volume"}] * 13), self.agent
+            self.payload(widgets=[{"kind": "ticket_volume"}] * 13),
+            self.agent,
+            self.agent.organization,
         )
         self.assertEqual(too_many, ["A report holds at most 12 cards."])
 
@@ -720,11 +744,17 @@ class ValidateReportTests(ReportTestCase):
         errors = validate_report(
             self.payload(widgets=[{"kind": "cost_by_project"}, {"kind": "cost_per_point"}]),
             self.agent,
+            self.agent.organization,
         )
         self.assertIn("Card 1: you can't add cost cards.", errors)
         self.assertIn("Card 2: only admins can add cost-per-point cards.", errors)
         self.assertEqual(
-            validate_report(self.payload(widgets=[{"kind": "cost_by_project"}]), self.admin), []
+            validate_report(
+                self.payload(widgets=[{"kind": "cost_by_project"}]),
+                self.admin,
+                self.admin.organization,
+            ),
+            [],
         )
 
         mine = SavedView.objects.create(owner=self.agent, query="status=open")
@@ -734,10 +764,16 @@ class ValidateReportTests(ReportTestCase):
         theirs_private = SavedView.objects.create(owner=self.colleague, query="status=open")
         # Shared with you or your own: nothing to refuse. Saving a private view
         # of someone else's would be lending them your filters, so it is refused.
-        usable = validate_report(self.payload(saved_views=[mine.pk, theirs_shared.pk]), self.agent)
+        usable = validate_report(
+            self.payload(saved_views=[mine.pk, theirs_shared.pk]),
+            self.agent,
+            self.agent.organization,
+        )
         self.assertEqual(usable, [])
 
-        errors = validate_report(self.payload(saved_views=[theirs_private.pk]), self.agent)
+        errors = validate_report(
+            self.payload(saved_views=[theirs_private.pk]), self.agent, self.agent.organization
+        )
         self.assertEqual(errors, ["A saved view in the sources is not yours to use."])
 
     def test_validate_refuses_sources_that_do_not_exist(self):
@@ -745,11 +781,15 @@ class ValidateReportTests(ReportTestCase):
         project = service.create_project(self.admin, "NET", "Field Networking", "scrum")
         self.assertEqual(
             validate_report(
-                self.payload(departments=[sales.pk], projects=[project.pk]), self.admin
+                self.payload(departments=[sales.pk], projects=[project.pk]),
+                self.admin,
+                self.admin.organization,
             ),
             [],
         )
-        errors = validate_report(self.payload(departments=[sales.pk + 9999]), self.agent)
+        errors = validate_report(
+            self.payload(departments=[sales.pk + 9999]), self.agent, self.agent.organization
+        )
         self.assertEqual(
             errors, ["A department, project or saved view in the sources does not exist."]
         )
@@ -822,9 +862,9 @@ class VisibilityTests(ReportTestCase):
         theirs_shared = self.report([], name="Theirs", owner=self.colleague, shared=True)
         theirs_private = self.report([], name="Private", owner=self.colleague, shared=False)
 
-        self.assertIn(mine, list(visible_reports(self.agent)))
-        self.assertNotIn(theirs_private, list(visible_reports(self.agent)))
-        visible_colleague = list(visible_reports(self.colleague))
+        self.assertIn(mine, list(visible_reports(self.agent, self.agent.organization)))
+        self.assertNotIn(theirs_private, list(visible_reports(self.agent, self.agent.organization)))
+        visible_colleague = list(visible_reports(self.colleague, self.colleague.organization))
         self.assertIn(theirs_shared, visible_colleague)
         self.assertNotIn(mine, visible_colleague)
-        self.assertEqual(list(visible_reports(self.customer)), [])
+        self.assertEqual(list(visible_reports(self.customer, self.customer.organization)), [])

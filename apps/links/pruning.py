@@ -5,8 +5,9 @@ deleted, but an end can still outlive its object: raw SQL, an install upgraded
 from before the receivers existed, or a Vigil object deleted on the Vigil side.
 
 An end counts as gone only when its type is registered, its source can answer
-right now, and an admin - who sees every object - gets nothing back for it. An
-end whose type can't answer proves nothing, so its link stays.
+right now, and it says no such object exists. Being hidden from someone, or in
+another organization, is not being gone. An end whose type can't answer proves
+nothing, so its link stays.
 """
 
 from django.contrib.auth import get_user_model
@@ -32,7 +33,7 @@ def _live_ids(type: str, ids: set[str], reader) -> set[str] | None:
     ordered = sorted(ids)
     live: set[str] = set()
     for start in range(0, len(ordered), _CHUNK):
-        live.update(resolver.resolve(ordered[start : start + _CHUNK], reader))
+        live.update(resolver.existing(ordered[start : start + _CHUNK], reader))
     return live
 
 

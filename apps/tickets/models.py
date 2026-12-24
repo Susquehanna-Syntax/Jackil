@@ -142,7 +142,8 @@ class Ticket(models.Model):
     )
     # Readable customer-facing number (TKT-1042), separate from the pk. URLs
     # stay pk-based; people and email subjects see this. Allocated in save().
-    key = models.CharField(max_length=32, unique=True, blank=True, editable=False)
+    # Each organization counts for itself, so two may have a TKT-1.
+    key = models.CharField(max_length=32, blank=True, editable=False)
 
     # Tenant scope (issue #16): .for_org() in views and widgets.
     objects = TenantManager()
@@ -156,6 +157,9 @@ class Ticket(models.Model):
             models.CheckConstraint(
                 condition=models.Q(priority__in=PRIORITY_VALUES), name="ticket_priority_valid"
             ),
+            models.UniqueConstraint(
+                fields=["organization", "key"], name="uniq_ticket_organization_key"
+            ),
         ]
         # Meta cannot read Ticket's class attributes, so the allowed values
         # are the module-level STATUS_VALUES / PRIORITY_VALUES. Keep them in
@@ -168,7 +172,7 @@ class Ticket(models.Model):
         if not self.key:
             from .keys import next_ticket_key
 
-            self.key = next_ticket_key()
+            self.key = next_ticket_key(self.organization)
         # Every way a status changes (the status service, a reply reopening the
         # ticket, the API, the admin) passes through here.
         update_fields = kwargs.get("update_fields")
@@ -239,10 +243,21 @@ class Ticket(models.Model):
 
 
 class TicketKeyCounter(models.Model):
-    """Per-prefix sequence behind Ticket.key, row-locked on allocation."""
+    """The sequence behind Ticket.key, one per organization and prefix it has
+    used, row-locked on allocation."""
 
-    prefix = models.CharField(max_length=10, primary_key=True)
+    organization = models.ForeignKey(
+        "tenancy.Organization", on_delete=models.CASCADE, default=default_organization_id
+    )
+    prefix = models.CharField(max_length=10)
     next_number = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "prefix"], name="uniq_key_counter_organization_prefix"
+            )
+        ]
 
     def __str__(self):
         return self.prefix
@@ -410,6 +425,8 @@ class SavedView(models.Model):
     query = models.CharField(max_length=500, blank=True)
     is_shared = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]

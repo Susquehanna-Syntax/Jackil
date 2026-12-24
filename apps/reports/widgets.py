@@ -4,9 +4,10 @@ Each entry describes one card the builder can offer: what it shows, how the
 number is worked out, which chart families it renders as, and its default
 size on the report grid. ``QUERIES`` maps each kind to the function in
 ``apps.reports.queries`` that produces its data; every query takes the
-report's source (tickets, projects, or ``None`` for wiki) and its window.
+report's source (tickets, projects or pages) and its window.
 
-Three optional keys steer rendering: ``source`` (``"tickets"`` by default,
+Four optional keys steer rendering: ``per_person`` (a line per colleague,
+so the query also gets ``staff``), ``source`` (``"tickets"`` by default,
 or ``"projects"``, ``"wiki"``), ``needs`` (``"cost"`` or ``"rates"`` — who
 may see the card at all) and ``money`` (the numbers are amounts).
 
@@ -130,6 +131,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "people",
     },
     "agent_load": {
+        "per_person": True,
         "title": "Agent load",
         "description": "Open tickets currently assigned to each agent.",
         "chart": "bar",
@@ -145,6 +147,7 @@ REPORT_WIDGETS: dict[str, dict] = {
         "group": "people",
     },
     "agent_performance": {
+        "per_person": True,
         "title": "Agent performance",
         "description": (
             "Tickets closed, median resolution hours, SLA met share and "

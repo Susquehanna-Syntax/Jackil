@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.links.models import DynamicLink
+from apps.tenancy.models import Organization
 from apps.tickets.models import Ticket
 from apps.wiki.models import Page, Space
 from apps.wiki.service import needs_attention, neighbours, page_tree, reading_order
@@ -83,7 +84,11 @@ class NeedsAttentionTests(TestCase):
             target_id=str(closed.pk),
         )
 
-        found = [(p, r) for p, r in needs_attention(limit=50) if p.space_id == self.space.pk]
+        found = [
+            (p, r)
+            for p, r in needs_attention(Organization.default(), limit=50)
+            if p.space_id == self.space.pk
+        ]
         self.assertEqual([p for p, _ in found], [linked, stale, unowned])
         self.assertEqual(found[0][1], "linked to 1 open ticket")
         self.assertTrue(found[1][1].startswith("not edited in 6 month"))

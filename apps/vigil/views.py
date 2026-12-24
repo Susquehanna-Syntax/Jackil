@@ -37,13 +37,13 @@ def vigil_settings(request):
             "connection": connection,
             "has_key": bool(connection.key_encrypted),
             "older_vigil": connection.is_configured and "devices" not in vigil_capabilities(),
-            "movable": _movable(),
+            "movable": _movable(request.organization),
             "section": "vigil",
         },
     )
 
 
-def _movable() -> dict:
+def _movable(organization) -> dict:
     """Every device-like item Jackil still holds, with the Vigil thing it matches.
 
     ``can_write`` is whether this key may move them at all; without it the
@@ -53,7 +53,7 @@ def _movable() -> dict:
     can_write = can_write_devices()
     client = get_client() if can_write else None
     rows = []
-    for item in movable_items():
+    for item in movable_items(organization):
         match, error = {}, ""
         if client is not None:
             try:
@@ -74,7 +74,7 @@ def vigil_move_devices(request):
     if request.method != "POST":
         return redirect("console:vigil_settings")
 
-    results = move_all(request.user)
+    results = move_all(request.user, request.organization)
     moved = sum(1 for _, status, _ in results if status == "moved")
     failed = [name for name, status, _ in results if status == "failed"]
     if moved:

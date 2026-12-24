@@ -80,7 +80,8 @@ def backlinks_for(page: Page) -> list[Page]:
     counts an aliased ``[[Mail server|the mail box]]`` as one too.
     """
     wanted = page.title.lower()
-    candidates = Page.objects.exclude(pk=page.pk).filter(body__icontains=f"[[{page.title}")
+    own = Page.objects.for_org(page.space.organization)
+    candidates = own.exclude(pk=page.pk).filter(body__icontains=f"[[{page.title}")
     linking = (
         other
         for other in candidates
@@ -123,7 +124,7 @@ def _link_targets(page: Page) -> set[tuple[str, str]]:
         return targets
     targets |= {
         ("page", str(other.pk))
-        for other in Page.objects.exclude(pk=page.pk)
+        for other in Page.objects.for_org(page.space.organization).exclude(pk=page.pk)
         if other.title.lower() in wanted
     }
     return targets
@@ -172,10 +173,10 @@ def link_pages_of(type: str, id: str, user, views=None) -> list[Page]:
         return []
 
     numeric = [int(each) for each in wanted if each.isdigit()]
-    pages = list(Page.objects.filter(pk__in=numeric))
+    pages = list(Page.objects.for_user(user).filter(pk__in=numeric))
     titles = [each for each in wanted if not each.isdigit()]
     if titles:
-        pages += list(Page.objects.filter(title__in=titles))
+        pages += list(Page.objects.for_user(user).filter(title__in=titles))
 
     seen = {page.pk: page for page in pages}
     return sorted(seen.values(), key=lambda page: (page.title.lower(), page.pk))
@@ -225,7 +226,7 @@ def _word_matches(ticket) -> list[Page]:
         query |= Q(title__icontains=word) | Q(summary__icontains=word) | Q(body__icontains=word)
 
     scored = []
-    for page in Page.objects.filter(query):
+    for page in Page.objects.for_org(ticket.organization).filter(query):
         # A title hit needs the word on its own — "mail" in "Mailboxes" is not
         # the word "mail" — while the body is searched as it comes. A word counts
         # once per page, at the best place it appears: one word the author put in
@@ -341,7 +342,7 @@ def neighbours(page: Page, nodes: list[TreeNode] | None = None) -> tuple[Page | 
     return (order[at - 1] if at > 0 else None, order[at + 1] if at + 1 < len(order) else None)
 
 
-def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
+def needs_attention(organization, limit: int = 6) -> list[tuple[Page, str]]:
     """Pages worth a look, each with the reason in plain words: linked to an
     open ticket first, then the stalest, then those nobody owns."""
     from apps.links.models import DynamicLink
@@ -349,9 +350,9 @@ def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
 
     open_ids = {
         str(pk)
-        for pk in Ticket.objects.exclude(status__in=("resolved", "closed")).values_list(
-            "pk", flat=True
-        )
+        for pk in Ticket.objects.for_org(organization)
+        .exclude(status__in=("resolved", "closed"))
+        .values_list("pk", flat=True)
     }
     counts: dict[int, int] = {}
     for src_type, src_id, _dst_type, dst_id in DynamicLink.objects.filter(
@@ -363,7 +364,7 @@ def needs_attention(limit: int = 6) -> list[tuple[Page, str]]:
 
     found: list[tuple[Page, str]] = []
     seen: set[int] = set()
-    pages = Page.objects.select_related("space")
+    pages = Page.objects.for_org(organization).select_related("space")
     for page in pages.filter(pk__in=counts).order_by("-updated_at"):
         n = counts[page.pk]
         found.append((page, f"linked to {n} open ticket{'s' if n != 1 else ''}"))

@@ -23,11 +23,11 @@ class SuggestionUnavailable(Exception):
     """Vigil could not say what the item matches; str(exc) is a sentence."""
 
 
-def movable_items():
-    """The device-like items Vigil is about to hold instead of Jackil."""
+def movable_items(organization):
+    """The organization's device-like items Vigil is about to hold instead of Jackil."""
     from apps.items.models import Item
 
-    return Item.objects.filter(kind__is_device_like=True).order_by("name")
+    return Item.objects.for_org(organization).filter(kind__is_device_like=True).order_by("name")
 
 
 def suggest_match(client, item) -> dict | None:
@@ -123,14 +123,14 @@ def _remote_label(link, user) -> str | None:
     return target.label[:200] if target is not None else None
 
 
-def move_all(user) -> list[tuple[str, str, str]]:
+def move_all(user, organization) -> list[tuple[str, str, str]]:
     """Move every device-like item; one that fails does not stop the rest.
 
     Answers ``(name, "moved"|"failed", detail)`` per item. Anything Vigil
     couldn't do leaves the item where it is — Jackil still has it and its
     links — so running the move again finishes what a down Vigil interrupted.
     """
-    items = list(movable_items())
+    items = list(movable_items(organization))
     client = get_client()
     if client is None:
         return [(item.name, "failed", "Vigil is not connected.") for item in items]

@@ -28,7 +28,7 @@ def reports_home(request):
     """The Reports page: every report the caller owns or that is shared."""
     if request.user.role not in STAFF_ROLES:
         return redirect("tickets:dashboard")
-    ctx = {"reports": list(visible_reports(request.user))}
+    ctx = {"reports": list(visible_reports(request.user, request.organization))}
     return render(request, "reports/list.html", ctx)
 
 
@@ -38,7 +38,10 @@ def report_create(request):
     if request.user.role not in STAFF_ROLES:
         return redirect("tickets:dashboard")
     report = Report.objects.create(
-        name="Untitled report", owner=request.user, widgets=DEFAULT_CARDS
+        name="Untitled report",
+        owner=request.user,
+        organization=request.organization,
+        widgets=DEFAULT_CARDS,
     )
     return redirect("reports:report_page", report_id=report.pk)
 
@@ -48,7 +51,7 @@ def report_page(request, report_id):
     """One report: a twelve-column grid with one card box per saved card."""
     if request.user.role not in STAFF_ROLES:
         return redirect("tickets:dashboard")
-    report = visible_reports(request.user).filter(id=report_id).first()
+    report = visible_reports(request.user, request.organization).filter(id=report_id).first()
     if report is None:
         raise Http404("No such report.")
 
@@ -65,7 +68,7 @@ def _own_report(request, report_id):
     """The report, for its owner only; None sends anyone but staff away."""
     if request.user.role not in STAFF_ROLES:
         return None
-    report = get_object_or_404(visible_reports(request.user), id=report_id)
+    report = get_object_or_404(visible_reports(request.user, request.organization), id=report_id)
     if report.owner_id != request.user.pk:
         raise PermissionDenied("Only the owner can schedule this report.")
     return report

@@ -4,12 +4,13 @@ from decimal import Decimal, InvalidOperation
 from .models import RequestForm, TicketFieldValue
 
 
-def active_forms():
-    return RequestForm.objects.filter(is_active=True).prefetch_related("form_fields__field")
+def active_forms(organization):
+    own = RequestForm.objects.for_org(organization)
+    return own.filter(is_active=True).prefetch_related("form_fields__field")
 
 
-def get_form(slug):
-    return RequestForm.objects.filter(slug=slug, is_active=True).first()
+def get_form(slug, organization):
+    return RequestForm.objects.for_org(organization).filter(slug=slug, is_active=True).first()
 
 
 def clean_field_values(form, post_data):

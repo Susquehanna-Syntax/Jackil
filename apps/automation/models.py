@@ -1,5 +1,6 @@
 from django.db import models
 
+from apps.tenancy.managers import TenantManager
 from apps.tenancy.models import default_organization_id
 
 
@@ -16,6 +17,8 @@ class Macro(models.Model):
     )
     is_shared = models.BooleanField(default=True, help_text="Available to all agents.")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]
@@ -55,6 +58,8 @@ class AutomationRule(models.Model):
     run_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["order", "id"]
 
@@ -81,6 +86,8 @@ class AssignmentGroup(models.Model):
     strategy = models.CharField(max_length=20, choices=STRATEGY_CHOICES, default="round_robin")
     members = models.ManyToManyField("accounts.User", blank=True, related_name="assignment_groups")
     last_index = models.PositiveIntegerField(default=0, editable=False)
+
+    objects = TenantManager()
 
     class Meta:
         ordering = ["name"]

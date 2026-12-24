@@ -182,15 +182,15 @@ def file_failed(conn, uid):
 
 
 def give_up(inbox, raw, exc):
-    """Notify active admins that a message was moved aside, and drop its record."""
-    from apps.accounts.models import User
+    """Notify the organization's active admins that a message was moved aside, and drop its record."""
     from apps.notifications.service import notify
+    from apps.tenancy.access import staff_of
 
     verb = (
         f"Inbound mail to {inbox.email_address} could not be imported and was moved "
         f"to {settings.MAIL_FAILED_FOLDER}: {type(exc).__name__}"
     )[:255]
-    for admin in User.objects.filter(role="admin", is_active=True):
+    for admin in staff_of(inbox.organization).filter(role="admin", is_active=True):
         notify(admin, verb)
     InboundFailure.objects.filter(inbox=inbox, digest=digest_of(raw)).delete()
 

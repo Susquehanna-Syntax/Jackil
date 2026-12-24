@@ -110,8 +110,11 @@ def _highlight(code, lang, attrs):
     return highlight(code, lexer, HtmlFormatter(nowrap=True))
 
 
-def render(md: str, *, user, links: bool = True):
-    """Render page Markdown to sanitised HTML. Never raises on bad input."""
+def render(md: str, *, user, links: bool = True, organization=None):
+    """Render page Markdown to sanitised HTML. Never raises on bad input.
+
+    A ``[[Title]]`` names a page of *organization*, whose text this is; without
+    one, a page of any organization the reader is in."""
     source = md or ""
     truncated = len(source) > MAX_SOURCE
     if truncated:
@@ -141,9 +144,8 @@ def render(md: str, *, user, links: bool = True):
 
         staff = can_see_links(user)
         targets = _chip_targets(chips, user) if staff else {}
-        clean = _resolve_links(
-            clean, _page_urls(titles, staff=staff), aliased, targets, offer_new=staff
-        )
+        urls = _page_urls(titles, user, organization, staff=staff)
+        clean = _resolve_links(clean, urls, aliased, targets, offer_new=staff)
     else:
         clean = _flatten_links(clean)
 
@@ -280,7 +282,7 @@ def _wanted_titles(html: str) -> tuple[set[str], set[str]]:
     return titles, aliased
 
 
-def _page_urls(titles: set[str], *, staff: bool) -> dict[str, str]:
+def _page_urls(titles: set[str], user, organization, *, staff: bool) -> dict[str, str]:
     """Where each wikilink title points, for this reader. A title no page the
     reader may see answers to is absent: a customer's render must not reveal
     that an internal page exists, or its slug."""
@@ -288,7 +290,11 @@ def _page_urls(titles: set[str], *, staff: bool) -> dict[str, str]:
         return {}
     from apps.wiki.models import Page
 
-    pages = Page.objects.all() if staff else Page.objects.filter(is_published_to_help_center=True)
+    pages = Page.objects.for_user(user)
+    if organization is not None:
+        pages = pages.for_org(organization)
+    if not staff:
+        pages = pages.filter(is_published_to_help_center=True)
     exact: dict[str, str] = {}
     folded: dict[str, str] = {}
     for slug, title in pages.values_list("slug", "title"):

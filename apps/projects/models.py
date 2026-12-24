@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from apps.tenancy.managers import TenantManager, TenantQuerySet
 from apps.tenancy.models import default_organization_id
 
 #: "NET", "IT2", "SUPPORT24" — a letter, then up to nine letters or digits.
@@ -59,6 +60,8 @@ class Project(models.Model):
     next_number = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = TenantManager()
+
     class Meta:
         ordering = ["name"]
 
@@ -107,6 +110,10 @@ class Sprint(models.Model):
 
     def __str__(self):
         return f"{self.project.key}: {self.name}"
+
+
+class IssueQuerySet(TenantQuerySet):
+    organization_path = "project__organization"
 
 
 class Issue(models.Model):
@@ -168,6 +175,8 @@ class Issue(models.Model):
     frozen_hours_per_point = models.DecimalField(
         max_digits=8, decimal_places=3, null=True, blank=True
     )
+
+    objects = IssueQuerySet.as_manager()
 
     class Meta:
         unique_together = [("project", "number")]

@@ -5,8 +5,7 @@
 
 <div class="section-heading">Targets · {{ policy.name }}</div>
 <p style="color: var(--text-3); font-size: 13px; margin: 4px 0 20px;">
-  {{ policy.organization|default:"All organizations" }}
-  {% if policy.department %} / {{ policy.department }}{% endif %}
+  {{ policy.department|default:"All departments" }}
   — response and resolution targets (in minutes) for each priority, measured
   against the business-hours schedule below, which every policy shares.
 </p>
