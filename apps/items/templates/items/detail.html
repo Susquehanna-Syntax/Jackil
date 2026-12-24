@@ -52,7 +52,9 @@
           {% if vigil_host.status %}
           <span class="pill {% if vigil_host.tone == 'ok' %}tc-mint{% elif vigil_host.tone == 'bad' %}tc-rose{% elif vigil_host.tone == 'warn' %}tc-peach{% else %}off{% endif %}">{{ vigil_host.status }}</span>
           {% endif %}
+          {% if vigil_host.url %}
           <a href="{{ vigil_host.url }}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in Vigil</a>
+          {% endif %}
           {% if can_edit %}
           <form method="post" action="{% url 'items:item_link_host' item.pk %}" style="display:inline;">
             {% csrf_token %}

@@ -1,6 +1,12 @@
+import datetime
 import secrets
 
 from django.db import models
+from django.utils import timezone
+
+# Longest a delivery may sit claimed as ``sending`` before another worker may
+# take it again — the HTTP timeout plus room for a slow connect.
+DELIVERY_TIMEOUT_SECONDS = 600
 
 
 class ApiKey(models.Model):
@@ -49,3 +55,114 @@ class Webhook(models.Model):
 
     def __str__(self):
         return f"{self.name} → {self.url}"
+
+
+def _retry_in(attempts, now=None):
+    """When to retry after ``attempts`` failures: 30s, then doubling to ~4h."""
+    if now is None:
+        now = timezone.now()
+    seconds = min(30 * 2 ** max(attempts - 1, 0), 4 * 60 * 60)
+    return now + datetime.timedelta(seconds=seconds)
+
+
+def _worker_deadline(now=None):
+    """Claims stamped before this were left by a worker that died."""
+    return (now or timezone.now()) - datetime.timedelta(seconds=DELIVERY_TIMEOUT_SECONDS)
+
+
+class WebhookDelivery(models.Model):
+    """One outbound webhook POST, queued at commit time and sent by a worker."""
+
+    STATUS_CHOICES = [
+        ("queued", "Queued"),
+        ("sending", "Sending"),
+        ("sent", "Sent"),
+        ("retry", "Waiting to retry"),
+        ("failed", "Failed (attempts exhausted)"),
+    ]
+
+    webhook = models.ForeignKey(
+        Webhook, on_delete=models.CASCADE, related_name="deliveries", null=True, blank=True
+    )
+    event = models.CharField(max_length=30)
+    ticket_id = models.BigIntegerField(null=True, blank=True)
+    payload = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued")
+    attempts = models.PositiveIntegerField(default=0)
+    max_attempts = models.PositiveIntegerField(default=5)
+    next_attempt_at = models.DateTimeField(db_index=True, default=timezone.now)
+    last_error = models.CharField(max_length=80, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.event} → {self.webhook_id} ({self.status})"
+
+    @classmethod
+    def due(cls, limit=20, now=None):
+        """Deliveries this worker may take: queued, or past their backoff.
+
+        ``reclaim_abandoned`` first returns any claim a dead worker left behind,
+        so those rows show up here as ordinary retries.
+        """
+        now = now or timezone.now()
+        cls.reclaim_abandoned(now)
+        return list(
+            cls.objects.filter(status__in=["queued", "retry"], next_attempt_at__lte=now).order_by(
+                "created_at"
+            )[:limit]
+        )
+
+    @classmethod
+    def reclaim_abandoned(cls, now=None):
+        """Return abandoned claims to the queue so another worker can take them.
+
+        A ``sending`` row stamped before the delivery timeout belongs to a worker
+        that died mid-attempt: its HTTP call is long gone, but nothing will ever
+        update it. The attempt is counted so a delivery cannot be stranded in a
+        loop. Returns the number of rows released.
+        """
+        now = now or timezone.now()
+        abandoned = list(
+            cls.objects.filter(status="sending", next_attempt_at__lt=_worker_deadline(now))
+        )
+        for delivery in abandoned:
+            delivery.schedule_retry_or_fail("worker stopped mid-attempt")
+        return len(abandoned)
+
+    def claim(self, now=None):
+        """Atomically take this delivery for one attempt. False when someone else did."""
+        now = now or timezone.now()
+        # The new timestamp starts the abandoned-claim timeout for this attempt.
+        claimed = (
+            WebhookDelivery.objects.filter(pk=self.pk, status=self.status)
+            .filter(next_attempt_at__lte=now)
+            .update(status="sending", next_attempt_at=now)
+        )
+        if not claimed:
+            return False
+        self.refresh_from_db()
+        return True
+
+    def finish_success(self):
+        self.status = "sent"
+        self.last_error = ""
+        self.sent_at = timezone.now()
+        self.next_attempt_at = self.sent_at
+        self.save(update_fields=["status", "last_error", "sent_at", "next_attempt_at"])
+
+    def schedule_retry_or_fail(self, error):
+        """Count the failed attempt and either back off for another or give up."""
+        self.attempts += 1
+        self.last_error = (error or "")[:80]
+        now = timezone.now()
+        if self.attempts >= self.max_attempts:
+            self.status = "failed"
+            self.next_attempt_at = now
+        else:
+            self.status = "retry"
+            self.next_attempt_at = _retry_in(self.attempts, now)
+        self.save(update_fields=["status", "attempts", "last_error", "next_attempt_at"])

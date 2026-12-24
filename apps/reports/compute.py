@@ -16,7 +16,8 @@ from django.http import QueryDict
 from django.utils import timezone
 
 from apps.dashboards.contract import envelope
-from apps.projects.permissions import can_see_cost, can_see_rates
+from apps.reports.access import HIDDEN_LABELS, REFUSALS, may_use
+from apps.reports.csvsafe import safe_row
 from apps.reports.models import Report
 from apps.reports.widgets import QUERIES, REPORT_WIDGETS
 from apps.tickets.filters import filter_tickets
@@ -74,6 +75,32 @@ def window(report, today=None):
     return start, end
 
 
+def _table_cell(value, money):
+    """One table cell: amounts formatted, unmeasured days left blank — a day
+    with nothing to measure has no number, and 0 would claim one."""
+    if value is None:
+        return ""
+    return f"{value:.2f}" if money else value
+
+
+def _table_rows(labels, series, x_label, money):
+    """The (labels, series) answer as table rows, one per measured day.
+
+    ``money`` formats amounts so a row reads like the chart's; a missing
+    measurement — a day with nothing to measure — is a blank cell rather than
+    a 0 that claims a number. The rows come out of the query as
+    ``(labels, [(name, values), ...])``, column-major, so ``zip(strict=True)``
+    is what lines them up per day.
+    """
+    columns = [x_label, *[name for name, _ in series]]
+    value_columns = [values for _, values in series]
+    rows = [
+        [label, *[_table_cell(value, money) for value in cells]]
+        for label, *cells in zip(labels, *value_columns, strict=True)
+    ]
+    return columns, rows
+
+
 def compute(report, index, user, today=None):
     """The contract envelope for card *index* of *report*.
 
@@ -88,8 +115,9 @@ def compute(report, index, user, today=None):
     x_label = card.get("x_label") or entry["x_label"]
     y_label = card.get("y_label") or entry["y_label"]
 
-    if _cost_is_hidden(entry, user):
-        return envelope("stat", {"value": 0, "label": "Cost hidden", "tone": "muted"})
+    if not may_use(entry, user):
+        label = HIDDEN_LABELS[entry["needs"]]
+        return envelope("stat", {"value": 0, "label": label, "tone": "muted"})
 
     source = _source(report, entry, user)
     start, end = window(report, today)
@@ -101,14 +129,12 @@ def compute(report, index, user, today=None):
         rows = QUERIES[kind](source, start, end)
 
     if chart == "table":
+        money = bool(entry.get("money"))
         if family in ("days", "groups"):
-            columns = [x_label, *[name for name, _ in series]]
-            rows = [[label, *[values[i] for _, values in series]] for i, label in enumerate(labels)]
+            columns, rows = _table_rows(labels, series, x_label, money)
         else:
             columns = [x_label, y_label]
-            rows = [[label, value] for label, value in rows]
-        if entry.get("money"):
-            rows = [[row[0], *[f"{value:.2f}" for value in row[1:]]] for row in rows]
+            rows = [[label, _table_cell(value, money)] for label, value in rows]
         return envelope("table", {"columns": columns, "rows": rows})
 
     if family in ("days", "groups"):
@@ -137,17 +163,17 @@ def csv_for(report, index, user, today=None):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     if result["shape"] == "table":
-        writer.writerow(data["columns"])
-        writer.writerows(data["rows"])
+        writer.writerow(safe_row(data["columns"]))
+        writer.writerows(safe_row(row) for row in data["rows"])
     elif result["shape"] == "series":
         card, entry = _card(report, index)
         header = [card.get("x_label") or entry["x_label"], *[s["name"] for s in data["series"]]]
-        writer.writerow(header)
+        writer.writerow(safe_row(header))
         for i, label in enumerate(data["labels"]):
-            writer.writerow([label, *[s["values"][i] for s in data["series"]]])
+            writer.writerow(safe_row([label, *[s["values"][i] for s in data["series"]]]))
     else:
         writer.writerow(["Value"])
-        writer.writerow([data["label"]])
+        writer.writerow(safe_row([data["label"]]))
     return out.getvalue()
 
 
@@ -190,15 +216,6 @@ def _card(report, index):
         raise ValueError(f"Unknown report card kind: {kind!r}") from None
 
 
-def _cost_is_hidden(entry, user) -> bool:
-    needs = entry.get("needs")
-    if needs == "cost":
-        return not can_see_cost(user)
-    if needs == "rates":
-        return not can_see_rates(user)
-    return False
-
-
 def _source(report, entry, user):
     source = entry.get("source", "tickets")
     if source == "projects":
@@ -225,10 +242,8 @@ def _card_errors(card, number, user):
 
     errors.extend(_grid_errors(card, entry, number))
 
-    if entry.get("needs") == "cost" and not can_see_cost(user):
-        errors.append(f"Card {number}: you can't add cost cards.")
-    if entry.get("needs") == "rates" and not can_see_rates(user):
-        errors.append(f"Card {number}: only admins can add cost-per-point cards.")
+    if not may_use(entry, user):
+        errors.append(f"Card {number}: {REFUSALS[entry['needs']]}")
     return errors
 
 

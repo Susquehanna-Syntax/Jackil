@@ -138,6 +138,52 @@
   color-scheme: light;
 }
 
+/* Light (stored as "classic"). The conventional light mode: white cards on a
+   cool off-white ground, neutral greys. Paper stays as the warm option; System
+   picks Light when the OS is light. */
+:root[data-theme="classic"] {
+  --bg: #f4f5f7;
+  --s1: #ffffff;
+  --s2: #eceef2;
+  --s3: #e2e5ea;
+  --s4: #d3d8df;
+  --border: #dadee4;
+  --text-1: #1b1d22;
+  --text-2: #4a505c;
+  --text-3: #5f6673;
+
+  --rose-ink: #8c4059;
+  --lavender-ink: #5f4c99;
+  --mint-ink: #1b6448;
+  --peach-ink: #7d4e27;
+  --sky-ink: #285c82;
+  --lemon-ink: #66590e;
+  --coral-ink: #924038;
+  --teal-ink: #17605a;
+
+  --rgb-grey: 95,102,115;
+  --tint-a: 0.30;
+  --tint-a-line: 0.60;
+  --tint-a-hover: 0.42;
+
+  --st-ok: #008f80;
+  --st-failed: #c4461f;
+  --st-pending: #7a5fd0;
+  --st-na: #8a8793;
+  --st-skipped: #868c96;
+  --oc-1: #2a7fc0;
+  --oc-2: #b8621f;
+  --oc-3: #7a5fd0;
+  --oc-4: #8a7512;
+
+  --glass: rgba(244, 245, 247, 0.82);
+  --glass-edge: rgba(17, 24, 39, 0.08);
+  --wash: rgba(17, 24, 39, 0.05);
+  --scrim: rgba(17, 24, 39, 0.36);
+  --grid-line: rgba(17, 24, 39, 0.07);
+  color-scheme: light;
+}
+
 /* ── Ink (experimental). #100F0F, a warm near-black for OLED and dark rooms.
    Surfaces step in smaller increments, so borders carry more of the
    structure than they do in Dark. ── */
@@ -271,6 +317,11 @@ body {
 }
 .sidebar-icon.active:hover { transform: scale(1.06); }
 .sidebar-icon svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Sign-out is a POST form, so its control is a button wearing the icon's chrome. */
+.sidebar-signout { display: flex; align-items: center; margin: 0; }
+button.sidebar-signout { appearance: none; background: none; border: 0; font: inherit; }
+@media (max-width: 720px) { .sidebar-signout { flex: none; } }
 
 .sidebar-spacer { flex: 1; }
 
@@ -486,6 +537,20 @@ body {
 .tag-pending { color: var(--lemon-ink); background: rgba(var(--rgb-lemon), var(--tint-a)); }
 .tag-resolved { color: var(--mint-ink); background: rgba(var(--rgb-mint), var(--tint-a)); }
 .tag-closed { color: var(--text-3); background: var(--s3); }
+
+/* ── Pager ── */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.pager-links { display: flex; align-items: center; gap: 10px; }
 
 /* ── List Items ── */
 .ticket-list { display: flex; flex-direction: column; gap: 8px; }
@@ -2660,6 +2725,9 @@ a { text-decoration: none; }
   stroke-linecap: round; stroke-linejoin: round; transition: transform 0.25s var(--ease-out-expo); }
 .sb-quick { margin-top: 8px; position: sticky; bottom: -20px; z-index: 2; background: var(--bg); padding-bottom: 6px; }
 
+/* The expanded-sidebar overrides are desktop-only; under the phone rules the
+   sidebar becomes a bottom bar and must not keep its desktop width. */
+@media (min-width: 721px) {
 :root[data-sidebar="expanded"] .layout { grid-template-columns: 236px 1fr; }
 :root[data-sidebar="expanded"] .sidebar { width: 236px; padding: 18px 12px 14px; gap: 2px; }
 :root[data-sidebar="expanded"] .sidebar-logo { margin-bottom: 14px; }
@@ -2686,3 +2754,4 @@ a { text-decoration: none; }
 :root[data-sidebar="expanded"] .sb-quick .sidebar-avatar { margin-left: 0; width: 30px; height: 30px; font-size: 12px; flex: none; }
 
 :root[data-sidebar="expanded"] .sb-solo { margin-top: 6px; }
+}

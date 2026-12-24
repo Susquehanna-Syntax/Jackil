@@ -169,3 +169,64 @@ class OwnerTests(TestCase):
         self.client.force_login(self.agent)
         response = self.client.get(reverse("wiki:page_new"))
         self.assertContains(response, f'<option value="{self.agent.pk}" selected>')
+
+
+class MoveSpaceTests(TestCase):
+    """#67: moving a page to another space must not orphan its children."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.agent = User.objects.create_user("aria", password="x", role="agent")
+        cls.ops = Space.objects.create(name="Ops")
+        cls.field = Space.objects.create(name="Field")
+
+    def branch(self):
+        root = Page.objects.create(space=self.ops, title="Machines", order=1)
+        child = Page.objects.create(space=self.ops, title="Printers", parent=root, order=1)
+        grandchild = Page.objects.create(space=self.ops, title="Spooler", parent=child)
+        Page.objects.create(space=self.ops, title="Relays", order=2)
+        return root, child, grandchild
+
+    def move(self, page, space, parent=""):
+        self.client.force_login(self.agent)
+        return self.client.post(
+            reverse("wiki:page_edit", args=[page.slug]),
+            {"title": page.title, "body": "", "space": space.slug, "parent": parent},
+        )
+
+    def test_the_whole_branch_moves_and_keeps_its_shape(self):
+        root, child, grandchild = self.branch()
+        self.assertEqual(self.move(root, self.field).status_code, 302)
+        for page in (root, child, grandchild):
+            page.refresh_from_db()
+            self.assertEqual(page.space, self.field)
+        self.assertEqual(child.parent_id, root.pk)
+        self.assertEqual(grandchild.parent_id, child.pk)
+        self.assertEqual(reading_order(page_tree(self.field)), [root, child, grandchild])
+        self.assertNotIn(child, reading_order(page_tree(self.ops)))
+
+    def test_a_rejected_move_moves_nothing(self):
+        root, child, _ = self.branch()
+        foreign = Page.objects.create(space=self.field, title="Foreign")
+        response = self.move(root, self.ops, parent=foreign.slug)
+        self.assertEqual(response.status_code, 200)
+        child.refresh_from_db()
+        self.assertEqual(child.space, self.ops)
+
+    def test_pages_already_elsewhere_stay_put(self):
+        root = Page.objects.create(space=self.ops, title="Machines")
+        stray = Page.objects.create(space=self.field, title="Printers", parent=root)
+        third = Space.objects.create(name="Archive")
+        self.move(root, third)
+        stray.refresh_from_db()
+        self.assertEqual(stray.space, self.field)
+
+    def test_an_orphan_from_before_the_fix_shows_as_a_root(self):
+        """Pages split by an earlier move appear at the top of their own space."""
+        parent = Page.objects.create(space=self.field, title="Machines")
+        child = Page.objects.create(space=self.ops, title="Printers", parent=parent)
+        grandchild = Page.objects.create(space=self.ops, title="Spooler", parent=child)
+        nodes = page_tree(self.ops)
+        self.assertEqual([n.page for n in nodes], [child])
+        self.assertEqual([n.page for n in nodes[0].children], [grandchild])
+        self.assertEqual(neighbours(grandchild), (child, None))

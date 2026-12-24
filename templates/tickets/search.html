@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tickets_tags %}
 
 {% block title %}Search — Jackil{% endblock %}
 
@@ -24,7 +25,7 @@
     <div class="ticket-list-dot" style="background: var(--{{ ticket.color_class }});"></div>
     <div class="ticket-list-content">
       <div class="ticket-list-title">{{ ticket.title }}</div>
-      <div class="ticket-list-meta">#{{ ticket.pk }} · {{ ticket.created_by.get_full_name|default:ticket.created_by.username }} · {{ ticket.created_at|date:"M d, Y" }}</div>
+      <div class="ticket-list-meta">#{{ ticket.pk }} · {% user_display ticket.created_by %} · {{ ticket.created_at|date:"M d, Y" }}</div>
     </div>
     <span class="ticket-list-status tag tag-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
   </a>

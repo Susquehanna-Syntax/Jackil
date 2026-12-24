@@ -11,6 +11,8 @@ that refuses to validate is a bug in the widget, not user input — hence
 ``ValueError`` and not an HTTP error.
 """
 
+from apps.vigil.urls_safe import safe_href
+
 WIDGET_SCHEMA_VERSION = 1
 SHAPES = ("stat", "list", "table", "gauge", "series")
 TONES = ("ok", "warn", "bad", "info", "muted")
@@ -20,6 +22,13 @@ SERIES_KINDS = ("bar", "line", "area", "stacked-bar")
 def _is_number(value) -> bool:
     """int or float, and never ``bool`` — which is an int in Python."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_point(value) -> bool:
+    """A series point is a number or ``None``. A day with nothing to measure
+    has no number: ``None`` drops the point instead of inventing a 0 that
+    reads as a real measurement — 0% SLA, or a 0 on a 1–5 rating scale."""
+    return value is None or _is_number(value)
 
 
 def _require_str(data: dict, key: str, where: str) -> None:
@@ -41,6 +50,13 @@ def _optional_tone(data: dict, where: str) -> None:
         raise ValueError(f"{where}: tone {tone!r} is not one of {'/'.join(TONES)}")
 
 
+def _href(data: dict, key: str, where: str) -> None:
+    """Check an optional href, then keep only the shapes a link may take."""
+    _optional_str(data, key, where)
+    if isinstance(data.get(key), str):
+        data[key] = safe_href(data[key])
+
+
 def _check_stat(data: dict) -> None:
     where = "stat"
     if "value" not in data:
@@ -49,7 +65,7 @@ def _check_stat(data: dict) -> None:
         raise ValueError(f"{where}: 'value' must be a number, got {type(data['value']).__name__}")
     _require_str(data, "label", where)
     _optional_tone(data, where)
-    _optional_str(data, "href", where)
+    _href(data, "href", where)
     _optional_str(data, "sub", where)
     for key in data:
         if key not in ("value", "label", "tone", "href", "sub"):
@@ -67,8 +83,9 @@ def _check_list(data: dict) -> None:
         if not isinstance(item, dict):
             raise ValueError(f"{where}: item {i} must be an object")
         _require_str(item, "title", f"{where}: item {i}")
-        for key in ("href", "meta", "badge"):
+        for key in ("meta", "badge"):
             _optional_str(item, key, f"{where}: item {i}")
+        _href(item, "href", f"{where}: item {i}")
         _optional_tone(item, f"{where}: item {i}")
         for key in item:
             if key not in ("title", "href", "meta", "badge", "tone"):
@@ -153,7 +170,7 @@ def _check_series(data: dict) -> None:
         if "values" not in s:
             raise ValueError(f"{point}: 'values' is required")
         values = s["values"]
-        if not isinstance(values, list) or not all(_is_number(v) for v in values):
+        if not isinstance(values, list) or not all(_is_point(v) for v in values):
             raise ValueError(f"{point}: 'values' must be a list of numbers")
         if len(values) != len(labels):
             raise ValueError(f"{point}: {len(values)} values for {len(labels)} labels")

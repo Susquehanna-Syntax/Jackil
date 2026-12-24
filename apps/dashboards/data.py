@@ -7,13 +7,20 @@ envelope and its validation are the contract's job — except
 The project widgets reach into ``apps.projects`` lazily, so importing
 dashboards never imports projects; ditto the reports widget and
 ``apps.reports``.
+
+A dashboard tile and a report card of the same measure must say the same
+thing, so SLA numbers are judged from the dates rather than from the breach
+flags: ``apps.sla.service.check_and_flag_breaches`` is only run by the
+``check_sla`` command, and it sweeps open tickets only. A ticket closed late
+between runs — or with no scheduler at all — keeps its flag False forever, so
+``resolution_breached=False`` does not mean "met".
 """
 
 from datetime import datetime, time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.db.models.functions import TruncDate
 from django.http import QueryDict
 from django.urls import reverse
@@ -168,8 +175,8 @@ def ticket_list(settings, user):
 def sla_compliance(settings, user):
     now = timezone.now()
     since = now - timedelta(days=settings["range_days"])
-    resolved = Ticket.objects.filter(status__in=RESOLVED, closed_at__gte=since).exclude(
-        resolution_due=None
+    resolved = Ticket.objects.filter(
+        status__in=RESOLVED, closed_at__gte=since, resolution_due__isnull=False
     )
     total = resolved.count()
     if total == 0:
@@ -178,7 +185,9 @@ def sla_compliance(settings, user):
             "label": "Resolved within SLA",
             "sub": f"No resolved tickets with an SLA in the last {settings['range_days']} days",
         }
-    within = resolved.filter(resolution_breached=False).count()
+    # The rule apps.sla.service.resolution_status applies to a closed ticket,
+    # which the reports card uses: met when it closed by its deadline.
+    within = resolved.filter(closed_at__lte=F("resolution_due")).count()
     value = round(within * 100 / total, 1)
     if value >= 90:
         tone = "ok"

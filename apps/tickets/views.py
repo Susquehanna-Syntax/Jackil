@@ -1,6 +1,10 @@
+from urllib.parse import urlencode
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import get_token
@@ -16,8 +20,16 @@ from config.features import feature_enabled
 
 from . import permissions
 from .filters import filter_tickets
-from .models import Attachment, SavedView, Ticket
-from .services import AttachmentTooLarge, post_message, record_system_event
+from .models import ACCOUNT_BOUND_KINDS, Attachment, SavedView, Ticket
+from .services import (
+    AttachmentTooLarge,
+    change_status_and_priority,
+    post_message,
+    record_system_event,
+)
+
+# Both ticket lists page at this size; the staff list used to stop at 50.
+TICKETS_PER_PAGE = 50
 
 
 def dashboard(request):
@@ -38,6 +50,25 @@ def dashboard_auth(request):
     return render(request, "dashboards/dashboard.html")
 
 
+def page_link(page, number):
+    """The querystring for *number* on *page*, keeping the current filters.
+
+    ``partial`` is dropped: a pager link is an ordinary navigation, and the
+    live filter only fetches fragments itself.
+    """
+    params = {**dict(page.request.GET.lists()), "page": [str(number)]}
+    params.pop("partial", None)
+    return urlencode(params, doseq=True)
+
+
+def paginate(request, items, page_number, per_page):
+    """One page of *items*, with what the pager template needs attached."""
+    paginator = Paginator(items, per_page)
+    page = paginator.get_page(page_number)
+    page.request = request
+    return page
+
+
 @login_required
 def customer_tickets(request):
     tickets = (
@@ -56,7 +87,8 @@ def customer_tickets(request):
         tickets = tickets.filter(Q(title__icontains=search) | Q(description__icontains=search))
 
     ctx = {
-        "tickets": tickets,
+        "tickets": paginate(request, tickets, request.GET.get("page"), TICKETS_PER_PAGE),
+        "total": tickets.count(),
         "status": status,
         "search": search,
     }
@@ -74,8 +106,7 @@ def ticket_list(request):
 
     params = {key: request.GET.get(key, "") for key in ("status", "priority", "assigned", "search")}
     tickets = filter_tickets(tickets, request.GET, request.user)
-
-    tickets = tickets[:50]
+    total = tickets.count()
 
     saved_views = SavedView.objects.filter(
         Q(owner=request.user) | Q(is_shared=True)
@@ -83,7 +114,8 @@ def ticket_list(request):
     current_query = request.GET.urlencode()
 
     ctx = {
-        "tickets": tickets,
+        "tickets": paginate(request, tickets, request.GET.get("page"), TICKETS_PER_PAGE),
+        "total": total,
         **params,
         "saved_views": saved_views,
         "current_query": current_query,
@@ -93,6 +125,8 @@ def ticket_list(request):
 
 @login_required
 def saved_view_create(request):
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     if request.method != "POST":
         return redirect("tickets:ticket_list")
     name = request.POST.get("name", "").strip()
@@ -102,7 +136,8 @@ def saved_view_create(request):
             name=name[:80],
             owner=request.user,
             query=query[:500],
-            is_shared=bool(request.POST.get("is_shared")),
+            # Only admins publish a view to the rest of staff.
+            is_shared=bool(request.POST.get("is_shared")) and request.user.role == "admin",
         )
         messages.success(request, f'Saved view "{name}".')
     return redirect(f"{reverse('tickets:ticket_list')}?{query}" if query else "tickets:ticket_list")
@@ -110,13 +145,32 @@ def saved_view_create(request):
 
 @login_required
 def saved_view_delete(request, pk):
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     view = get_object_or_404(SavedView, pk=pk)
-    if view.owner_id != request.user.id:
+    # A shared view belongs to staff as a whole, so only admins retire it.
+    can_delete = (
+        request.user.role == "admin" if view.is_shared else view.owner_id == request.user.id
+    )
+    if not can_delete:
         raise Http404
     if request.method == "POST":
         view.delete()
         messages.success(request, "View deleted.")
     return redirect("tickets:ticket_list")
+
+
+def _orphaned_message_ids(messages):
+    """Ids of the visible messages that lost their author to an account delete.
+
+    ``author`` is null for a system event or inbound email too, so only this
+    thread's own rows can say which ones used to have a person behind them.
+    """
+    return set(
+        messages.filter(author__isnull=True, kind__in=ACCOUNT_BOUND_KINDS).values_list(
+            "id", flat=True
+        )
+    )
 
 
 @login_required
@@ -157,6 +211,7 @@ def ticket_detail(request, pk):
         "can_assign": permissions.can_assign_ticket(request.user),
         "can_post_internal": permissions.can_post_internal(request.user),
         "agents": agents,
+        "orphaned_message_ids": _orphaned_message_ids(thread),
         "rating": rating,
         "escalate_projects": escalate_projects,
         "suggestions": _suggestions(ticket, request.user, request),
@@ -212,23 +267,72 @@ def _handle_message(request, ticket):
         send_ticket_reply(msg)
 
 
+def _manage_assignees(request, ticket):
+    """Apply the manage panel's assignee selection; notify who was added.
+
+    An empty field clears every assignee, so unassignment still works.
+    """
+    if "assigned_users" not in request.POST:
+        return
+    actor = request.user
+    try:
+        ids = [int(uid) for uid in request.POST.get("assigned_users", "").split(",") if uid.strip()]
+    except ValueError:
+        return
+    before = set(ticket.assigned_users.values_list("pk", flat=True))
+    after = set(ids)
+    if after == before:
+        return
+    ticket.assigned_users.set(after)
+    names = (
+        ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all()) or "no one"
+    )
+    record_system_event(ticket, actor, f"Assignees set to {names}.")
+
+    from apps.notifications.service import notify
+
+    added = after - before
+    if added:
+        notify(
+            User.objects.filter(pk__in=added),
+            f"You were assigned to “{ticket.title}”",
+            actor=actor,
+            ticket=ticket,
+        )
+
+
+def _notify_requester_resolution(ticket, actor):
+    """Tell the requester their ticket is done. The acting agent gets nothing;
+    they are the one who closed it."""
+    from apps.notifications.service import notify
+
+    verb = "Your ticket was closed" if ticket.status == "closed" else "Your ticket was resolved"
+    notify(ticket.created_by, f'{verb}: "{ticket.title}"', actor=actor, ticket=ticket)
+
+
 def _handle_manage(request, ticket):
     """Apply assignee / priority / status changes and log system events."""
     actor = request.user
-    assigned_user_ids = request.POST.get("assigned_users", "").strip()
-    if assigned_user_ids:
-        try:
-            ids = [int(uid.strip()) for uid in assigned_user_ids.split(",") if uid.strip()]
-            before = set(ticket.assigned_users.values_list("pk", flat=True))
-            ticket.assigned_users.set(ids)
-            if set(ids) != before:
-                names = (
-                    ", ".join(u.get_full_name() or u.username for u in ticket.assigned_users.all())
-                    or "no one"
-                )
-                record_system_event(ticket, actor, f"Assignees set to {names}.")
-        except (ValueError, TypeError):
-            pass
+    # Resolve/Close are one-click actions in the manage panel; they win over
+    # the status select, which always posts the ticket's current status. The
+    # service treats a blank (or absent) value as "no change". Reject bad ones
+    # before anything is mutated, so the whole change — assignees and due date
+    # included — is a no-op.
+    if request.POST.get("close"):
+        new_status = "closed"
+    elif request.POST.get("resolve"):
+        new_status = "resolved"
+    else:
+        new_status = request.POST.get("status", "")
+    new_priority = request.POST.get("priority", "")
+    if new_status and new_status not in dict(Ticket.STATUS_CHOICES):
+        messages.error(request, f"Invalid status: {new_status}")
+        return
+    if new_priority and new_priority not in dict(Ticket.PRIORITY_CHOICES):
+        messages.error(request, f"Invalid priority: {new_priority}")
+        return
+
+    _manage_assignees(request, ticket)
 
     due_raw = request.POST.get("due_at", "").strip()
     new_due = parse_datetime(due_raw) if due_raw else None
@@ -236,48 +340,15 @@ def _handle_manage(request, ticket):
         new_due = timezone.make_aware(new_due)
     ticket.due_at = new_due
 
-    new_priority = request.POST.get("priority", ticket.priority)
-    priority_changed = new_priority != ticket.priority
-    old_priority = ticket.priority
-    if priority_changed:
-        record_system_event(
-            ticket,
-            actor,
-            f"Priority changed from {ticket.get_priority_display()} to "
-            f"{dict(Ticket.PRIORITY_CHOICES).get(new_priority, new_priority)}.",
-        )
-        ticket.priority = new_priority
-
-    new_status = request.POST.get("status", ticket.status)
-    status_changed = ticket.status != new_status
-    if status_changed:
-        record_system_event(
-            ticket,
-            actor,
-            f"Status changed from {ticket.get_status_display()} to "
-            f"{dict(Ticket.STATUS_CHOICES).get(new_status, new_status)}.",
-        )
-        ticket.status = new_status
-        if new_status in ("resolved", "closed"):
-            ticket.closed_at = timezone.now()
-        elif ticket.closed_at:
-            ticket.closed_at = None
-
-    ticket.save()
-    if priority_changed:
-        from .events import ticket_priority_changed
-
-        ticket_priority_changed.send(
-            sender=Ticket,
-            ticket=ticket,
-            actor=actor,
-            old_priority=old_priority,
-            new_priority=new_priority,
-        )
-    if status_changed:
-        from .events import ticket_status_changed
-
-        ticket_status_changed.send(sender=Ticket, ticket=ticket, actor=actor, new_status=new_status)
+    # The service saves the instance once, so the due-date change above goes
+    # in with the status/priority change; it raises ValueError only for values
+    # already rejected at the top of this function.
+    was_resolved = ticket.status in ("resolved", "closed")
+    status_changed, _ = change_status_and_priority(
+        ticket, actor, status=new_status, priority=new_priority
+    )
+    if status_changed and not was_resolved and new_status in ("resolved", "closed"):
+        _notify_requester_resolution(ticket, actor)
     messages.success(request, f"Ticket #{ticket.pk} updated.")
 
 
@@ -363,29 +434,46 @@ def ticket_edit(request, pk):
     departments = Department.objects.all()
 
     if request.method == "POST":
-        ticket.title = request.POST.get("title", ticket.title)
-        ticket.description = request.POST.get("description", ticket.description)
+        title = request.POST.get("title", ticket.title)
+        desc = request.POST.get("description", ticket.description)
 
         if request.user.role in ("agent", "admin"):
-            ticket.priority = request.POST.get("priority", ticket.priority)
-            ticket.status = request.POST.get("status", ticket.status)
+            status = request.POST.get("status", ticket.status)
+            priority = request.POST.get("priority", ticket.priority)
+            if status not in dict(Ticket.STATUS_CHOICES):
+                messages.error(request, f"Invalid status: {status}")
+                return _render_edit_page(ticket, departments, request, status=400)
+            if priority not in dict(Ticket.PRIORITY_CHOICES):
+                messages.error(request, f"Invalid priority: {priority}")
+                return _render_edit_page(ticket, departments, request, status=400)
+
+            ticket.title = title
+            ticket.description = desc
             ticket.tags = request.POST.get("tags", "").strip()
             department_id = request.POST.get("department")
             ticket.department_id = department_id if department_id else None
 
-            if ticket.status in ("resolved", "closed"):
-                ticket.closed_at = timezone.now()
-            else:
-                ticket.closed_at = None
+            # Saves the instance (so the assignments above go in too), records
+            # the change events and sends the status/priority signals.
+            change_status_and_priority(ticket, request.user, status=status, priority=priority)
         else:
-            pass
+            ticket.title = title
+            ticket.description = desc
+            ticket.save()
 
-        ticket.save()
         messages.success(request, f"Ticket #{ticket.pk} updated successfully.")
         return redirect("tickets:ticket_detail", pk=pk)
 
-    ctx = {"ticket": ticket, "departments": departments}
-    return render(request, "tickets/edit.html", ctx)
+    return _render_edit_page(ticket, departments, request)
+
+
+def _render_edit_page(ticket, departments, request, status=200):
+    return render(
+        request,
+        "tickets/edit.html",
+        {"ticket": ticket, "departments": departments},
+        status=status,
+    )
 
 
 @login_required
@@ -399,10 +487,16 @@ def ticket_assign(request, pk):
     if request.method == "POST":
         user_id = request.POST.get("user_id")
         agents = User.objects.filter(role__in=["admin", "agent"])
+        # assigned_users is what the header and the lists render; assigned_to
+        # stays as the lead for filters, SLA and load reports. Assigning moves
+        # the whole assignment to the new agent; unassigning clears both.
         if user_id:
             target = get_object_or_404(agents, pk=user_id)
             ticket.assigned_to = target
+            # An M2M write on an unsaved row is buffered and then dropped by
+            # save(), so the row has to exist before set().
             ticket.save()
+            ticket.assigned_users.set([target])
             record_system_event(
                 ticket,
                 request.user,
@@ -419,7 +513,8 @@ def ticket_assign(request, pk):
             )
         else:
             ticket.assigned_to = None
-            ticket.save()
+            ticket.save(update_fields=["assigned_to"])
+            ticket.assigned_users.clear()
             messages.success(request, f"Ticket #{ticket.pk} unassigned.")
         return redirect("tickets:ticket_detail", pk=pk)
 
@@ -430,6 +525,9 @@ def ticket_assign(request, pk):
 
 @login_required
 def user_search(request):
+    # Assignee picker data: staff accounts only, and only for staff.
+    if not permissions.can_manage_ticket(request.user):
+        raise PermissionDenied
     query = request.GET.get("q", "").strip()
     agents = User.objects.filter(role__in=["admin", "agent"])
 
@@ -490,13 +588,7 @@ def ticket_export(request):
     if gated is not None:
         return gated
 
-    def safe(value):
-        """Neutralize CSV formula injection: prefix cells that a spreadsheet
-        would treat as a formula with a leading apostrophe."""
-        text = "" if value is None else str(value)
-        if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-            return "'" + text
-        return text
+    from apps.reports.csvsafe import safe_cell as safe
 
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="jackil-tickets.csv"'
@@ -526,9 +618,7 @@ def ticket_export(request):
                 safe(t.get_status_display()),
                 safe(t.get_priority_display()),
                 safe(t.source),
-                safe(
-                    t.created_by.get_full_name() or t.created_by.username if t.created_by_id else ""
-                ),
+                safe(t.creator_display()),
                 safe(t.requester_email),
                 safe(
                     (t.assigned_to.get_full_name() or t.assigned_to.username)

@@ -29,6 +29,10 @@ class Inbox(models.Model):
     last_polled_at = models.DateTimeField(null=True, blank=True)
     last_poll_status = models.CharField(max_length=255, blank=True, default="")
     last_seen_uid = models.PositiveIntegerField(default=0)
+    # Held by the poller working this inbox, so overlapping cron runs never
+    # walk the same mailbox. Expires after MAIL_POLL_LOCK_SECONDS.
+    poll_lock = models.CharField(max_length=32, blank=True, default="")
+    poll_locked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -60,3 +64,42 @@ class Inbox(models.Model):
                 use_tls=self.smtp_use_tls,
             )
         return get_connection()
+
+    def try_lock(self, token):
+        """Claim this inbox for one poll: True if it was free or the holder's
+        claim has expired."""
+        from datetime import timedelta
+
+        from django.conf import settings
+        from django.db.models import Q
+
+        stale = timezone.now() - timedelta(seconds=settings.MAIL_POLL_LOCK_SECONDS)
+        return bool(
+            Inbox.objects.filter(pk=self.pk)
+            .filter(Q(poll_lock="") | Q(poll_locked_at__lt=stale) | Q(poll_locked_at=None))
+            .update(poll_lock=token, poll_locked_at=timezone.now())
+        )
+
+    def release_lock(self, token):
+        """Drop our claim, never one another poller has taken since."""
+        Inbox.objects.filter(pk=self.pk, poll_lock=token).update(poll_lock="", poll_locked_at=None)
+
+
+class InboundFailure(models.Model):
+    """A message poll_inbox could not import, keyed by a hash of its bytes, so
+    each message has its own attempt count."""
+
+    inbox = models.ForeignKey(Inbox, on_delete=models.CASCADE, related_name="failures")
+    digest = models.CharField(max_length=64)
+    attempts = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True, default="")
+    first_failed_at = models.DateTimeField(default=timezone.now)
+    last_failed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["inbox", "digest"], name="inbox_failure_unique_digest")
+        ]
+
+    def __str__(self):
+        return f"{self.inbox_id}:{self.digest[:12]} ×{self.attempts}"

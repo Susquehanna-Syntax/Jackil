@@ -9,6 +9,7 @@ from apps.links.registry import LinkTarget, Resolver, register_type
 from apps.links.service import can_see_links
 from apps.vigil.client import TYPES, VigilUnavailable, get_client, vigil_capabilities
 from apps.vigil.models import VigilConnection
+from apps.vigil.urls_safe import safe_href
 
 DOWN_KEY = "vigil:down"
 DOWN_SECONDS = 30
@@ -35,7 +36,7 @@ def _target(kind: str, id_: str, item: dict) -> LinkTarget:
         type=kind,
         id=id_,
         label=str(item.get("label") or ""),
-        url=str(item.get("url") or ""),
+        url=safe_href(str(item.get("url") or "")),
         status=str(item.get("status") or ""),
         tone=tone if tone in TONES else "",
     )

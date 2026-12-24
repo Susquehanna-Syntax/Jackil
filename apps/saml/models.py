@@ -49,3 +49,14 @@ class SamlIdentity(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user} ↔ saml:{self.name_id}"
+
+
+class SamlUsedRequest(models.Model):
+    """A sign-in request id that has been answered once. Kept in the database so
+    every worker sees it; rows older than a pending request's lifetime are pruned."""
+
+    request_id = models.CharField(max_length=255, unique=True)
+    used_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return self.request_id

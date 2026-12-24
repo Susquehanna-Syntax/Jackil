@@ -1,6 +1,6 @@
 """The metrics: burndown, velocity, cumulative flow and the cost breakdown table."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied
@@ -142,6 +142,59 @@ class BurndownTests(MetricsTest):
         )
 
         self.assertEqual(self.remaining(metrics.burndown(self.kickoff, today=END)), [8, 8, 8, 8, 8])
+
+    def closed_on(self, sprint, day):
+        """Move a real close, and the events complete_sprint wrote right after
+        it, back to *day*."""
+        close = moment(day, 15)
+        real = Sprint.objects.values_list("closed_at", flat=True).get(pk=sprint.pk)
+        Sprint.objects.filter(pk=sprint.pk).update(closed_at=close)
+        IssueEvent.objects.filter(created_at__gte=real).update(
+            created_at=close + timedelta(microseconds=1)
+        )
+        sprint.refresh_from_db()
+
+    def test_moving_an_issue_out_mid_sprint_still_drops_it(self):
+        """Removals before the close still take work out of scope."""
+        gone = self.issue(title="Story four", assignee=self.waged, story_points=4)
+        service.set_sprint(self.admin, gone, self.kickoff)
+        self.joined_on(gone, self.kickoff, START)
+        before = self.values(metrics.burndown(self.kickoff, today=TODAY))["Remaining"]
+        service.set_sprint(self.admin, gone, None)
+        self.on_day(gone, "sprint_removed", date(2026, 3, 3))
+        after = self.values(metrics.burndown(self.kickoff, today=TODAY))["Remaining"]
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(after[-1], before[-1] - 4)
+
+    def test_burndown_of_a_closed_sprint_keeps_the_work_left_at_the_close(self):
+        """#62: an early close with open work. complete_sprint writes a removal
+        for the open story; the closing day must still show its 8 points, and
+        the chart must stop on the 4th instead of drawing zeros to the 6th."""
+        done = self.issue(title="Story two", assignee=self.waged, story_points=5)
+        self.joined_on(done, self.kickoff, START)
+        service.move_issue(self.admin, done, self.done)
+        self.on_day(done, "moved", date(2026, 3, 3))
+        service.complete_sprint(self.admin, self.kickoff, move_open_to=self.sprint("Next"))
+        self.closed_on(self.kickoff, date(2026, 3, 4))
+
+        payload = metrics.burndown(self.kickoff, today=TODAY)
+
+        self.assertEqual(payload["labels"], ["2026-03-02", "2026-03-03", "2026-03-04"])
+        self.assertEqual(self.values(payload)["Remaining"], [13, 8, 8])
+
+    def test_burndown_of_a_closed_sprint_returned_to_backlog(self):
+        service.complete_sprint(self.admin, self.kickoff)
+        self.closed_on(self.kickoff, END)
+        self.assertEqual(
+            self.remaining(metrics.burndown(self.kickoff, today=TODAY)), [8, 8, 8, 8, 8]
+        )
+
+    def test_burndown_of_a_fully_done_sprint_closes_at_zero(self):
+        service.move_issue(self.admin, self.story, self.done)
+        self.on_day(self.story, "moved", date(2026, 3, 5))
+        service.complete_sprint(self.admin, self.kickoff)
+        self.closed_on(self.kickoff, date(2026, 3, 5))
+        self.assertEqual(self.remaining(metrics.burndown(self.kickoff, today=TODAY)), [8, 8, 8, 0])
 
 
 class VelocityTests(MetricsTest):

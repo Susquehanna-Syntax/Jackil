@@ -1,10 +1,18 @@
+import hashlib
 import re
 from email import message_from_bytes
 from email.policy import default as default_policy
 from email.utils import parseaddr
+from html.parser import HTMLParser
 
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
+
+# Mail with no Message-ID header is deduped by a hash of its raw bytes, stored
+# in TicketMessage.message_id so the existing lookup covers both. A real
+# Message-ID is <...>, so the prefix cannot collide with one.
+HASH_PREFIX = "sha256:"
 
 # support+t-<reply_token>@domain: the address replies are sent to.
 REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
@@ -13,6 +21,147 @@ REPLY_TOKEN_RE = re.compile(r"\+t-([0-9a-f]{16})@", re.IGNORECASE)
 PLUS_TOKEN_RE = re.compile(r"\+(\d+)@")
 SUBJECT_TOKEN_RE = re.compile(r"\[#(\d+)\]")
 MESSAGE_ID_RE = re.compile(r"<[^<>\s]+>")
+# Headers that mark mail no human wrote (RFC 3834, plus the common
+# non-standard ones). Answering such mail is how two help desks end up
+# auto-replying to each other forever.
+AUTO_SUBMITTED_NONE = frozenset({"", "no"})
+BULK_PRECEDENCE = frozenset({"bulk", "junk", "list"})
+# Local parts of bounce and autosender mailboxes. Each must match the whole
+# local part (an optional "+tag" aside), so "postmaster-general@" or
+# "noreply-but-real@" still open tickets.
+DAEMON_LOCAL_RE = re.compile(
+    r"^(?:"
+    r"mailer[-.]?daemon|maildaemon|postmaster"
+    r"|no[-.]?reply|do[-.]?not[-.]?reply"
+    r"|bounces?"
+    r"|owner-[^@]+|[^@]+-request"  # mailing-list envelope senders
+    r")(?:\+[^@]*)?$",
+    re.IGNORECASE,
+)
+
+
+def _daemon_sender(addr):
+    """Whether *addr* is a bounce or autosender mailbox."""
+    local = (addr or "").rsplit("@", 1)[0].strip().rstrip(".")
+    return bool(local) and bool(DAEMON_LOCAL_RE.match(local))
+
+
+# Tags whose contents a reader never sees.
+_HIDDEN_TAGS = frozenset({"head", "style", "script", "title"})
+# Tags that end a line, and the subset that also leaves a blank line.
+_LINE_TAGS = frozenset({"div", "tr", "li", "dt", "dd", "hr"})
+_PARAGRAPH_TAGS = frozenset(
+    {"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table", "ul", "ol"}
+)
+
+
+class _TextExtractor(HTMLParser):
+    """The visible text of an HTML body, with block elements as line breaks.
+
+    convert_charrefs decodes entities (&amp;, &nbsp;, &#8217;) as it goes."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self._hidden = 0
+
+    def _tail(self):
+        return self.parts[-1] if self.parts else "\n\n"
+
+    def _break(self, blank):
+        # Consecutive block tags (Outlook wraps every line in a <div>) end
+        # one line, not several.
+        tail = self._tail()
+        if blank and not tail.endswith("\n\n"):
+            self.parts.append("\n" if tail.endswith("\n") else "\n\n")
+        elif not blank and not tail.endswith("\n"):
+            self.parts.append("\n")
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _HIDDEN_TAGS:
+            self._hidden += 1
+        elif self._hidden:
+            return
+        elif tag == "br":
+            self.parts.append("\n")  # always a line, even an empty one
+        elif tag in _PARAGRAPH_TAGS:
+            self._break(blank=True)
+        elif tag in _LINE_TAGS:
+            self._break(blank=False)
+        elif tag in ("td", "th"):
+            self.parts.append(" ")
+
+    def handle_startendtag(self, tag, attrs):
+        if not self._hidden and tag == "br":
+            self.parts.append("\n")
+        elif not self._hidden and (tag in _LINE_TAGS or tag in _PARAGRAPH_TAGS):
+            self._break(blank=tag in _PARAGRAPH_TAGS)
+
+    def handle_endtag(self, tag):
+        if tag in _HIDDEN_TAGS:
+            self._hidden = max(0, self._hidden - 1)
+        elif not self._hidden and tag in _PARAGRAPH_TAGS:
+            self._break(blank=True)
+        elif not self._hidden and tag in ("div", "tr", "li"):
+            self._break(blank=False)
+
+    def handle_data(self, data):
+        if not self._hidden:
+            # Whitespace in HTML source is layout, not text: collapse it the
+            # way a browser does. <br> and block tags supply the real breaks.
+            text = re.sub(r"\s+", " ", data)
+            if text == " " and self._tail().endswith("\n"):
+                return  # indentation between block tags
+            self.parts.append(text)
+
+
+def html_to_text(raw_html):
+    """Turn an HTML-only body into the text its reader saw."""
+    parser = _TextExtractor()
+    try:
+        parser.feed(raw_html or "")
+        parser.close()
+    except Exception:  # noqa: BLE001 - keep whatever was read before the error
+        pass
+    text = "".join(parser.parts).replace("\u00a0", " ")
+    lines = [line.strip() for line in text.split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+# Where quoted history starts in a reply: Gmail/Apple "On <date>, <name>
+# wrote:", Outlook's "-----Original Message-----" banner, and Outlook's header
+# block ("From: …" followed by "Sent: …" or "Date: …").
+_RULE_RE = re.compile(r"[ \t]*[_-]{5,}[ \t]*")
+_ORIGINAL_MESSAGE_RE = re.compile(r"^\s*-{3,}\s*Original Message\s*-{3,}\s*$", re.IGNORECASE)
+_HEADER_FROM_RE = re.compile(r"^\s*\*?From:\*?\s+\S", re.IGNORECASE)
+_HEADER_NEXT_RE = re.compile(r"^\s*\*?(?:Sent|Date):\*?\s+\S", re.IGNORECASE)
+
+
+def strip_quoted_reply(body):
+    """Cut the quoted history off a reply.
+
+    Only for mail threaded onto an existing ticket: the earlier messages are
+    already on it. A new ticket keeps everything, since a forwarded message
+    is often the whole point of it. If nothing would be left above the
+    marker, the body is returned untouched."""
+    lines = (body or "").split("\n")
+    for i, line in enumerate(lines):
+        folded = line.strip().lower()
+        attribution = folded.startswith("on ") and folded.endswith(" wrote:")
+        quote_start = attribution or bool(_ORIGINAL_MESSAGE_RE.match(line))
+        if not quote_start and _HEADER_FROM_RE.match(line):
+            following = [nxt for nxt in lines[i + 1 : i + 3] if nxt.strip()]
+            quote_start = bool(following) and bool(_HEADER_NEXT_RE.match(following[0]))
+        if quote_start:
+            above = lines[:i]
+            while above and not above[-1].strip():
+                above.pop()
+            # Outlook draws a rule above its header block.
+            if above and _RULE_RE.fullmatch(above[-1]):
+                above.pop()
+            kept = "\n".join(above).rstrip()
+            return kept if kept.strip() else (body or "").strip()
+    return (body or "").strip()
 
 
 def parse_email(raw_bytes):
@@ -21,7 +170,7 @@ def parse_email(raw_bytes):
     to_headers = " ".join(
         filter(None, [msg.get("To", ""), msg.get("Cc", ""), msg.get("Delivered-To", "")])
     )
-    # Prefer the plain-text body; fall back to stripped HTML.
+    # Prefer the plain-text body; otherwise convert the HTML to text.
     body = ""
     try:
         part = msg.get_body(preferencelist=("plain",))
@@ -30,7 +179,7 @@ def parse_email(raw_bytes):
         else:
             html_part = msg.get_body(preferencelist=("html",))
             if html_part is not None:
-                body = re.sub(r"<[^>]+>", "", html_part.get_content())
+                body = html_to_text(html_part.get_content())
     except Exception:
         body = ""
     attachments = []
@@ -48,16 +197,22 @@ def parse_email(raw_bytes):
                 "content": payload,
             }
         )
+    mid = (msg.get("Message-ID") or "").strip()
     return {
         "from_name": from_name,
         "from_addr": from_addr.lower(),
         "to_headers": to_headers,
         "subject": msg.get("Subject", "") or "",
-        "message_id": (msg.get("Message-ID", "") or "").strip(),
+        "message_id": mid or HASH_PREFIX + hashlib.sha256(raw_bytes).hexdigest(),
         "in_reply_to": (msg.get("In-Reply-To", "") or "").strip(),
         "references": (msg.get("References", "") or "").strip(),
         "body": (body or "").strip(),
         "attachments": attachments,
+        "auto_submitted": (msg.get("Auto-Submitted", "") or "").strip(),
+        "precedence": (msg.get("Precedence", "") or "").strip(),
+        "x_autoreply": (msg.get("X-Autoreply", "") or "").strip(),
+        # "<>" is the null sender every bounce carries (RFC 5321 §4.5.5).
+        "return_path": (msg.get("Return-Path", "") or "").strip(),
     }
 
 
@@ -141,8 +296,28 @@ def get_or_create_requester(addr, display_name=""):
     return user
 
 
+def is_automatic_reply(parsed):
+    """Whether the mail came from an autoresponder or a bulk sender.
+
+    Answering these is how two help desks end up replying to each other
+    forever, so they never open a ticket or a customer account.
+    """
+    auto = (parsed.get("auto_submitted") or "").strip().lower()
+    # RFC 3834: any Auto-Submitted value except "no" marks automatic mail.
+    if auto not in AUTO_SUBMITTED_NONE:
+        return True
+    if (parsed.get("x_autoreply") or "").strip():
+        return True
+    if (parsed.get("precedence") or "").strip().lower() in BULK_PRECEDENCE:
+        return True
+    if (parsed.get("return_path") or "").replace(" ", "") == "<>":
+        return True
+    return _daemon_sender(parsed["from_addr"])
+
+
 def ingest_email(raw_bytes, inbox=None):
     from apps.tickets.models import Attachment, Ticket, TicketMessage
+    from apps.tickets.services import attachment_max_size
 
     parsed = parse_email(raw_bytes)
     mid = parsed["message_id"]
@@ -150,47 +325,77 @@ def ingest_email(raw_bytes, inbox=None):
         return {"status": "duplicate", "ticket": None, "message": None}
 
     ticket = find_ticket(parsed)
-    created_ticket = False
-    requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
-    if ticket is None:
-        subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
-        ticket = Ticket.objects.create(
-            title=subject[:255],
-            description=parsed["body"],
-            created_by=requester,
-            source="email",
-            requester_email=parsed["from_addr"],
-            status="open",
-        )
-        created_ticket = True
+    automatic = is_automatic_reply(parsed)
+    if ticket is None and automatic:
+        # Automatic mail that isn't answering a ticket of ours is dropped: no
+        # reply goes back, and no autoresponder opens tickets or accounts.
+        # Automatic mail that threads onto a ticket is still recorded below.
+        return {"status": "auto_reply", "ticket": None, "message": None}
 
-    message = TicketMessage.objects.create(
-        ticket=ticket,
-        author=requester if requester else None,
-        kind="incoming_email",
-        body=parsed["body"],
-        is_public=True,
-        from_email=parsed["from_addr"],
-        message_id=mid,
-        in_reply_to=parsed["in_reply_to"],
-        created_at=timezone.now(),
-    )
-    for att in parsed["attachments"]:
-        cf = ContentFile(att["content"], name=att["filename"])
-        Attachment.objects.create(
+    created_ticket = False
+    # Ticket, message and attachments go in one transaction: the message row is
+    # what the next poll dedupes on, so a partial write (attachment failure
+    # after the ticket exists) would leave the mail UNSEEN and a later poll
+    # would open a duplicate ticket.
+    with transaction.atomic():
+        requester = get_or_create_requester(parsed["from_addr"], parsed["from_name"])
+        if ticket is None:
+            subject = SUBJECT_TOKEN_RE.sub("", parsed["subject"]).strip() or "(no subject)"
+            ticket = Ticket.objects.create(
+                title=subject[:255],
+                description=parsed["body"],
+                created_by=requester,
+                source="email",
+                requester_email=parsed["from_addr"],
+                status="open",
+            )
+            created_ticket = True
+
+        message = TicketMessage.objects.create(
             ticket=ticket,
-            message=message,
-            file=cf,
-            original_name=att["filename"][:255],
-            content_type=att["content_type"][:120],
-            size=len(att["content"]),
-            uploaded_by=requester,
+            author=requester if requester else None,
+            kind="incoming_email",
+            # A reply quotes what is already on the ticket; a new ticket keeps it all.
+            body=parsed["body"] if created_ticket else strip_quoted_reply(parsed["body"]),
+            is_public=True,
+            from_email=parsed["from_addr"],
+            message_id=mid,
+            in_reply_to=parsed["in_reply_to"],
+            created_at=timezone.now(),
         )
-    # Reopen a resolved/closed ticket when the customer replies.
-    if not created_ticket and ticket.status in ("resolved", "closed"):
-        ticket.status = "open"
-        ticket.closed_at = None
-        ticket.save(update_fields=["status", "closed_at"])
+        max_size = attachment_max_size()
+        skipped = []
+        for att in parsed["attachments"]:
+            # The same per-file cap web and API uploads get from add_attachments.
+            if len(att["content"]) > max_size:
+                skipped.append(att)
+                continue
+            cf = ContentFile(att["content"], name=att["filename"])
+            Attachment.objects.create(
+                ticket=ticket,
+                message=message,
+                file=cf,
+                original_name=att["filename"][:255],
+                content_type=att["content_type"][:120],
+                size=len(att["content"]),
+                uploaded_by=requester,
+            )
+        if skipped:
+            # Leave agents a trace of what was dropped so they can ask for it.
+            notes = "\n".join(
+                f"[Attachment not imported: {a['filename']} ({len(a['content'])} bytes) "
+                f"is over the {max_size}-byte limit]"
+                for a in skipped
+            )
+            message.body = f"{message.body}\n\n{notes}" if message.body else notes
+            message.save(update_fields=["body"])
+        # Reopen a resolved/closed ticket when the customer replies. An
+        # out-of-office answer to the resolving reply is not the customer coming
+        # back, so automatic mail never reopens.
+        if not created_ticket and not automatic and ticket.status in ("resolved", "closed"):
+            ticket.status = "open"
+            ticket.closed_at = None
+            ticket.save(update_fields=["status", "closed_at"])
     return {
         "status": "created" if created_ticket else "appended",
         "ticket": ticket,

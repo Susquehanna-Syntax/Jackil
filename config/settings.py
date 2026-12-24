@@ -129,7 +129,12 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Deployment time zone. SLA business schedules default to this zone; each
+# schedule can then name the IANA zone its workday window belongs to. Overridable
+# so an existing deployment's seeded schedule picks up its real region, but the
+# stored field is authoritative from then on — change TIME_ZONE and existing
+# schedules keep their own zone.
+TIME_ZONE = config("JACKIL_TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
@@ -170,6 +175,15 @@ EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=False, cast=bool)
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="support@jackil.local")
 
+# Inbound mail poll_inbox cannot import is retried on this many polls, then
+# moved to the IMAP folder below (created if missing; "/" is replaced by the
+# server's hierarchy separator) and admins are notified.
+MAIL_FAILURE_LIMIT = config("MAIL_FAILURE_LIMIT", default=5, cast=int)
+MAIL_FAILED_FOLDER = config("MAIL_FAILED_FOLDER", default="Jackil/Failed")
+# A poll holds its inbox for at most this long; a poller that died mid-run
+# stops blocking the next one after it.
+MAIL_POLL_LOCK_SECONDS = config("MAIL_POLL_LOCK_SECONDS", default=1800, cast=int)
+
 # Public base URL used when building links in outbound email.
 SITE_URL = config("SITE_URL", default="http://localhost:8000")
 
@@ -198,6 +212,8 @@ MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 # Civil SSO (opt-in shared identity for the SQSY family). Unset = off.
 CIVIL_URL = os.environ.get("CIVIL_URL", "")
 CIVIL_APP_SLUG = os.environ.get("CIVIL_APP_SLUG", "jackil")
+# Turn on once Civil is 2027.1.0 or later (its tokens then carry state).
+CIVIL_REQUIRE_TOKEN_STATE = config("CIVIL_REQUIRE_TOKEN_STATE", default=False, cast=bool)
 
 # Two-factor sign-in (apps.mfa, copied from Civil). Staff only; see
 # apps/accounts/mfa_policy.py. Keys need the address people open Jackil at.
@@ -206,3 +222,8 @@ MFA_RP_NAME = "Jackil"
 MFA_PUBLIC_URL = config("MFA_PUBLIC_URL", default="")
 MFA_REQUIRED = "apps.accounts.mfa_policy.required"
 MFA_LOGIN_TEMPLATE = "accounts/login.html"
+# Identity providers whose own MFA we accept in place of ours ("civil", "saml").
+# Empty by default: SSO staff sign-ins still need Jackil's second factor.
+MFA_TRUSTED_IDPS = tuple(
+    p.strip() for p in config("MFA_TRUSTED_IDPS", default="").split(",") if p.strip()
+)
